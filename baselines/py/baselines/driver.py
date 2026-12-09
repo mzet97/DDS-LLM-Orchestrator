@@ -130,6 +130,7 @@ def make_port(system: str, args, seed: int):
                 extra_env={kv.split("=", 1)[0]: kv.split("=", 1)[1]
                            for kv in args.dds_env if "=" in kv},
                 agent_telemetry=args.dds_agent_telemetry or None,
+                max_tokens=args.max_tokens,
             ))
         return TimingPort(DdsSubmitOne(args.dds_bin, args.dds_domain, args.model,
                                        max_tokens=args.max_tokens,

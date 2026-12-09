@@ -214,6 +214,8 @@ class ActiveConfig:
     # JSONL de telemetria do agente (`agent --telemetry-jsonl`): fonte de
     # tokens, custo e generation id por chamada.
     agent_telemetry: str | None = None
+    # Teto de tokens por no (paridade com os bracos Python do driver).
+    max_tokens: int | None = None
 
 
 @dataclass
@@ -294,10 +296,10 @@ class DdsActiveClient:
         work.mkdir(parents=True, exist_ok=True)
         req_path = work / "request.json"
         prop_path = work / "proposal.json"
+        proposal = build_proposal(scenario, prompts_dir)
         req_path.write_text(json.dumps(build_request(workflow_id, entry, cfg)),
                             encoding="utf-8")
-        prop_path.write_text(json.dumps(build_proposal(scenario, prompts_dir)),
-                             encoding="utf-8")
+        prop_path.write_text(json.dumps(proposal), encoding="utf-8")
 
         cmd = [
             cfg.luna_run_bin,
@@ -315,6 +317,14 @@ class DdsActiveClient:
             "--max-parallelism", str(cfg.max_parallelism),
             "--max-prompt-bytes", str(cfg.max_prompt_bytes),
         ]
+        if cfg.max_tokens is not None:
+            # `luna-run --max-tokens` e o TETO AGREGADO do plano: o compilador
+            # deriva o teto por no como (agregado - tokens do planner) / nos.
+            # Para um teto por chamada N: agregado = N * nos + folga (64, que
+            # cobre o planner mock). Com `--dds-planner luna`, a folga precisa
+            # cobrir os tokens reais do planner — o compile falha fechado.
+            nodes = len(proposal["nodes"])
+            cmd += ["--max-tokens", str(cfg.max_tokens * nodes + 64)]
         t0 = time.monotonic()
         env = {**os.environ, **cfg.extra_env}
         proc = await asyncio.create_subprocess_exec(

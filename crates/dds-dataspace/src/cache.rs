@@ -35,7 +35,13 @@ use std::sync::Arc;
 /// Evita crescimento indefinido sob carga sustentada.
 /// `pub(crate)`: fonte única para o cap espelhado no mock (`in_memory.rs`,
 /// T-820-07) — os dois lados devem evoluir juntos.
-pub(crate) const MAX_CHUNKS_PER_KEY: usize = 256;
+/// Elevado de 256 para 8192 em 2026-12-09: respostas reais em streaming
+/// chegam a centenas de chunks (121-474 medidos no piloto cloud) e a
+/// política anterior descartava o chunk MAIS ANTIGO, producing um buraco de
+/// `seq_num` que a montagem de artefato trata como stream incompleto (falha
+/// tipada do no). Com o cap antigo, todo workflow cuja resposta passasse de
+/// 256 chunks falhava no caminho ativo.
+pub(crate) const MAX_CHUNKS_PER_KEY: usize = 8192;
 
 /// Máximo de tasks no cache principal. Evita OOM sob carga sustentada.
 /// Tasks além deste limite são rejeitadas (melhor que crashar).

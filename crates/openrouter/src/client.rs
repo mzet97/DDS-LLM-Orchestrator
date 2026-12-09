@@ -639,14 +639,23 @@ impl ChatStream {
         let finished = false;
         let last_id: Option<String> = None;
         let last_usage: Option<Usage> = None;
+        // Chunk final retido até o fim do stream (ver abaixo).
+        let pending: Option<StreamChunk> = None;
         let observed_cost = Arc::new(AtomicU64::new(0));
         let saw_cost = Arc::new(AtomicBool::new(false));
         let cost_writer = observed_cost.clone();
         let saw_writer = saw_cost.clone();
         let stream = resp.bytes_stream();
         let inner = futures_util::stream::unfold(
-            (stream, buffer, finished, last_id, last_usage),
-            move |(mut stream, mut buffer, mut finished, mut last_id, mut last_usage)| {
+            (stream, buffer, finished, last_id, last_usage, pending),
+            move |(
+                mut stream,
+                mut buffer,
+                mut finished,
+                mut last_id,
+                mut last_usage,
+                mut pending,
+            )| {
                 let cost_writer = cost_writer.clone();
                 let saw_writer = saw_writer.clone();
                 let requested = requested_model.clone();
@@ -668,16 +677,29 @@ impl ChatStream {
                             let payload = payload.trim();
                             if payload == "[DONE]" {
                                 finished = true;
-                                return Some((
-                                    Ok(StreamChunk {
+                                // O `usage` (tokens/custo) pode chegar em chunk
+                                // POSTERIOR ao `finish_reason` no provedor real:
+                                // o chunk final fica retido e sai aqui, já com o
+                                // usage acumulado. Sem isso, tokens e custo se
+                                // perdiam (medido no piloto cloud de 2026-12-09).
+                                let chunk = match pending.take() {
+                                    Some(mut held) => {
+                                        held.usage = last_usage.or(held.usage);
+                                        held.id = last_id.clone().or(held.id);
+                                        held
+                                    }
+                                    None => StreamChunk {
                                         delta: String::new(),
                                         model: None,
                                         finish_reason: None,
                                         is_final: true,
                                         id: last_id.clone(),
                                         usage: last_usage,
-                                    }),
-                                    (stream, buffer, finished, last_id, last_usage),
+                                    },
+                                };
+                                return Some((
+                                    Ok(chunk),
+                                    (stream, buffer, finished, last_id, last_usage, pending),
                                 ));
                             }
                             match serde_json::from_str::<Value>(payload) {
@@ -711,7 +733,10 @@ impl ChatStream {
                                                     requested: requested.clone(),
                                                     resolved: m.clone(),
                                                 }),
-                                                (stream, buffer, finished, last_id, last_usage),
+                                                (
+                                                    stream, buffer, finished, last_id, last_usage,
+                                                    pending,
+                                                ),
                                             ));
                                         }
                                     }
@@ -730,27 +755,41 @@ impl ChatStream {
                                     if id.is_some() {
                                         last_id = id.clone();
                                     }
-                                    let is_final = finish.is_some();
-                                    if is_final {
-                                        finished = true;
+                                    if finish.is_some() {
+                                        // Retém o chunk final e continua lendo:
+                                        // o `usage` pode chegar depois dele.
+                                        pending = Some(StreamChunk {
+                                            delta,
+                                            model,
+                                            finish_reason: finish,
+                                            is_final: true,
+                                            id,
+                                            usage,
+                                        });
+                                        continue;
+                                    }
+                                    if pending.is_some() {
+                                        // Chunk posterior ao final (ex.: usage
+                                        // avulso): não é emitido.
+                                        continue;
                                     }
                                     return Some((
                                         Ok(StreamChunk {
                                             delta,
                                             model,
                                             finish_reason: finish,
-                                            is_final,
+                                            is_final: false,
                                             id,
                                             usage,
                                         }),
-                                        (stream, buffer, finished, last_id, last_usage),
+                                        (stream, buffer, finished, last_id, last_usage, pending),
                                     ));
                                 }
                                 Err(e) => {
                                     finished = true;
                                     return Some((
                                         Err(OpenRouterError::MalformedJson(e.to_string())),
-                                        (stream, buffer, finished, last_id, last_usage),
+                                        (stream, buffer, finished, last_id, last_usage, pending),
                                     ));
                                 }
                             }
@@ -760,17 +799,35 @@ impl ChatStream {
                                 buffer.push_str(&String::from_utf8_lossy(&bytes));
                             }
                             Some(Err(e)) => {
+                                // Chunk final já retido: tolera fim abrupto
+                                // (comportamento anterior a 2026-12-09).
+                                if let Some(mut held) = pending.take() {
+                                    held.usage = last_usage.or(held.usage);
+                                    finished = true;
+                                    return Some((
+                                        Ok(held),
+                                        (stream, buffer, finished, last_id, last_usage, pending),
+                                    ));
+                                }
                                 finished = true;
                                 return Some((
                                     Err(OpenRouterError::StreamCut(redact(&e.to_string()))),
-                                    (stream, buffer, finished, last_id, last_usage),
+                                    (stream, buffer, finished, last_id, last_usage, pending),
                                 ));
                             }
                             None => {
+                                if let Some(mut held) = pending.take() {
+                                    held.usage = last_usage.or(held.usage);
+                                    finished = true;
+                                    return Some((
+                                        Ok(held),
+                                        (stream, buffer, finished, last_id, last_usage, pending),
+                                    ));
+                                }
                                 // fim do corpo sem [DONE]: corte de stream
                                 return Some((
                                     Err(OpenRouterError::StreamCut("fim sem [DONE]".into())),
-                                    (stream, buffer, true, last_id, last_usage),
+                                    (stream, buffer, true, last_id, last_usage, pending),
                                 ));
                             }
                         }

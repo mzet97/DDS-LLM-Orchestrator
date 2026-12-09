@@ -300,6 +300,76 @@ async fn sse_reports_usage_and_settles_the_real_cost() {
     assert_eq!(c.budget().reserved_micro(), 0, "reserva liberada");
 }
 
+/// 2026-12-09 (piloto cloud): o provedor real envia `usage` em chunk POSTERIOR
+/// ao `finish_reason`. O chunk final fica retido e sai no `[DONE]` com o usage
+/// acumulado — antes, tokens e custo se perdiam (telemetria zerada no agente).
+#[tokio::test]
+async fn sse_keeps_final_chunk_and_attaches_trailing_usage() {
+    let chunk1 = json!({
+        "id": "gen-sse-2",
+        "model": "z-ai/glm-5.3",
+        "choices": [{"delta": {"content": "a"}}]
+    });
+    let chunk2 = json!({
+        "id": "gen-sse-2",
+        "model": "z-ai/glm-5.3",
+        "choices": [{"delta": {"content": "b"}, "finish_reason": "stop"}]
+    });
+    let chunk3 = json!({
+        "id": "gen-sse-2",
+        "model": "z-ai/glm-5.3",
+        "choices": [],
+        "usage": {"prompt_tokens": 11, "completion_tokens": 7, "total_tokens": 18, "cost": 0.0005}
+    });
+    let body = format!("data: {chunk1}\n\ndata: {chunk2}\n\ndata: {chunk3}\n\ndata: [DONE]\n\n");
+    let (base, _) = fake_server(vec![(200, None, body)]).await;
+    let c = client(&base, 1_000_000);
+    let mut stream = c.chat_stream(&req("z-ai/glm-5.3")).await.unwrap();
+    let mut deltas = String::new();
+    let mut finals = 0;
+    let mut last = None;
+    while let Some(item) = stream.next().await {
+        let ch = item.unwrap();
+        deltas.push_str(&ch.delta);
+        if ch.is_final {
+            finals += 1;
+        }
+        last = Some(ch);
+    }
+    assert_eq!(deltas, "ab");
+    assert_eq!(finals, 1, "um unico chunk final");
+    let final_chunk = last.expect("chunk final");
+    assert!(final_chunk.is_final);
+    let usage = final_chunk.usage.expect("usage posterior anexado ao final");
+    assert_eq!(usage.prompt_tokens, 11);
+    assert_eq!(usage.completion_tokens, 7);
+    assert_eq!(usage.cost_microusd, Some(500));
+    drop(stream);
+    assert_eq!(c.budget().spent_micro(), 500, "custo real fecha a reserva");
+}
+
+/// O chunk final retido tolera fim abrupto do corpo (sem `[DONE]`):
+/// comportamento anterior preservado quando já houve `finish_reason`.
+#[tokio::test]
+async fn sse_without_done_after_finish_still_emits_the_held_final() {
+    let chunk = json!({
+        "id": "gen-sse-3",
+        "model": "z-ai/glm-5.3",
+        "choices": [{"delta": {"content": "a"}, "finish_reason": "stop"}]
+    });
+    let body = format!("data: {chunk}\n\n");
+    let (base, _) = fake_server(vec![(200, None, body)]).await;
+    let c = client(&base, 1_000_000);
+    let mut stream = c.chat_stream(&req("z-ai/glm-5.3")).await.unwrap();
+    let mut last = None;
+    while let Some(item) = stream.next().await {
+        last = Some(item.unwrap());
+    }
+    let final_chunk = last.expect("chunk final");
+    assert!(final_chunk.is_final);
+    assert_eq!(final_chunk.delta, "a");
+}
+
 /// M8: sem usage no stream, o custo e DESCONHECIDO — cobra a reserva
 /// integral (nunca zero) e a reserva nao vaza.
 #[tokio::test]

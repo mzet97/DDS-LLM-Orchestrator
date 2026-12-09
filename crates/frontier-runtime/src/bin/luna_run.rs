@@ -143,6 +143,10 @@ async fn main() -> Result<()> {
             "--max-parallelism" => {
                 cfg.max_parallelism = Some(next_arg(&mut args, "--max-parallelism").parse()?)
             }
+            // Teto de tokens por no: sem a flag vale o default da politica
+            // (executor_max_tokens). O driver dos baselines usa o mesmo valor
+            // nos bracos Python para a comparacao ser valida.
+            "--max-tokens" => cfg.max_tokens = Some(next_arg(&mut args, "--max-tokens").parse()?),
             other => anyhow::bail!("argumento desconhecido: {other}"),
         }
     }
@@ -209,7 +213,10 @@ async fn main() -> Result<()> {
     if let Some(path) = &intent_file {
         let raw = std::fs::read_to_string(path)?;
         let request: WorkflowRequest = serde_json::from_str(&raw)?;
-        let policy = AdminPolicy::default();
+        let mut policy = AdminPolicy::default();
+        if let Some(mt) = cfg.max_tokens {
+            policy.executor_max_tokens = mt;
+        }
         // valida o envelope e a tag de QoS (o gate do parser nao se aplica a
         // um arquivo ja canonico: a validacao e a de request)
         luna_planner::request::validate_request(&request)?;

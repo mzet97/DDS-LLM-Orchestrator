@@ -1,0 +1,1 @@
+{"run_index": 0, "system": "dds", "scenario": "seq", "case_id": "caso-04", "workflow_id": "dds-seq-caso-04-r000", "seed": 1000, "warmup": false, "t_start_monotonic": 56711.848955203, "t_total_s": 180.102239879001, "status": "failed", "error": "luna-run rc=1: Error: timeout: 0 workflows concluidos (esperava 1)\n"}

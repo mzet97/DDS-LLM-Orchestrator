@@ -30,7 +30,7 @@ use luna_planner::plan_meta::{approval_state_for, to_plan_meta, PlanMetaContext}
 use luna_planner::prompt::AgentEntry;
 use luna_planner::proposal::PlanProposal;
 use luna_planner::proposal_v2::PlanProposalV2;
-use luna_planner::request::WorkflowRequest;
+use luna_planner::request::{AdminPolicy, WorkflowRequest};
 use luna_planner::request_v2::TierChoice;
 use luna_planner::wire::{frontier_decision_policy, workflow_id_for, FRONTIER_CATALOG_REVISION};
 use openrouter::{Budget, ModelCatalog, OpenRouterConfig};
@@ -94,6 +94,11 @@ pub struct FrontierRunConfig {
     pub max_prompt_bytes: Option<usize>,
     /// Teto de nós em voo por workflow (None = sem teto).
     pub max_parallelism: Option<u16>,
+    /// Teto AGREGADO de tokens do plano (`executor_max_tokens`): o compilador
+    /// deriva o teto por nó como `(agregado - tokens do planner) / nós`. Precisa
+    /// ser o MESMO valor usado no intent publicado, senão o validador do DAG
+    /// rejeita o plano ("orçamento agregado excedido").
+    pub max_tokens: Option<u32>,
 }
 
 impl Default for FrontierRunConfig {
@@ -117,6 +122,7 @@ impl Default for FrontierRunConfig {
             user_tier: TierChoice::Auto,
             max_prompt_bytes: None,
             max_parallelism: None,
+            max_tokens: None,
         }
     }
 }
@@ -228,6 +234,15 @@ where
                 backend,
                 AdapterConfigV2 {
                     agents: cfg.agents.clone(),
+                    // Mesma política do intent publicado: o teto agregado tem
+                    // de bater nos dois lados (compilador x validador do DAG).
+                    policy: match cfg.max_tokens {
+                        Some(mt) => AdminPolicy {
+                            executor_max_tokens: mt,
+                            ..AdminPolicy::default()
+                        },
+                        None => AdminPolicy::default(),
+                    },
                     ..AdapterConfigV2::with_catalog(catalog)
                 },
             );
@@ -327,26 +342,74 @@ where
     // intenção que originou o plano).
     let mut intent_revs: HashMap<String, u32> = HashMap::new();
 
-    // Semente DEPOIS das assinaturas (ver doc de `FrontierSeed`).
-    if let Some(seed) = seed {
-        v2space.write_request(seed.wire_request).await?;
-        publish_tier_directive(
-            v3space.as_ref(),
-            &seed.intent.request_id.to_string(),
-            seed.tier,
-            seed.intent.created_at_ns,
-        )
-        .await?;
-        wspace.write_intent(seed.intent.clone()).await?;
-        wspace.write_decision(seed.decision).await?;
-        tracing::info!(request = %seed.intent.request_id.to_string(), "pedido publicado apos as assinaturas");
-    }
+    // Semente DEPOIS das assinaturas (ver doc de `FrontierSeed`), REPUBLICADA
+    // DENTRO do laço principal até o runtime admitir o workflow.
+    //
+    // Por que dentro do laço: os tópicos da fase 900 são `KeepLast(1)` sem
+    // `DurabilityService` e o pareamento DDS é assíncrono — publicar uma única
+    // vez logo após as assinaturas perde a amostra quando o reader ainda não
+    // está pareado (medido no piloto cloud de 2026-12-09: 4 de 10 execuções sem
+    // admissão, journal vazio). Mas `on_intent` só é chamado no laço: fora
+    // dele o runtime nunca registra a intenção, `pending_intent_for` não casa
+    // a decisão e NADA é admitido (defeito da tentativa anterior: 6/6 falhas).
+    // `on_intent` ignora duplicatas, `on_decision` sai cedo em
+    // `AdmitOutcome::Replay` e os caches v1 aceitam replay idêntico
+    // reemitindo a amostra: republicar é idempotente.
+    let mut seed_state: Option<(FrontierSeed, u32)> = seed.map(|s| (s, 0));
+    let seed_deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(30);
+    let mut seed_next_at = tokio::time::Instant::now();
 
     let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(cfg.timeout_s);
     let mut tick = tokio::time::interval(std::time::Duration::from_millis(250));
     let mut done_count = 0usize;
     loop {
         let mut activity = false;
+        // Republicação da semente (ver bloco acima): no máximo uma vez a cada
+        // 200 ms, até a admissão ou até o prazo da republicação.
+        let mut seed_done = false;
+        if let Some((s, attempts)) = seed_state.as_mut() {
+            let wf_id = s.intent.workflow_id.to_string();
+            let admitted = rt.planner_call(&wf_id, 1).is_some();
+            let expired = tokio::time::Instant::now() >= seed_deadline;
+            if admitted || expired {
+                if admitted {
+                    tracing::info!(
+                        request = %s.intent.request_id.to_string(),
+                        attempts = *attempts,
+                        "workflow admitido: republicacao da semente encerrada"
+                    );
+                } else {
+                    tracing::warn!(
+                        request = %s.intent.request_id.to_string(),
+                        attempts = *attempts,
+                        "semente republicada sem admissao: encerrando a republicacao"
+                    );
+                }
+                seed_done = true;
+            } else if tokio::time::Instant::now() >= seed_next_at {
+                *attempts += 1;
+                seed_next_at = tokio::time::Instant::now() + std::time::Duration::from_millis(200);
+                activity = true;
+                v2space.write_request(s.wire_request.clone()).await?;
+                publish_tier_directive(
+                    v3space.as_ref(),
+                    &s.intent.request_id.to_string(),
+                    s.tier,
+                    s.intent.created_at_ns,
+                )
+                .await?;
+                wspace.write_intent(s.intent.clone()).await?;
+                // A decisão só depois de o runtime ter registrado a intenção:
+                // sem intent pendente `on_decision` devolve false e a amostra
+                // seria consumida sem efeito.
+                if rt.workflows_summary().iter().any(|(w, _, _)| w == &wf_id) {
+                    wspace.write_decision(s.decision.clone()).await?;
+                }
+            }
+        }
+        if seed_done {
+            seed_state = None;
+        }
         tokio::select! {
             i = futures::StreamExt::next(&mut intents) => {
                 if let Some(intent) = i {

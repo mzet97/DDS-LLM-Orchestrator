@@ -77,6 +77,11 @@ struct Args {
     #[arg(long, default_value_t = 2)]
     catalog_revision: u32,
 
+    /// Tentativas extras em 429/5xx (paridade com `--max-retries` do driver
+    /// dos baselines; default do cliente = 2).
+    #[arg(long)]
+    max_retries: Option<u32>,
+
     /// Anexa a telemetria de cada inferência cloud a um JSONL (uma linha por
     /// inferência; allowlist de campos, sem chave/prompt/conteúdo). Usado pelo
     /// coletor do driver: o journal do engine não carrega tokens nem custo.
@@ -301,11 +306,14 @@ async fn main() -> Result<()> {
             if args.cloud_budget_microusd == 0 {
                 anyhow::bail!("--cloud-budget-microusd 0 = orcamento zero, nao ilimitado");
             }
-            let cfg = OpenRouterConfig {
+            let mut cfg = OpenRouterConfig {
                 base_url: args.openrouter_base_url.clone(),
                 live_requests_enabled: true,
                 ..OpenRouterConfig::default()
             };
+            if let Some(r) = args.max_retries {
+                cfg.max_retries = r;
+            }
             let mut engine = CloudEngine::from_env_or_dotenv(
                 cfg,
                 Budget::new(args.cloud_budget_microusd),
