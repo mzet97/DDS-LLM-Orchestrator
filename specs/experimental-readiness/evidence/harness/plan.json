@@ -1,0 +1,19 @@
+{
+  "profile": "development",
+  "systems": [
+    "langgraph",
+    "maf"
+  ],
+  "case": "caso-04",
+  "runs": 2,
+  "warmup": 1,
+  "canonical_hash": "49896f83164ae238e19a5b91018e33e509cace08e8a44659b2a213efa6ad2f1c",
+  "node_hashes": {
+    "A": "50d8320738ef22355416685cb8382e34bcb8fa3678973799ab81e32c35886120",
+    "B": "9138d49e65fbb4a5b3199cd753c80811b56cde3af6b551d32ac03388f208f48e",
+    "C": "37b36b51bce87fdadbf412c8d24c9ff3df5c38ffa58196f27e5853309d10bd1f"
+  },
+  "max_output_tokens": 512,
+  "paid_calls": false,
+  "created_at_unix_ns": 1796834960437229700
+}

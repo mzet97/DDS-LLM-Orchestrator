@@ -51,9 +51,9 @@
     {
       "id": "ER07",
       "criterion": "paridade offline de parametros",
-      "command": "(pendente)",
-      "evidence": "",
-      "status": "NOT_RUN"
+      "command": "python -m unittest tests.test_parity_canonical",
+      "evidence": "baselines.canonical: representacao canonica independente de framework com hash sha256; validacao estrutural (dependencia inexistente, ciclo, modelo ausente, saida ausente); teste diferencial entre bracos com controle negativo (divergencia de um unico braco e detectada por no)",
+      "status": "PASS"
     },
     {
       "id": "ER08",
@@ -145,16 +145,16 @@
     {
       "id": "ER20",
       "criterion": "harness experimental preparado",
-      "command": "(pendente)",
-      "evidence": "",
-      "status": "NOT_RUN"
+      "command": "python -m baselines.cli plan|validate|dry-run|estimate|report",
+      "evidence": "baselines.cli com plan (manifesto + hash canonico), validate (canonico + paridade + catalogo), dry-run (sem execucao), run-offline (servidor deterministico local; recusa --allow-paid-api e perfis nao autorizados), estimate (cenarios) e report (JSON + Markdown)",
+      "status": "PASS"
     },
     {
       "id": "ER21",
       "criterion": "manifestos reproduziveis",
-      "command": "(pendente)",
-      "evidence": "",
-      "status": "NOT_RUN"
+      "command": "python -m baselines.cli plan --out <dir>",
+      "evidence": "plan.json com profile, sistemas, caso, runs, warmup, hash canonico, hashes por no e marcador paid_calls=false",
+      "status": "PASS"
     },
     {
       "id": "ER22",
@@ -207,9 +207,9 @@
     }
   ],
   "summary": {
-    "pass": 15,
+    "pass": 18,
     "fail": 0,
     "blocked": 3,
-    "not_run": 10
+    "not_run": 7
   }
 }
