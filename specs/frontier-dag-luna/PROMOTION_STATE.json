@@ -99,7 +99,7 @@
     },
     {
       "priority": "P2",
-      "item": "Rodar o gate de testes do workspace (G24) na VM Linux: em execucao na VM .63 (24 G livres, CARGO_INCREMENTAL=0); a VM .62 segue sem espaco",
+      "item": "G24 RODADO no Linux (VM .63, 2026-12-09): WS_TEST_FAIL=0 e WS_TEST_ENV_BLOCKED=7 — os 7 bloqueios sao openssl-sys (benchmarks, client, control-panel dds, orchestrator-studio). Fechar o gate exige instalar libssl-dev na VM (autorizacao do autor) ou rodar numa VM que ja tenha OpenSSL; no Windows restam 3 bloqueios por aws-lc-sys/NASM",
       "blocks": []
     },
     {
