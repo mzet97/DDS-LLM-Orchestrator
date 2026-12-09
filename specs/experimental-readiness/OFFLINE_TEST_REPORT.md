@@ -19,10 +19,13 @@
 - **Linux (VM .63, 2026-12-09, antes desta etapa):** 46 seções, 1 505 testes,
   `WS_TEST_FAIL=0`, `WS_TEST_ENV_BLOCKED=0` —
   `evidence/WS_TEST_LINUX_2026-12-09.log`.
-- **Windows (host local):** o gate completo (`tools/ws_test.ps1`) foi disparado
-  ao final desta etapa; o resultado deve ser conferido no log da sessão. Os
-  3 bloqueios de ambiente conhecidos (`aws-lc-sys`/NASM em
-  `orchestrator-studio` default/dds e `studio-ssh`) permanecem esperados.
+- **Windows (host local, após as mudanças desta etapa):** gate completo
+  (`tools/ws_test.ps1`) com **`WS_TEST_FAIL=0`** e
+  **`WS_TEST_ENV_BLOCKED=3`** (saída 2). Os 3 bloqueios são
+  `orchestrator-studio` (default e dds) e `studio-ssh`, todos por
+  `aws-lc-sys`/NASM — ambiente, fora do caminho ativo. As suítes alteradas
+  nesta etapa aparecem verdes no log (`workflow-engine (dds)` com os 9 testes
+  de streaming, `openrouter`, `luna-planner`, `dds-dataspace`).
 
 ## 3. Testes reprovados
 
