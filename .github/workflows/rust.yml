@@ -19,9 +19,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: fmt, clippy
+      # Sem action de toolchain: o runner ubuntu-latest ja traz Rust stable
+      # com rustfmt e clippy, e a politica do repositorio exige actions
+      # fixadas por SHA (o `dtolnay/rust-toolchain@stable` falhou no 1o run).
+      - name: "Toolchain do runner (rustc, cargo, rustfmt e clippy)"
+        run: |
+          rustc --version
+          cargo --version
+          cargo fmt --version
+          cargo clippy --version
 
       - name: "Dependencias de build (CycloneDDS estatico, sem GPU)"
         run: |
