@@ -143,10 +143,21 @@ async fn main() -> Result<()> {
             "--max-parallelism" => {
                 cfg.max_parallelism = Some(next_arg(&mut args, "--max-parallelism").parse()?)
             }
-            // Teto de tokens por no: sem a flag vale o default da politica
-            // (executor_max_tokens). O driver dos baselines usa o mesmo valor
-            // nos bracos Python para a comparacao ser valida.
+            // Teto AGREGADO de tokens do workflow (executor_max_tokens). O
+            // driver dos baselines usa o mesmo valor nos bracos Python para a
+            // comparacao ser valida.
             "--max-tokens" => cfg.max_tokens = Some(next_arg(&mut args, "--max-tokens").parse()?),
+            // Teto EXPLICITO de saida por no (REQ-TOKEN-001): substitui a
+            // derivacao implicita (agregado - planner)/nos. Se nao couber no
+            // agregado, a compilacao FALHA — nunca reduz em silencio.
+            "--node-max-tokens" => {
+                cfg.node_max_tokens = Some(next_arg(&mut args, "--node-max-tokens").parse()?)
+            }
+            // Perfil de geracao (REQ-TOKEN-002): standard-16k | standard-32k |
+            // extended-64k | stress-128k | model-max.
+            "--generation-profile" => {
+                cfg.generation_profile = Some(next_arg(&mut args, "--generation-profile"))
+            }
             other => anyhow::bail!("argumento desconhecido: {other}"),
         }
     }
@@ -216,6 +227,15 @@ async fn main() -> Result<()> {
         let mut policy = AdminPolicy::default();
         if let Some(mt) = cfg.max_tokens {
             policy.executor_max_tokens = mt;
+        }
+        if let Some(node) = cfg.node_max_tokens {
+            policy.max_output_tokens_per_node = Some(node);
+        } else if let Some(name) = cfg.generation_profile.as_deref() {
+            let profile = luna_planner::token_policy::GenerationProfile::from_name(name)
+                .ok_or_else(|| anyhow::anyhow!("perfil de geracao desconhecido: {name}"))?;
+            if let Some(limit) = profile.max_output_tokens() {
+                policy.max_output_tokens_per_node = Some(limit);
+            }
         }
         // valida o envelope e a tag de QoS (o gate do parser nao se aplica a
         // um arquivo ja canonico: a validacao e a de request)

@@ -15,13 +15,13 @@
 - [ ] LITERATURE_VERIFICATION, BENCHMARK_SELECTION, BENCHMARK_INTEGRATION_MATRIX (em andamento)
 
 ## M2 — Modelos e tokens
-- [ ] Campos de limite em `AdminPolicy` + `policy_revision`
-- [ ] Teto por nó explícito no compilador v2 (fim da derivação)
-- [ ] Perfis de geração
-- [ ] Cálculo do limite efetivo + recusa quando os braços divergem
-- [ ] Descoberta de capacidades (endpoints públicos) + snapshot
-- [ ] Lockfile experimental com hash e revisão
-- [ ] Testes de política, compilador e perfis
+- [x] Campos de limite em `AdminPolicy` + `policy_revision`
+- [x] Teto por nó explícito no compilador v2 (fim da derivação)
+- [x] Perfis de geração
+- [x] Cálculo do limite efetivo + recusa quando os braços divergem (limite efetivo; a recusa entre braços é do harness, M5/M7)
+- [x] Descoberta de capacidades (endpoints públicos) + snapshot
+- [x] Lockfile experimental com hash e revisão
+- [x] Testes de política, compilador e perfis
 
 ## M3 — Controle financeiro
 - [ ] Ledger SQLite (esquema, migração, abertura)

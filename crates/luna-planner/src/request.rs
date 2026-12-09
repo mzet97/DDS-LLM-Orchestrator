@@ -128,6 +128,31 @@ pub struct AdminPolicy {
     /// Autoriza o envio de ANEXOS (mesmo que apenas metadados) a terceiros —
     /// no caminho cloud-only o planejador e externo (M5). Default: NEGADO.
     pub allow_attachments_to_third_party: bool,
+
+    // ---- Política de tokens (REQ-TOKEN-001) -----------------------------
+    /// Revisão da política; muda quando a semântica dos limites muda.
+    pub policy_revision: u32,
+    /// Teto EXPLÍCITO de saída por nó. `None` preserva a derivação legada
+    /// `(agregado − planner) / nós` (que produziu 526 com 1600/20/3 e assimetria
+    /// com os braços Python). Quando `Some`, o compilador valida o teto contra
+    /// o agregado e **rejeita** se não couber — nunca reduz em silêncio.
+    pub max_output_tokens_per_node: Option<u32>,
+    /// Teto de saída do PLANNER (separado dos nós — REQ-TOKEN-004).
+    pub max_planner_output_tokens: Option<u32>,
+    /// Teto AGREGADO de saída do workflow. `None` = usa `executor_max_tokens`.
+    pub max_workflow_output_tokens: Option<u32>,
+    /// Teto de tokens de ENTRADA por chamada.
+    pub max_input_tokens_per_call: Option<u32>,
+    /// Janela de contexto considerada (descoberta de capacidades).
+    pub max_context_tokens: Option<u32>,
+    /// Teto de tokens de RACIOCÍNIO, quando o provedor os separa.
+    pub max_reasoning_tokens: Option<u32>,
+    /// Teto de retries por nó.
+    pub max_retries: Option<u32>,
+    /// Teto de nós por workflow (além do limite duro do DAG).
+    pub max_workflow_nodes: Option<u32>,
+    /// Teto de custo por workflow, em micro-USD.
+    pub max_workflow_cost_micro_usd: Option<u64>,
 }
 
 impl Default for AdminPolicy {
@@ -150,6 +175,16 @@ impl Default for AdminPolicy {
             executor_max_tokens: 4_096,
             executor_max_cost_microunits: 1_000_000,
             allow_attachments_to_third_party: false,
+            policy_revision: 2,
+            max_output_tokens_per_node: None,
+            max_planner_output_tokens: None,
+            max_workflow_output_tokens: None,
+            max_input_tokens_per_call: None,
+            max_context_tokens: None,
+            max_reasoning_tokens: None,
+            max_retries: None,
+            max_workflow_nodes: None,
+            max_workflow_cost_micro_usd: None,
         }
     }
 }

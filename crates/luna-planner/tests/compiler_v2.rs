@@ -231,3 +231,67 @@ fn plan_only_waits_approval() {
     .unwrap();
     assert_eq!(plan.execution_plan.status, PlanStatusV2::WaitingApproval);
 }
+
+// ---- Política de tokens (REQ-TOKEN-001/003/004) -------------------------
+
+fn run_with_policy(
+    p: &PlanProposalV2,
+    policy: &AdminPolicy,
+) -> Result<luna_planner::compiler_v2::CompiledPlanV2, CompileV2Error> {
+    let req = request();
+    let intent = to_intent(&req, policy, 1_000);
+    let cat = catalog();
+    compile_v2(&CompileV2Input {
+        proposal: p,
+        request: &req,
+        policy,
+        intent: &intent,
+        catalog: &cat,
+        workflow_id: "wf-1".into(),
+        plan_revision: 1,
+        planner_model: "openai/gpt-6-luna".into(),
+        planner_tokens: 100,
+        prompt_hash: "ph".into(),
+        policy_version: "frontier-dag-policy.v2".into(),
+        policy_hash: "po".into(),
+        now_ns: 1_000,
+        user_tier: None,
+    })
+}
+
+#[test]
+fn explicit_node_limit_replaces_the_legacy_derivation() {
+    let p = proposal("advanced", "low");
+    let mut policy = AdminPolicy::default();
+    policy.executor_max_tokens = 1_600;
+    policy.max_output_tokens_per_node = Some(512);
+    let plan = run_with_policy(&p, &policy).expect("compila");
+    // 512 explícito — não a derivação legada (1600 - 100) / 2 = 750.
+    for node in &plan.candidate.nodes {
+        assert_eq!(node.max_tokens, 512);
+    }
+}
+
+#[test]
+fn explicit_node_limit_above_the_aggregate_is_rejected_not_clamped() {
+    let p = proposal("advanced", "low");
+    let mut policy = AdminPolicy::default();
+    policy.executor_max_tokens = 1_600;
+    policy.max_output_tokens_per_node = Some(32_768);
+    assert!(matches!(
+        run_with_policy(&p, &policy),
+        Err(CompileV2Error::TokenPolicyExceeded {
+            requested: 32_768,
+            ..
+        })
+    ));
+}
+
+#[test]
+fn legacy_derivation_still_applies_without_an_explicit_limit() {
+    let p = proposal("advanced", "low");
+    let mut policy = AdminPolicy::default();
+    policy.executor_max_tokens = 1_600;
+    let plan = run_with_policy(&p, &policy).expect("compila");
+    assert_eq!(plan.candidate.nodes[0].max_tokens, 750);
+}

@@ -30,23 +30,23 @@
     {
       "id": "ER04",
       "criterion": "descoberta de capacidades implementada",
-      "command": "(pendente)",
-      "evidence": "",
-      "status": "NOT_RUN"
+      "command": "cargo test -p openrouter",
+      "evidence": "openrouter::discovery parseia /models e /models/{author}/{slug}/endpoints (contrato real verificado: data.endpoints[]); campos ausentes permanecem None; execucao contra a API publica gerou evidence/model_capabilities.json (475 modelos no indice, 151 endpoints)",
+      "status": "PASS"
     },
     {
       "id": "ER05",
       "criterion": "lockfile experimental implementado",
-      "command": "(pendente)",
-      "evidence": "",
-      "status": "NOT_RUN"
+      "command": "cargo test -p openrouter --test experimental_lock",
+      "evidence": "evidence/experimental_lock.json gerado pela ferramenta e VERIFICADO por ExperimentalLockfile::verify (hash canonico confere; sem fallback; nenhum endpoint fixado)",
+      "status": "PASS"
     },
     {
       "id": "ER06",
       "criterion": "limites de tokens independentes",
-      "command": "(pendente)",
-      "evidence": "",
-      "status": "NOT_RUN"
+      "command": "cargo test -p luna-planner",
+      "evidence": "AdminPolicy com limites independentes + policy_revision; compilador v2 usa teto explicito por no e REJEITA quando nao cabe no agregado (TokenPolicyExceeded); perfis standard-16k/32k/64k/128k/model-max; limite efetivo com recusa em vez de zero",
+      "status": "PASS"
     },
     {
       "id": "ER07",
@@ -205,9 +205,9 @@
     }
   ],
   "summary": {
-    "pass": 6,
+    "pass": 9,
     "fail": 0,
     "blocked": 1,
-    "not_run": 21
+    "not_run": 18
   }
 }

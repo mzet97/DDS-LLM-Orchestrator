@@ -94,11 +94,19 @@ pub struct FrontierRunConfig {
     pub max_prompt_bytes: Option<usize>,
     /// Teto de nós em voo por workflow (None = sem teto).
     pub max_parallelism: Option<u16>,
-    /// Teto AGREGADO de tokens do plano (`executor_max_tokens`): o compilador
-    /// deriva o teto por nó como `(agregado - tokens do planner) / nós`. Precisa
-    /// ser o MESMO valor usado no intent publicado, senão o validador do DAG
-    /// rejeita o plano ("orçamento agregado excedido").
+    /// Teto AGREGADO de tokens do plano (`executor_max_tokens`). Precisa ser o
+    /// MESMO valor usado no intent publicado, senão o validador do DAG rejeita
+    /// o plano ("orçamento agregado excedido").
     pub max_tokens: Option<u32>,
+    /// Teto EXPLÍCITO de saída por nó (REQ-TOKEN-001). Quando presente, o
+    /// compilador usa este valor e o valida contra o agregado — se não couber,
+    /// a compilação FALHA (nunca reduz em silêncio). `None` preserva a
+    /// derivação legada `(agregado - planner) / nós`.
+    pub node_max_tokens: Option<u32>,
+    /// Perfil de geração (REQ-TOKEN-002): `standard-16k`, `standard-32k`,
+    /// `extended-64k`, `stress-128k`, `model-max`. Define o teto por nó
+    /// quando `node_max_tokens` não é informado.
+    pub generation_profile: Option<String>,
 }
 
 impl Default for FrontierRunConfig {
@@ -123,6 +131,8 @@ impl Default for FrontierRunConfig {
             max_prompt_bytes: None,
             max_parallelism: None,
             max_tokens: None,
+            node_max_tokens: None,
+            generation_profile: None,
         }
     }
 }
@@ -236,12 +246,27 @@ where
                     agents: cfg.agents.clone(),
                     // Mesma política do intent publicado: o teto agregado tem
                     // de bater nos dois lados (compilador x validador do DAG).
-                    policy: match cfg.max_tokens {
-                        Some(mt) => AdminPolicy {
-                            executor_max_tokens: mt,
-                            ..AdminPolicy::default()
-                        },
-                        None => AdminPolicy::default(),
+                    policy: {
+                        let mut policy = match cfg.max_tokens {
+                            Some(mt) => AdminPolicy {
+                                executor_max_tokens: mt,
+                                ..AdminPolicy::default()
+                            },
+                            None => AdminPolicy::default(),
+                        };
+                        if let Some(node) = cfg.node_max_tokens {
+                            policy.max_output_tokens_per_node = Some(node);
+                        } else if let Some(name) = cfg.generation_profile.as_deref() {
+                            let profile =
+                                luna_planner::token_policy::GenerationProfile::from_name(name)
+                                    .ok_or_else(|| {
+                                        anyhow::anyhow!("perfil de geracao desconhecido: {name}")
+                                    })?;
+                            if let Some(limit) = profile.max_output_tokens() {
+                                policy.max_output_tokens_per_node = Some(limit);
+                            }
+                        }
+                        policy
                     },
                     ..AdapterConfigV2::with_catalog(catalog)
                 },

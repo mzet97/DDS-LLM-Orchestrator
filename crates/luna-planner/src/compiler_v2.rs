@@ -118,6 +118,20 @@ pub enum CompileV2Error {
     Dag(String),
     #[error("orcamento agregado excedido")]
     Budget,
+    #[error("politica de tokens: {0}")]
+    TokenPolicy(String),
+    /// Teto explícito por nó que não cabe no orçamento agregado do workflow
+    /// (REQ-TOKEN-003: rejeitar, nunca reduzir um braço em silêncio).
+    #[error(
+        "politica de tokens: teto por no {requested} excede o orcamento agregado {aggregate} \
+         (planner {planner} + {nodes} nos)"
+    )]
+    TokenPolicyExceeded {
+        requested: u32,
+        planner: u64,
+        nodes: u32,
+        aggregate: u32,
+    },
 }
 
 pub struct CompileV2Input<'a> {
@@ -248,14 +262,43 @@ pub fn compile_v2(input: &CompileV2Input<'_>) -> Result<CompiledPlanV2, CompileV
     }
 
     let nodes_count = proposal.nodes.len() as u32;
-    let ceiling = input
-        .intent
-        .max_tokens
-        .saturating_sub(u32::try_from(input.planner_tokens).unwrap_or(u32::MAX));
-    let max_tokens = ceiling / nodes_count.max(1);
-    if max_tokens == 0 {
-        return Err(CompileV2Error::Budget);
-    }
+    // REQ-TOKEN-001/004: o teto por nó vem da POLÍTICA quando explícito. A
+    // derivação implícita `(agregado − planner)/nós` — que produziu 526 com
+    // 1600/20/3 e assimetria com os braços Python — fica apenas como fallback
+    // legado. Um teto explícito que não cabe no agregado é REJEITADO.
+    let max_tokens = match input.policy.max_output_tokens_per_node {
+        Some(explicit) => crate::token_policy::resolve_node_limit(
+            Some(explicit),
+            input.intent.max_tokens,
+            input.planner_tokens,
+            nodes_count,
+        )
+        .map_err(|e| match e {
+            crate::token_policy::TokenPolicyError::NodeLimitExceedsAggregate {
+                requested,
+                planner,
+                nodes,
+                aggregate,
+            } => CompileV2Error::TokenPolicyExceeded {
+                requested,
+                planner,
+                nodes,
+                aggregate,
+            },
+            other => CompileV2Error::TokenPolicy(other.to_string()),
+        })?,
+        None => {
+            let ceiling = input
+                .intent
+                .max_tokens
+                .saturating_sub(u32::try_from(input.planner_tokens).unwrap_or(u32::MAX));
+            let derived = ceiling / nodes_count.max(1);
+            if derived == 0 {
+                return Err(CompileV2Error::Budget);
+            }
+            derived
+        }
+    };
 
     let mut candidate_nodes = Vec::with_capacity(proposal.nodes.len());
     let mut plan_nodes = Vec::with_capacity(proposal.nodes.len());
