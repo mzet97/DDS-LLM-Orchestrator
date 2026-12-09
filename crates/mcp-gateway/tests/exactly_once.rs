@@ -1,3 +1,5 @@
+#![cfg(unix)] // FileClaimStore usa openat2 (Unix)
+
 mod common;
 
 use common::TempDir;

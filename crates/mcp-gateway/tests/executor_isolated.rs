@@ -6,6 +6,8 @@
 //! na MESMA instância; negação com mensagem; e PENDING intacto quando não
 //! há executor — nunca retorno simulado.
 
+#![cfg(unix)] // sandbox por directory fd (openat2) e Unix-only
+
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 

@@ -167,6 +167,8 @@ pub(crate) async fn chat_event_stream(
     #[cfg(not(feature = "dds"))]
     let result: Result<String, String> = {
         let _ = &payload;
+        let _ = &spec;
+        let _ = max_tokens;
         let _ = timeout_s;
         Err("build sem feature dds".into())
     };

@@ -12,7 +12,7 @@
 //! Regras do contracts.md §Routing.Decision; `shadow_only` marca decisões
 //! sem `calibration_revision` (só observação até calibração válida).
 
-use crate::capability_catalog::{catalog_v1, Catalog};
+use crate::capability_catalog::{catalog_for, Catalog};
 use dds_contract::workflow::dds_llm_workflow_v1::{RoutingDecision, WorkflowIntent};
 
 /// Skew tolerado entre hosts com relógios sincronizados (contracts: 5 s).
@@ -316,8 +316,16 @@ pub fn validate(
         );
     }
 
-    // 9. Capacidades: catálogo pinado, sem duplicata; deriva exigidas.
-    let catalog: Catalog = catalog_v1();
+    // 9. Capacidades: catálogo pinado pela política, sem duplicata; deriva
+    // exigidas. Revisão desconhecida é REJEIÇÃO tipada (nunca "a mais
+    // recente" — o pin é autoridade).
+    let Some(catalog) = catalog_for(policy.catalog_revision) else {
+        reject!(
+            RejectReason::CapabilityUnknown(policy.catalog_revision),
+            "revisão de catálogo {} desconhecida",
+            policy.catalog_revision
+        );
+    };
     let labels: Vec<String> = decision
         .capability_probabilities
         .iter()

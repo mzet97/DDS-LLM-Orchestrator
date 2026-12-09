@@ -1,0 +1,187 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "workflow-request.v1"
+    },
+    "request_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "intent": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 16000
+    },
+    "directives": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "qos_profile": {
+          "type": "string",
+          "enum": [
+            "balanced",
+            "critical",
+            "stream",
+            "low_cost",
+            "failover"
+          ]
+        },
+        "mode": {
+          "type": "string",
+          "enum": [
+            "auto_dag",
+            "sequential",
+            "user_dag"
+          ]
+        },
+        "max_parallelism": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 8
+        },
+        "deadline_ms": {
+          "type": "integer",
+          "minimum": 1000,
+          "maximum": 3600000
+        },
+        "budget_microusd": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100000000
+        },
+        "output_format": {
+          "type": "string",
+          "enum": [
+            "markdown",
+            "json",
+            "text",
+            "artifact"
+          ]
+        },
+        "approval": {
+          "type": "string",
+          "enum": [
+            "plan_only",
+            "external",
+            "always"
+          ]
+        },
+        "privacy": {
+          "type": "string",
+          "enum": [
+            "remote_allowed",
+            "local_only"
+          ]
+        }
+      },
+      "required": [
+        "qos_profile",
+        "mode",
+        "max_parallelism",
+        "deadline_ms",
+        "budget_microusd",
+        "output_format",
+        "approval",
+        "privacy"
+      ]
+    },
+    "requested_steps": {
+      "type": "array",
+      "maxItems": 32,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "node_id": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]{0,47}$"
+          },
+          "goal": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2048
+          },
+          "depends_on": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]{0,47}$"
+            }
+          },
+          "qos_override": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "balanced",
+              "critical",
+              "stream",
+              "low_cost",
+              "failover",
+              null
+            ]
+          },
+          "output_type": {
+            "type": "string",
+            "enum": [
+              "text",
+              "json",
+              "artifact_ref"
+            ]
+          }
+        },
+        "required": [
+          "node_id",
+          "goal",
+          "depends_on",
+          "qos_override",
+          "output_type"
+        ]
+      }
+    },
+    "attachments": {
+      "type": "array",
+      "maxItems": 16,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "artifact_ref": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "media_type": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          }
+        },
+        "required": [
+          "artifact_ref",
+          "sha256",
+          "media_type"
+        ]
+      }
+    }
+  },
+  "required": [
+    "schema_version",
+    "request_id",
+    "intent",
+    "directives",
+    "requested_steps",
+    "attachments"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "DDS WorkflowRequest v1 (canonical Rust input, not Luna response)"
+}

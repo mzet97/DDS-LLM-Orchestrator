@@ -8,20 +8,29 @@
 
 use crate::dag::{self, PlanCandidate};
 use crate::decision::{validate, DecisionPolicy, Verdict};
-use crate::engine::{EngineState, PlanGraph, Planner};
+use crate::engine::{ApprovalGate, EngineState, PlanGraph, Planner};
 use crate::journal::{AdmitOutcome, Journal};
 use crate::qos_mapper::{self, QosMapperPolicy, QosTelemetryRecord};
-use dds_contract::generated::dds_llm_orchestrator::Task;
+use dds_contract::generated::dds_llm_orchestrator::{Task, TaskOutput};
 use dds_contract::workflow::dds_llm_workflow_v1 as w;
 use dds_dataspace::api::{DataSpaceApi, DataSpaceError};
 use dds_dataspace::workflow_space::{WorkflowSpaceApi, WorkflowSpaceError};
 use sha2::{Digest, Sha256};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 /// TaskStatus do V4.
 const TS_DONE: i32 = 3;
 const TS_FAILED: i32 = 4;
+
+/// WorkflowStatus do WorkflowPlanning.idl usado nas projeções.
+const WS_WAITING_PLAN: i32 = 2;
+const WS_RUNNING: i32 = 3;
+const WS_FAILED: i32 = 5;
+/// ReasonCode do WorkflowPlanning.idl (RC_INVALID_PLAN = 11).
+const RC_INVALID_PLAN: i32 = 11;
+/// ReasonCode do WorkflowPlanning.idl (RC_INVALID_INPUT = 1).
+const RC_INVALID_INPUT: i32 = 1;
 
 #[derive(Debug, thiserror::Error)]
 pub enum RuntimeError {
@@ -37,17 +46,61 @@ pub enum RuntimeError {
     Planner(String),
     #[error("dag: {0}")]
     Dag(#[from] dag::DagError),
+    /// Conversão para o fio (DDS) recusada: NUL interno, estouro de limite
+    /// ou falha de alocação. B3.5: nada é truncado silenciosamente.
+    #[error("wire: {0}")]
+    Wire(String),
 }
 
-fn to_s(v: String) -> cyclonedds::DdsString {
-    v.try_into()
-        .unwrap_or_else(|_| cyclonedds::DdsString::default())
+/// Falhas ao montar o prompt de um nó (B3.3/B3.4/B3.5).
+#[derive(Debug, thiserror::Error)]
+pub enum NodePromptError {
+    #[error("nó desconhecido no plano")]
+    UnknownNode,
+    #[error("artefato ausente: {producer}.{output}")]
+    MissingArtifact { producer: String, output: String },
+    #[error("prompt de {len} bytes excede o teto de {bound}")]
+    TooLong { len: usize, bound: usize },
+    #[error("journal: {0}")]
+    Journal(String),
 }
 
-fn seq_n<T, const N: usize>(items: Vec<T>) -> cyclonedds::DdsBoundedSequence<T, N> {
-    // bounds do contrato já foram validados pelo dag::validate_candidate
-    cyclonedds::DdsBoundedSequence::from_vec(items)
-        .unwrap_or_else(|_| cyclonedds::DdsBoundedSequence::from_vec(vec![]).expect("vazia cabe"))
+/// Conversão CHECADA para a string do contrato (B3.5): NUL interno ou
+/// falha de alocação é ERRO TIPADO — a conversão antiga publicava string
+/// vazia e perdia o conteúdo silenciosamente.
+fn try_ws(field: &str, v: String) -> Result<cyclonedds::DdsString, RuntimeError> {
+    cyclonedds::DdsString::try_from(v)
+        .map_err(|e| RuntimeError::Wire(format!("campo {field}: {e}")))
+}
+
+/// Sequência CHECADA: estourar o limite do contrato é erro tipado, nunca
+/// truncamento silencioso para sequência vazia.
+fn try_seq_n<T, const N: usize>(
+    field: &str,
+    items: Vec<T>,
+) -> Result<cyclonedds::DdsBoundedSequence<T, N>, RuntimeError> {
+    cyclonedds::DdsBoundedSequence::from_vec(items).map_err(|_| {
+        RuntimeError::Wire(format!("sequência {field} excede o limite {N} do contrato"))
+    })
+}
+
+/// String do contrato V4 (o gerado usa `String`): NUL interno quebraria a
+/// serialização C do CycloneDDS — falha tipada em vez de publicar corrompido.
+fn try_plain(field: &str, v: String) -> Result<String, RuntimeError> {
+    if v.contains('\0') {
+        return Err(RuntimeError::Wire(format!(
+            "campo {field} contém NUL interno"
+        )));
+    }
+    Ok(v)
+}
+
+fn try_u32(field: &str, v: u64) -> Result<u32, RuntimeError> {
+    u32::try_from(v).map_err(|_| RuntimeError::Wire(format!("campo {field}: {v} excede u32")))
+}
+
+fn try_u16(field: &str, v: u32) -> Result<u16, RuntimeError> {
+    u16::try_from(v).map_err(|_| RuntimeError::Wire(format!("campo {field}: {v} excede u16")))
 }
 
 /// Configuração do runtime.
@@ -61,6 +114,16 @@ pub struct RuntimeConfig {
     pub per_attempt_microunits: u64,
     /// Prazo padrão da task publicada quando o nó não define (ns).
     pub default_task_deadline_ns: u64,
+    /// Teto de nós em voo por workflow (`None` = sem teto, comportamento
+    /// legado). É TETO, não obrigação.
+    pub max_parallelism: Option<u16>,
+    /// Reserva de orçamento por chamada ao planejador (microunidades).
+    /// O custo REAL é medido no gateway; aqui é a reserva conservadora que
+    /// impede estouro por admissão paralela.
+    pub planner_call_microunits: u64,
+    /// Teto de bytes do prompt montado (template + inputs resolvidos).
+    /// Estourar o teto é falha tipada (B3.5) — nunca truncar em silêncio.
+    pub max_prompt_bytes: usize,
 }
 
 impl Default for RuntimeConfig {
@@ -71,6 +134,9 @@ impl Default for RuntimeConfig {
             failover_enabled: true,
             per_attempt_microunits: 1,
             default_task_deadline_ns: 600_000_000_000, // 10 min
+            max_parallelism: None,
+            planner_call_microunits: 1,
+            max_prompt_bytes: 65_536,
         }
     }
 }
@@ -86,9 +152,18 @@ struct WfRuntime {
     terminal: bool,
     failed_reason: Option<String>,
     qos: Option<QosTelemetryRecord>,
-    /// Revisão de state crescente (cada projeção publica uma revisão nova —
-    /// mesma revisão com conteúdo diferente é conflito no WorkflowSpace).
-    state_rev: u32,
+    /// QoS de APLICAÇÃO efetiva (knobs levados para a Task): prioridade de
+    /// admissão, restrição de modelo e streaming (B3.7).
+    effective_qos: Option<qos_mapper::EffectiveQos>,
+    /// Identificador da decisão efetiva (telemetria de estado, B3.13).
+    effective_decision_id: String,
+    /// Hash do plano compilado (B3.6/B3.11).
+    plan_hash: String,
+    /// ReasonCode do estado quando o workflow falha.
+    failed_reason_code: i32,
+    /// B3.10: workflow em `plan_only` aguardando aprovação — o scheduler
+    /// NÃO materializa Tasks enquanto isto for true.
+    approval_pending: bool,
 }
 
 /// O runtime do engine (uma instância por processo — engine único, ADR-004).
@@ -101,6 +176,7 @@ struct TaskSpec<'a> {
     model_id: &'a str,
     target_agent_id: &'a str,
     max_tokens: u32,
+    stream: bool,
 }
 
 pub struct EngineRuntime<DS: DataSpaceApi, WS: WorkflowSpaceApi> {
@@ -115,6 +191,9 @@ pub struct EngineRuntime<DS: DataSpaceApi, WS: WorkflowSpaceApi> {
     /// P1 (review PR#10): tasks já marcadas IN_DOUBT por este processo —
     /// evita re-marcar a cada tick (atividade falsa no timeout global).
     in_doubt_marked: HashSet<String>,
+    /// Tasks DONE cujos outputs ainda não chegaram ao cache (tópico
+    /// diferente do `Tasks`): contagem de ticks observados sem output.
+    empty_outputs: HashMap<String, u32>,
 }
 
 impl<DS: DataSpaceApi, WS: WorkflowSpaceApi> EngineRuntime<DS, WS> {
@@ -134,6 +213,7 @@ impl<DS: DataSpaceApi, WS: WorkflowSpaceApi> EngineRuntime<DS, WS> {
             workflows: HashMap::new(),
             task_index: HashMap::new(),
             in_doubt_marked: HashSet::new(),
+            empty_outputs: HashMap::new(),
         }
     }
 
@@ -183,7 +263,11 @@ impl<DS: DataSpaceApi, WS: WorkflowSpaceApi> EngineRuntime<DS, WS> {
                 terminal: false,
                 failed_reason: None,
                 qos: None,
-                state_rev: 0,
+                effective_qos: None,
+                effective_decision_id: String::new(),
+                plan_hash: String::new(),
+                failed_reason_code: RC_INVALID_PLAN,
+                approval_pending: false,
             },
         );
         Ok(())
@@ -253,6 +337,11 @@ impl<DS: DataSpaceApi, WS: WorkflowSpaceApi> EngineRuntime<DS, WS> {
             }
         };
 
+        let effective_qos = match &mapping {
+            qos_mapper::QosMapping::Applied(e) => Some(e.clone()),
+            qos_mapper::QosMapping::Rejected(_) => None,
+        };
+
         match self.journal.admit_workflow(
             &intent.workflow_id.to_string(),
             &intent.request_id.to_string(),
@@ -284,6 +373,54 @@ impl<DS: DataSpaceApi, WS: WorkflowSpaceApi> EngineRuntime<DS, WS> {
         };
         let candidate = self.planner.plan(&request).map_err(RuntimeError::Planner)?;
         dag::validate_candidate(&candidate, &intent, now_ns())?;
+        // B3.12: a chamada ao planner entra no orçamento agregado (reserva
+        // transacional, idempotente por revisão) e fica registrada.
+        self.journal.reserve(
+            &wf,
+            &format!("planner:{wf}:1"),
+            "planner",
+            candidate.planner_tokens,
+            self.cfg.planner_call_microunits,
+        )?;
+        // M8: telemetria da chamada (latência, custo real, generation id).
+        let call_info = self.planner.planner_call_info(&wf);
+        self.journal.record_planner_call(
+            &wf,
+            1,
+            &candidate.planner_id,
+            &candidate.planner_revision,
+            candidate.planner_tokens,
+            self.cfg.planner_call_microunits,
+            call_info.as_ref().map(|c| c.latency_ms).unwrap_or(0),
+            call_info.as_ref().and_then(|c| c.cost_microusd),
+            call_info
+                .as_ref()
+                .map(|c| c.generation_id.as_str())
+                .unwrap_or(""),
+        )?;
+        // B3.11: o plano compilado e PERSISTIDO antes de publicar; o
+        // recovery reidrata daqui e nao chama o planner de novo.
+        let plan_json = candidate_to_json(&candidate).to_string();
+        let plan_hash = format!("{:x}", Sha256::digest(plan_json.as_bytes()));
+        self.journal
+            .save_plan(&intent.workflow_id.to_string(), 1, &plan_hash, &plan_json)?;
+        // B3.10: diretiva de aprovação do request canônico (informada pelo
+        // adaptador). `plan_only` publica o plano e NENHUMA Task.
+        let approval_pending = self.planner.approval_gate(&wf) == ApprovalGate::PlanOnly;
+        self.journal.set_approval_gate(
+            &wf,
+            1,
+            if approval_pending {
+                "plan_only"
+            } else {
+                "none"
+            },
+            if approval_pending {
+                "pending"
+            } else {
+                "not_required"
+            },
+        )?;
         let graph = PlanGraph::from_candidate(&intent.workflow_id.to_string(), 1, &candidate);
         let prompts: HashMap<String, String> = candidate
             .nodes
@@ -298,15 +435,29 @@ impl<DS: DataSpaceApi, WS: WorkflowSpaceApi> EngineRuntime<DS, WS> {
         wfr.prompts = prompts;
         wfr.failover = failover;
         wfr.qos = Some(qos_record);
+        wfr.effective_qos = effective_qos;
+        wfr.effective_decision_id = decision.decision_id.to_string();
+        wfr.plan_hash = plan_hash.clone();
+        wfr.approval_pending = approval_pending;
 
         self.publish_plan(&wf, &candidate).await?;
-        self.publish_state(&wf, 3).await?;
+        let status = if approval_pending {
+            WS_WAITING_PLAN
+        } else {
+            WS_RUNNING
+        };
+        self.publish_state(&wf, status).await?;
         Ok(true)
     }
 
-    /// B2 (restart recovery): rehidrata workflows admitidos do JOURNAL —
-    /// re-planeja (direct é determinístico) e reconstrói o EngineState;
-    /// a MESMA tentativa ativa continua (mesmo task_id).
+    /// B3.11 (parte 2): reidrata workflows admitidos do JOURNAL a partir do
+    /// plano PERSISTIDO — o planner NUNCA é rechamado (chamada remota paga
+    /// e DAG possivelmente diferente do original). A MESMA tentativa ativa
+    /// continua (mesmo task_id), reconstruída do journal.
+    ///
+    /// Workflow admitido SEM plano persistido, com JSON ilegível ou com
+    /// hash divergente é encerrado como FAILED com RC_INVALID_PLAN: nada é
+    /// materializado e nenhum plano é republicado.
     pub async fn recover_from_journal(&mut self) -> Result<usize, RuntimeError> {
         let stored = self.journal.stored_intents()?;
         let mut recovered = 0;
@@ -314,16 +465,50 @@ impl<DS: DataSpaceApi, WS: WorkflowSpaceApi> EngineRuntime<DS, WS> {
             if self.workflows.contains_key(&si.workflow_id) {
                 continue;
             }
-            let request = crate::engine::PlanRequest {
-                workflow_id: si.workflow_id.clone(),
-                prompt: si.prompt.clone(),
+            let decision_id = self
+                .journal
+                .decision_id_for(&si.workflow_id)?
+                .unwrap_or_default();
+            let Some(plan) = self.journal.load_plan_entry(&si.workflow_id, 1)? else {
+                self.fail_recovered_workflow(
+                    &si,
+                    &decision_id,
+                    "admitido sem plano persistido (recovery nao replaneja)",
+                )
+                .await?;
+                continue;
             };
-            let candidate = match self.planner.plan(&request) {
-                Ok(c) => c,
+            // Integridade: o hash gravado tem de bater com o JSON relido.
+            let recomputed = format!("{:x}", Sha256::digest(plan.plan_json.as_bytes()));
+            if recomputed != plan.plan_hash {
+                self.fail_recovered_workflow(
+                    &si,
+                    &decision_id,
+                    "plano persistido com hash divergente",
+                )
+                .await?;
+                continue;
+            }
+            let parsed: serde_json::Value = match serde_json::from_str(&plan.plan_json) {
+                Ok(v) => v,
                 Err(e) => {
-                    tracing::warn!(wf = %si.workflow_id, error = %e, "re-plan falhou no recovery");
+                    self.fail_recovered_workflow(
+                        &si,
+                        &decision_id,
+                        &format!("plano persistido ilegivel: {e}"),
+                    )
+                    .await?;
                     continue;
                 }
+            };
+            let Some(candidate) = candidate_from_json(&parsed) else {
+                self.fail_recovered_workflow(
+                    &si,
+                    &decision_id,
+                    "plano persistido fora do contrato de candidato",
+                )
+                .await?;
+                continue;
             };
             let graph = PlanGraph::from_candidate(&si.workflow_id, 1, &candidate);
             let prompts: HashMap<String, String> = candidate
@@ -332,10 +517,13 @@ impl<DS: DataSpaceApi, WS: WorkflowSpaceApi> EngineRuntime<DS, WS> {
                 .map(|n| (n.node_id.clone(), n.prompt_template.clone()))
                 .collect();
             let state = EngineState::recover(&self.journal, &graph)?;
+            // B3.10: o gate de aprovação sobrevive ao restart.
+            let approval_pending =
+                self.journal.approval_state(&si.workflow_id)?.as_deref() == Some("pending");
             self.workflows.insert(
                 si.workflow_id.clone(),
                 WfRuntime {
-                    intent: stored_intent_to_wire(&si),
+                    intent: stored_intent_to_wire(&si)?,
                     graph,
                     state,
                     prompts,
@@ -343,7 +531,11 @@ impl<DS: DataSpaceApi, WS: WorkflowSpaceApi> EngineRuntime<DS, WS> {
                     terminal: false,
                     failed_reason: None,
                     qos: None,
-                    state_rev: 0,
+                    effective_qos: None,
+                    effective_decision_id: decision_id,
+                    plan_hash: plan.plan_hash.clone(),
+                    failed_reason_code: RC_INVALID_PLAN,
+                    approval_pending,
                 },
             );
             // publica Plan (a barreira dos agentes exige Plan+State na malha;
@@ -354,6 +546,41 @@ impl<DS: DataSpaceApi, WS: WorkflowSpaceApi> EngineRuntime<DS, WS> {
         Ok(recovered)
     }
 
+    /// Workflow admitido cujo plano não pode ser reidratado: FAILED tipado
+    /// (RC_INVALID_PLAN), sem plano publicado e sem Task materializada.
+    async fn fail_recovered_workflow(
+        &mut self,
+        si: &crate::journal::StoredIntent,
+        decision_id: &str,
+        why: &str,
+    ) -> Result<(), RuntimeError> {
+        tracing::error!(wf = %si.workflow_id, reason = %why, "recovery: plano invalido");
+        self.workflows.insert(
+            si.workflow_id.clone(),
+            WfRuntime {
+                intent: stored_intent_to_wire(si)?,
+                graph: PlanGraph {
+                    workflow_id: si.workflow_id.clone(),
+                    plan_revision: 1,
+                    nodes: vec![],
+                },
+                state: EngineState::default(),
+                prompts: HashMap::new(),
+                failover: false,
+                terminal: true,
+                failed_reason: Some(format!("RC_INVALID_PLAN: {why}")),
+                qos: None,
+                effective_qos: None,
+                effective_decision_id: decision_id.to_string(),
+                plan_hash: String::new(),
+                failed_reason_code: RC_INVALID_PLAN,
+                approval_pending: false,
+            },
+        );
+        self.publish_state(&si.workflow_id, WS_FAILED).await?;
+        Ok(())
+    }
+
     /// Tick do scheduler: materializa nós prontos (journal+outbox → Task).
     pub async fn tick_scheduler(&mut self) -> Result<usize, RuntimeError> {
         let mut published = 0;
@@ -361,7 +588,8 @@ impl<DS: DataSpaceApi, WS: WorkflowSpaceApi> EngineRuntime<DS, WS> {
         for wf in ids {
             let ready: Vec<String> = {
                 let wfr = &self.workflows[&wf];
-                if wfr.terminal {
+                // B3.10: `plan_only` sem aprovação não materializa NADA.
+                if wfr.terminal || wfr.approval_pending {
                     continue;
                 }
                 let done = wfr.state.done_set();
@@ -371,7 +599,45 @@ impl<DS: DataSpaceApi, WS: WorkflowSpaceApi> EngineRuntime<DS, WS> {
                     .map(|n| n.node_id.clone())
                     .collect()
             };
-            for node_id in ready {
+            // Teto de paralelismo (B3.8): conta nós já publicados e não
+            // terminais deste workflow e só materializa o que cabe no teto.
+            let in_flight = {
+                let wfr = &self.workflows[&wf];
+                self.task_index
+                    .values()
+                    .filter(|(w, n)| {
+                        w == &wf
+                            && wfr
+                                .state
+                                .nodes
+                                .get(n)
+                                .map(|pr| !pr.done && !pr.failed && !pr.in_doubt)
+                                .unwrap_or(true)
+                    })
+                    .count()
+            };
+            let budget = self
+                .cfg
+                .max_parallelism
+                .map(|m| usize::from(m).saturating_sub(in_flight))
+                .unwrap_or(usize::MAX);
+            for node_id in ready.into_iter().take(budget) {
+                // B3.3/B3.4: o prompt final (template + artefatos dos inputs
+                // declarados) é montado ANTES de materializar — se um input
+                // declarado não existe ou o prompt estoura o teto, nada é
+                // reservado e o workflow falha tipado (RC_INVALID_INPUT).
+                let prompt = match self.build_node_prompt(&wf, &node_id) {
+                    Ok(p) => p,
+                    Err(e) => {
+                        tracing::error!(wf = %wf, node = %node_id, error = %e, "prompt do no nao pode ser montado");
+                        let wfr = self.workflows.get_mut(&wf).expect("wf");
+                        wfr.terminal = true;
+                        wfr.failed_reason = Some(format!("prompt do no {node_id}: {e}"));
+                        wfr.failed_reason_code = RC_INVALID_INPUT;
+                        self.publish_state(&wf, WS_FAILED).await?;
+                        continue;
+                    }
+                };
                 let task_id = {
                     let wfr = self.workflows.get_mut(&wf).expect("wf");
                     match wfr.state.materialize(
@@ -407,25 +673,34 @@ impl<DS: DataSpaceApi, WS: WorkflowSpaceApi> EngineRuntime<DS, WS> {
                 {
                     let wfr = &self.workflows[&wf];
                     let node = wfr.graph.node(&node_id).expect("nó validado");
-                    let prompt = wfr
-                        .prompts
-                        .get(&node_id)
-                        .cloned()
-                        .unwrap_or_else(|| wfr.intent.prompt.to_string());
                     let deadline_ns = if wfr.intent.deadline_ns > 0 {
                         wfr.intent.deadline_ns
                     } else {
                         now_ns() + self.cfg.default_task_deadline_ns
                     };
+                    // B3.7: os knobs EFETIVOS de QoS de aplicação vão
+                    // para a Task (prioridade de admissão, restrição de
+                    // modelo e streaming).
+                    let (priority, model, stream) = match &wfr.effective_qos {
+                        Some(e) => (
+                            e.admission_priority,
+                            e.model_constraint
+                                .clone()
+                                .unwrap_or_else(|| node.model_id.clone()),
+                            e.streaming,
+                        ),
+                        None => (node.priority, node.model_id.clone(), false),
+                    };
                     self.publish_task(
                         &task_id,
                         TaskSpec {
                             prompt: &prompt,
-                            priority: node.priority,
+                            priority,
                             deadline_ns,
-                            model_id: &node.model_id,
+                            model_id: &model,
                             target_agent_id: &node.target_agent_id,
-                            max_tokens: u32::try_from(node.max_tokens).unwrap_or(u32::MAX),
+                            max_tokens: try_u32("task.max_tokens", node.max_tokens)?,
+                            stream,
                         },
                     )
                     .await?;
@@ -465,14 +740,52 @@ impl<DS: DataSpaceApi, WS: WorkflowSpaceApi> EngineRuntime<DS, WS> {
             match task.status {
                 TS_DONE => {
                     let outputs = self.dataspace.read_task_outputs(&task_id).await?;
-                    let mut content = String::new();
-                    for o in &outputs {
-                        if o.is_final {
-                            content.push_str(&o.content);
+                    // `TaskOutput` é outro tópico: o DONE pode chegar antes dos
+                    // chunks, e o cache pode entregá-los fora de ordem. Sem
+                    // nova tentativa o artefato ficaria VAZIO ou TRUNCADO.
+                    let content = match assemble_task_output(&outputs) {
+                        Ok(c) => c,
+                        Err(why) => {
+                            let n = {
+                                let e = self.empty_outputs.entry(task_id.clone()).or_insert(0);
+                                *e += 1;
+                                *e
+                            };
+                            if n < OUTPUT_WAIT_TICKS {
+                                tracing::warn!(
+                                    task_id,
+                                    n,
+                                    reason = ?why,
+                                    "DONE sem stream completo no cache; nova tentativa no proximo tick"
+                                );
+                                continue;
+                            }
+                            // T-820-11: nunca gravar artefato vazio/truncado —
+                            // depois do orçamento de ticks é FALHA TIPADA.
+                            tracing::error!(
+                                task_id,
+                                reason = ?why,
+                                ticks = OUTPUT_WAIT_TICKS,
+                                "stream incompleto; o no falha em vez de gravar artefato truncado"
+                            );
+                            let wfr = self.workflows.get_mut(&wf).expect("wf");
+                            if let Some(pr) = wfr.state.nodes.get_mut(&node) {
+                                pr.failed = true;
+                            }
+                            wfr.terminal = true;
+                            wfr.failed_reason =
+                                Some(format!("stream incompleto na task {task_id}: {why:?}"));
+                            self.publish_state(&wf, 5).await?;
+                            continue;
                         }
-                    }
+                    };
                     let hash = format!("{:x}", Sha256::digest(content.as_bytes()));
                     let out_name = node_output_name(&wfr.graph, &node);
+                    // B3.4: o artefato produzido é persistido (imutável por
+                    // (workflow, nó, saída)) — é a fonte dos input_refs dos
+                    // nós consumidores e dos outputs na projeção de estado.
+                    self.journal
+                        .save_artifact(&wf, &node, &out_name, &hash, &content, &task_id)?;
                     match wfr.state.on_done(
                         &self.journal,
                         &wfr.graph,
@@ -492,6 +805,17 @@ impl<DS: DataSpaceApi, WS: WorkflowSpaceApi> EngineRuntime<DS, WS> {
                         }
                         Err(crate::engine::EngineError::AlreadyDone(_))
                         | Err(crate::engine::EngineError::StaleAttempt { .. }) => {}
+                        // B3.9: saída inválida é FALHA TIPADA de nó, nunca
+                        // stall silencioso até o timeout global.
+                        Err(crate::engine::EngineError::InvalidOutput(_)) => {
+                            let wfr = self.workflows.get_mut(&wf).expect("wf");
+                            if let Some(pr) = wfr.state.nodes.get_mut(&node) {
+                                pr.failed = true;
+                            }
+                            wfr.terminal = true;
+                            wfr.failed_reason = Some(format!("output invalido no no {node}"));
+                            self.publish_state(&wf, 5).await?;
+                        }
                         Err(_) => {}
                     }
                 }
@@ -560,6 +884,34 @@ impl<DS: DataSpaceApi, WS: WorkflowSpaceApi> EngineRuntime<DS, WS> {
         Ok(marked)
     }
 
+    /// B3.10: aprova um workflow em `plan_only` — só então o scheduler
+    /// materializa Tasks. Devolve `false` quando não havia gate pendente
+    /// (nada muda; aprovação é idempotente).
+    pub async fn approve_workflow(&mut self, wf: &str) -> Result<bool, RuntimeError> {
+        if !self.journal.approve(wf)? {
+            return Ok(false);
+        }
+        if let Some(wfr) = self.workflows.get_mut(wf) {
+            wfr.approval_pending = false;
+        }
+        self.publish_state(wf, WS_RUNNING).await?;
+        Ok(true)
+    }
+
+    /// Estado do orçamento do workflow (teto, reservado, consumido).
+    pub fn budget_status(&self, wf: &str) -> Option<(u64, u64, u64)> {
+        self.journal.budget_status(wf).ok()
+    }
+
+    /// Chamada ao planejador registrada (B3.12).
+    pub fn planner_call(
+        &self,
+        wf: &str,
+        plan_revision: u32,
+    ) -> Option<crate::journal::StoredPlannerCall> {
+        self.journal.planner_call(wf, plan_revision).ok().flatten()
+    }
+
     pub fn workflow_done(&self, wf: &str) -> Option<bool> {
         self.workflows
             .get(wf)
@@ -582,6 +934,45 @@ impl<DS: DataSpaceApi, WS: WorkflowSpaceApi> EngineRuntime<DS, WS> {
             .map(|(k, _)| k.clone())
     }
 
+    /// Monta o prompt final do nó: template do plano + artefatos resolvidos
+    /// dos `inputs` declarados (B3.3/B3.4). Falha tipada quando um artefato
+    /// declarado não existe — nunca materializa com input ausente — e quando
+    /// o prompt montado estoura `max_prompt_bytes` (B3.5).
+    fn build_node_prompt(&self, wf: &str, node_id: &str) -> Result<String, NodePromptError> {
+        let wfr = &self.workflows[wf];
+        let node = wfr
+            .graph
+            .node(node_id)
+            .ok_or(NodePromptError::UnknownNode)?;
+        let mut prompt = wfr
+            .prompts
+            .get(node_id)
+            .cloned()
+            .unwrap_or_else(|| wfr.intent.prompt.to_string());
+        for (producer, output) in &node.inputs {
+            let art = self
+                .journal
+                .artifact(wf, producer, output)
+                .map_err(|e| NodePromptError::Journal(e.to_string()))?
+                .ok_or_else(|| NodePromptError::MissingArtifact {
+                    producer: producer.clone(),
+                    output: output.clone(),
+                })?;
+            let short = art.content_hash.get(..12).unwrap_or(&art.content_hash);
+            prompt.push_str(&format!(
+                "\n\n=== input {producer}.{output} (sha256 {short}) ===\n{}",
+                art.content
+            ));
+        }
+        if prompt.len() > self.cfg.max_prompt_bytes {
+            return Err(NodePromptError::TooLong {
+                len: prompt.len(),
+                bound: self.cfg.max_prompt_bytes,
+            });
+        }
+        Ok(prompt)
+    }
+
     async fn publish_task(&self, task_id: &str, spec: TaskSpec<'_>) -> Result<(), RuntimeError> {
         let TaskSpec {
             prompt,
@@ -590,25 +981,26 @@ impl<DS: DataSpaceApi, WS: WorkflowSpaceApi> EngineRuntime<DS, WS> {
             model_id,
             target_agent_id,
             max_tokens,
+            stream,
         } = spec;
         let messages = format!(
             "[{{\"role\":\"user\",\"content\":{}}}]",
             serde_json::json!(prompt)
         );
         let task = Task {
-            task_id: task_id.to_string(),
-            client_id: "wf-engine".to_string(),
-            assigned_agent: String::new(),
+            task_id: try_plain("task.task_id", task_id.to_string())?,
+            client_id: try_plain("task.client_id", "wf-engine".to_string())?,
+            assigned_agent: try_plain("task.assigned_agent", String::new())?,
             // P1 (review PR#10): execução conforme o PLANO validado —
             // target/model/tokens vêm do PlanNode (vazio = herda o claim
             // livre legado; max_tokens do nó substitui o default 256).
-            target_agent: target_agent_id.to_string(),
+            target_agent: try_plain("task.target_agent", target_agent_id.to_string())?,
             model_required: 0,
-            model_name: model_id.to_string(),
-            messages_json: messages,
+            model_name: try_plain("task.model_name", model_id.to_string())?,
+            messages_json: try_plain("task.messages_json", messages)?,
             temperature: 0.1,
             max_tokens,
-            stream: false,
+            stream,
             status: 0, // PENDING
             priority,
             created_at_ns: now_ns(),
@@ -617,7 +1009,7 @@ impl<DS: DataSpaceApi, WS: WorkflowSpaceApi> EngineRuntime<DS, WS> {
             completed_at_ns: 0,
             deadline_ns,
             retry_count: 0,
-            finish_reason: String::new(),
+            finish_reason: try_plain("task.finish_reason", String::new())?,
             t_serialization_ns: 0,
             t_transport_send_ns: 0,
             t_agent_queue_ns: 0,
@@ -631,110 +1023,180 @@ impl<DS: DataSpaceApi, WS: WorkflowSpaceApi> EngineRuntime<DS, WS> {
 
     async fn publish_plan(&self, wf: &str, candidate: &PlanCandidate) -> Result<(), RuntimeError> {
         let wfr = &self.workflows[wf];
-        let nodes: Vec<w::PlanNode> = candidate
-            .nodes
-            .iter()
-            .map(|n| w::PlanNode {
-                node_id: to_s(n.node_id.clone()),
+        // B3.5: toda conversão para o fio é CHECADA (nada é truncado em
+        // silêncio); B3.6: os inputs declarados vão para o Plan.
+        let mut nodes: Vec<w::PlanNode> = Vec::with_capacity(candidate.nodes.len());
+        for n in &candidate.nodes {
+            let mut caps = Vec::with_capacity(n.required_capabilities.len());
+            for c in &n.required_capabilities {
+                caps.push(try_ws("plan.capability", c.clone())?);
+            }
+            let mut deps = Vec::with_capacity(n.dependencies.len());
+            for d in &n.dependencies {
+                deps.push(try_ws("plan.dependency", d.clone())?);
+            }
+            let mut inputs = Vec::with_capacity(n.inputs.len());
+            for (producer, output) in &n.inputs {
+                inputs.push(w::InputRef {
+                    producer_node_id: try_ws("plan.input.producer", producer.clone())?,
+                    output_name: try_ws("plan.input.output", output.clone())?,
+                });
+            }
+            let mut outs = Vec::with_capacity(n.output_names.len());
+            for o in &n.output_names {
+                outs.push(try_ws("plan.output_name", o.clone())?);
+            }
+            nodes.push(w::PlanNode {
+                node_id: try_ws("plan.node_id", n.node_id.clone())?,
                 kind: 0,
-                required_capabilities: seq_n::<_, 16>(
-                    n.required_capabilities
-                        .iter()
-                        .map(|c| to_s(c.clone()))
-                        .collect(),
-                ),
-                model_id: to_s(n.model_id.clone()),
-                target_agent_id: to_s(n.target_agent_id.clone()),
-                prompt_template: to_s(n.prompt_template.clone()),
-                dependencies: seq_n::<_, 32>(
-                    n.dependencies.iter().map(|d| to_s(d.clone())).collect(),
-                ),
-                inputs: seq_n::<_, 16>(vec![]),
-                output_names: seq_n::<_, 8>(
-                    n.output_names.iter().map(|o| to_s(o.clone())).collect(),
-                ),
-                max_attempts: n.max_attempts as u16,
+                required_capabilities: try_seq_n::<_, 16>("plan.required_capabilities", caps)?,
+                model_id: try_ws("plan.model_id", n.model_id.clone())?,
+                target_agent_id: try_ws("plan.target_agent_id", n.target_agent_id.clone())?,
+                prompt_template: try_ws("plan.prompt_template", n.prompt_template.clone())?,
+                dependencies: try_seq_n::<_, 32>("plan.dependencies", deps)?,
+                inputs: try_seq_n::<_, 16>("plan.inputs", inputs)?,
+                output_names: try_seq_n::<_, 8>("plan.output_names", outs)?,
+                max_attempts: try_u16("plan.max_attempts", n.max_attempts)?,
                 deadline_ns: n.deadline_ns,
-                max_tokens: n.max_tokens as u32,
-                max_output_bytes: n.max_output_bytes as u32,
-                security_context_ref: to_s(String::new()),
+                max_tokens: try_u32("plan.max_tokens", n.max_tokens)?,
+                max_output_bytes: try_u32("plan.max_output_bytes", n.max_output_bytes)?,
+                security_context_ref: try_ws("plan.security_context_ref", String::new())?,
                 priority: n.priority,
-                side_effect_key: to_s(n.side_effect_key.clone()),
-            })
-            .collect();
+                side_effect_key: try_ws("plan.side_effect_key", n.side_effect_key.clone())?,
+            });
+        }
         let plan = w::WorkflowPlan {
-            workflow_id: to_s(wf.to_string()),
+            workflow_id: try_ws("plan.workflow_id", wf.to_string())?,
             plan_revision: 1,
             schema_version: 1,
-            request_id: to_s(wfr.intent.request_id.to_string()),
+            request_id: try_ws("plan.request_id", wfr.intent.request_id.to_string())?,
             intent_revision: wfr.intent.intent_revision,
-            effective_decision_id: to_s(format!("dec-{}", wfr.intent.request_id)),
+            // B3.6: identidade REAL do plano — decisão efetiva, perfil de
+            // QoS aceito e hash do plano compilado (nada sintetizado).
+            effective_decision_id: try_ws(
+                "plan.effective_decision_id",
+                wfr.effective_decision_id.clone(),
+            )?,
             policy_revision: wfr.intent.policy_revision,
             capability_catalog_revision: wfr.intent.capability_catalog_revision,
-            planner_id: to_s(candidate.planner_id.clone()),
-            planner_revision: to_s(candidate.planner_revision.clone()),
+            planner_id: try_ws("plan.planner_id", candidate.planner_id.clone())?,
+            planner_revision: try_ws("plan.planner_revision", candidate.planner_revision.clone())?,
             created_at_ns: now_ns(),
             deadline_ns: wfr.intent.deadline_ns,
-            qos_profile: 0,
-            nodes: seq_n::<_, 32>(nodes),
-            plan_hash: to_s(String::new()),
+            qos_profile: wfr
+                .effective_qos
+                .as_ref()
+                .map(|e| e.accepted_objective)
+                .unwrap_or(0),
+            nodes: try_seq_n::<_, 32>("plan.nodes", nodes)?,
+            plan_hash: try_ws("plan.plan_hash", wfr.plan_hash.clone())?,
         };
         self.wspace.write_plan(plan).await?;
         Ok(())
     }
 
     async fn publish_state(&mut self, wf: &str, status: i32) -> Result<(), RuntimeError> {
-        let state_rev = {
-            let wfr = self.workflows.get_mut(wf).expect("wf");
-            wfr.state_rev += 1;
-            wfr.state_rev
-        };
-        let wfr = &self.workflows[wf];
-        let failed = wfr.failed_reason.is_some();
-        let nodes: Vec<w::NodeState> = wfr
-            .graph
-            .nodes
+        // Revisão de estado DURÁVEL (journal): cada projeção publica uma
+        // revisão nova e um restart nunca reutiliza uma revisão anterior
+        // (mesma revisão com conteúdo diferente = conflito no WorkflowSpace).
+        let state_rev = self.journal.next_state_revision(wf)?;
+        // B3.13: task_id fisico por no (proveniencia na projecao de estado).
+        let node_tasks: std::collections::HashMap<String, String> = self
+            .task_index
             .iter()
-            .map(|n| {
-                let p = wfr.state.nodes.get(&n.node_id);
-                w::NodeState {
-                    node_id: to_s(n.node_id.clone()),
-                    status: match p.map(|p| (p.done, p.failed)) {
-                        Some((true, _)) => 5,     // DONE
-                        Some((false, true)) => 6, // FAILED
-                        // PUBLISHED: o task_id laya1- só casa depois de
-                        // materializada — barreira do agente exige
-                        // READY/PUBLISHED para claim.
-                        _ => 2,
-                    },
-                    attempt_id: p.map(|p| p.active_attempt).unwrap_or(0),
-                    task_id: to_s(String::new()),
-                    assigned_agent_id: to_s(String::new()),
-                    ready: true,
-                    started_at_ns: 0,
-                    completed_at_ns: 0,
-                    outputs: seq_n::<_, 8>(vec![]),
-                    reason_code: if failed { 11 } else { 0 },
-                }
+            .filter(|(_, (w, _))| w.as_str() == wf)
+            .map(|(tid, (_, n))| (n.clone(), tid.clone()))
+            .collect();
+        // B3.6/B3.13: proveniência da execução por nó — agente que assumiu,
+        // início e fim reais da task (nada sintetizado).
+        let task_info: HashMap<String, (String, u64, u64)> = self
+            .dataspace
+            .all_tasks()
+            .await?
+            .into_iter()
+            .map(|t| {
+                (
+                    t.task_id.to_string(),
+                    (
+                        t.assigned_agent.to_string(),
+                        t.started_at_ns,
+                        t.completed_at_ns,
+                    ),
+                )
             })
             .collect();
+        // B3.4: artefatos produzidos (outputs por nó na projeção).
+        let artifacts = self.journal.artifacts_for_workflow(wf)?;
+        let wfr = &self.workflows[wf];
+        let failed = wfr.failed_reason.is_some();
+        let mut nodes: Vec<w::NodeState> = Vec::with_capacity(wfr.graph.nodes.len());
+        for n in &wfr.graph.nodes {
+            let p = wfr.state.nodes.get(&n.node_id);
+            let tid = node_tasks.get(&n.node_id).cloned().unwrap_or_default();
+            let (agent, started, completed) = node_tasks
+                .get(&n.node_id)
+                .and_then(|t| task_info.get(t))
+                .cloned()
+                .unwrap_or_default();
+            let mut outs = Vec::new();
+            for a in artifacts.iter().filter(|a| a.node_id == n.node_id) {
+                outs.push(w::OutputRef {
+                    name: try_ws("state.output.name", a.output_name.clone())?,
+                    context_ref: try_ws("state.output.context_ref", String::new())?,
+                    content_hash: try_ws("state.output.content_hash", a.content_hash.clone())?,
+                    byte_count: try_u32("state.output.byte_count", a.byte_count)?,
+                    source_task_id: try_ws(
+                        "state.output.source_task_id",
+                        a.source_task_id.clone(),
+                    )?,
+                });
+            }
+            nodes.push(w::NodeState {
+                node_id: try_ws("state.node_id", n.node_id.clone())?,
+                status: match p.map(|p| (p.done, p.failed)) {
+                    Some((true, _)) => 5,     // DONE
+                    Some((false, true)) => 6, // FAILED
+                    // PUBLISHED: o task_id laya1- só casa depois de
+                    // materializada — barreira do agente exige
+                    // READY/PUBLISHED para claim.
+                    _ => 2,
+                },
+                attempt_id: p.map(|p| p.active_attempt).unwrap_or(0),
+                task_id: try_ws("state.task_id", tid)?,
+                assigned_agent_id: try_ws("state.assigned_agent_id", agent)?,
+                ready: true,
+                started_at_ns: started,
+                completed_at_ns: completed,
+                outputs: try_seq_n::<_, 8>("state.outputs", outs)?,
+                reason_code: if failed { wfr.failed_reason_code } else { 0 },
+            });
+        }
         let state = w::WorkflowState {
-            workflow_id: to_s(wf.to_string()),
+            workflow_id: try_ws("state.workflow_id", wf.to_string())?,
             plan_revision: wfr.graph.plan_revision,
             schema_version: 1,
             state_revision: state_rev,
-            request_id: to_s(wfr.intent.request_id.to_string()),
-            effective_decision_id: to_s(String::new()),
-            plan_hash: to_s(String::new()),
+            request_id: try_ws("state.request_id", wfr.intent.request_id.to_string())?,
+            effective_decision_id: try_ws(
+                "state.effective_decision_id",
+                wfr.effective_decision_id.clone(),
+            )?,
+            plan_hash: try_ws("state.plan_hash", wfr.plan_hash.clone())?,
             status,
-            reason_code: if failed { 11 } else { 0 },
-            nodes: seq_n::<_, 32>(nodes),
+            reason_code: if failed { wfr.failed_reason_code } else { 0 },
+            nodes: try_seq_n::<_, 32>("state.nodes", nodes)?,
             created_at_ns: now_ns(),
             updated_at_ns: now_ns(),
             expires_at_ns: wfr.intent.deadline_ns,
-            cancelled_by_request_id: to_s(String::new()),
-            effective_qos_config_hash: to_s(String::new()),
-            fallback_template_id: to_s(String::new()),
+            cancelled_by_request_id: try_ws("state.cancelled_by", String::new())?,
+            effective_qos_config_hash: try_ws(
+                "state.effective_qos_config_hash",
+                wfr.qos
+                    .as_ref()
+                    .map(|q| q.effective_config_hash.clone())
+                    .unwrap_or_default(),
+            )?,
+            fallback_template_id: try_ws("state.fallback_template_id", String::new())?,
         };
         self.wspace.write_state(state).await?;
         Ok(())
@@ -742,29 +1204,65 @@ impl<DS: DataSpaceApi, WS: WorkflowSpaceApi> EngineRuntime<DS, WS> {
 }
 
 #[cfg(feature = "dds")]
-fn stored_intent_to_wire(si: &crate::journal::StoredIntent) -> w::WorkflowIntent {
-    w::WorkflowIntent {
-        request_id: to_s(si.request_id.clone()),
-        workflow_id: to_s(si.workflow_id.clone()),
-        client_id: to_s("recovered".to_string()),
+fn stored_intent_to_wire(
+    si: &crate::journal::StoredIntent,
+) -> Result<w::WorkflowIntent, RuntimeError> {
+    Ok(w::WorkflowIntent {
+        request_id: try_ws("intent.request_id", si.request_id.clone())?,
+        workflow_id: try_ws("intent.workflow_id", si.workflow_id.clone())?,
+        client_id: try_ws("intent.client_id", "recovered".to_string())?,
         schema_version: 1,
         intent_revision: si.intent_revision,
         command: 0,
         expected_plan_revision: 0,
-        prompt: to_s(si.prompt.clone()),
+        prompt: try_ws("intent.prompt", si.prompt.clone())?,
         created_at_ns: si.created_at_ns,
         deadline_ns: si.deadline_ns,
-        security_context_ref: to_s(String::new()),
+        security_context_ref: try_ws("intent.security_context_ref", String::new())?,
         policy_revision: si.policy_revision,
         questions_revision: si.questions_revision,
         capability_catalog_revision: si.capability_catalog_revision,
-        checkpoint_revision: to_s(si.checkpoint_revision.clone()),
-        max_tokens: si.max_tokens as u32,
+        checkpoint_revision: try_ws("intent.checkpoint_revision", si.checkpoint_revision.clone())?,
+        max_tokens: try_u32("intent.max_tokens", si.max_tokens)?,
         max_cost_microunits: si.max_cost_microunits,
-        budget_unit: to_s("MICRO_USD".to_string()),
-        fallback_template_id: to_s(String::new()),
-        payload_hash: to_s(String::new()),
-    }
+        budget_unit: try_ws("intent.budget_unit", "MICRO_USD".to_string())?,
+        fallback_template_id: try_ws("intent.fallback_template_id", String::new())?,
+        payload_hash: try_ws("intent.payload_hash", String::new())?,
+    })
+}
+
+/// Serializa o PlanCandidate (o tipo so deriva Deserialize).
+pub fn candidate_to_json(c: &PlanCandidate) -> serde_json::Value {
+    serde_json::json!({
+        "planner_id": c.planner_id,
+        "planner_revision": c.planner_revision,
+        "planner_tokens": c.planner_tokens,
+        "nodes": c.nodes.iter().map(|n| serde_json::json!({
+            "node_id": n.node_id,
+            "kind": match n.kind {
+                dag::NodeKindCand::Inference => "inference",
+                dag::NodeKindCand::Tool => "tool",
+            },
+            "required_capabilities": n.required_capabilities,
+            "model_id": n.model_id,
+            "target_agent_id": n.target_agent_id,
+            "prompt_template": n.prompt_template,
+            "dependencies": n.dependencies,
+            "output_names": n.output_names,
+            "inputs": n.inputs.iter().map(|(p, o)| serde_json::json!([p, o])).collect::<Vec<_>>(),
+            "max_attempts": n.max_attempts,
+            "max_tokens": n.max_tokens,
+            "max_output_bytes": n.max_output_bytes,
+            "deadline_ns": n.deadline_ns,
+            "priority": n.priority,
+            "side_effect_key": n.side_effect_key,
+        })).collect::<Vec<_>>(),
+    })
+}
+
+/// Reconstroi o PlanCandidate a partir do JSON persistido.
+pub fn candidate_from_json(v: &serde_json::Value) -> Option<PlanCandidate> {
+    serde_json::from_value(v.clone()).ok()
 }
 
 fn node_output_name(graph: &PlanGraph, node: &str) -> String {
@@ -787,4 +1285,126 @@ fn now_ns() -> u64 {
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
         .as_nanos() as u64
+}
+
+/// Ticks que o runtime espera por um stream completo (`TaskOutput`) depois
+/// de observar a task DONE, antes de falhar o nó de forma tipada.
+const OUTPUT_WAIT_TICKS: u32 = 20;
+
+/// Motivo pelo qual os chunks de uma task terminal ainda não formam um
+/// artefato completo.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum OutputIncomplete {
+    /// Nenhum chunk `is_final` no cache: o DONE pode ter chegado antes dos
+    /// chunks (tópicos diferentes, readers independentes).
+    NoFinalChunk,
+    /// Buraco na sequência (T-820-11): chunk intermediário perdido.
+    SeqGap { expected: u32, got: u32 },
+}
+
+/// Monta o conteúdo do artefato de uma task terminal a partir dos chunks de
+/// `TaskOutput`.
+///
+/// Os engines publicam DELTAS: `is_final` marca a COMPLETUDE do stream, não
+/// carrega o conteúdo completo. Concatenar apenas os chunks `is_final`
+/// truncava toda resposta em streaming ao último delta — defeito encontrado
+/// na paridade M6/G19 (o artefato guardava só a segunda metade do reply e o
+/// prompt dos nós consumidores perdia o resto).
+///
+/// Regras:
+/// 1. dedup por `seq_num` (chave do contrato `(task_id, seq_num)`);
+/// 2. ordena por `seq_num` (o pool de writers pode entregar fora de ordem);
+/// 3. exige contiguidade a partir de 0 — buraco é stream incompleto;
+/// 4. exige ao menos um chunk `is_final`;
+/// 5. concatena TODOS os chunks.
+pub fn assemble_task_output(outputs: &[Arc<TaskOutput>]) -> Result<String, OutputIncomplete> {
+    let mut by_seq: BTreeMap<u32, &Arc<TaskOutput>> = BTreeMap::new();
+    for o in outputs {
+        by_seq.insert(o.seq_num, o);
+    }
+    if by_seq.is_empty() {
+        return Err(OutputIncomplete::NoFinalChunk);
+    }
+    let mut content = String::new();
+    let mut has_final = false;
+    // `by_seq` itera em ordem crescente de `seq_num`: o índice é o `seq_num`
+    // esperado (contiguidade desde 0).
+    for (idx, (seq, o)) in by_seq.iter().enumerate() {
+        let expected = u32::try_from(idx).unwrap_or(u32::MAX);
+        if *seq != expected {
+            return Err(OutputIncomplete::SeqGap {
+                expected,
+                got: *seq,
+            });
+        }
+        has_final |= o.is_final;
+        content.push_str(&o.content);
+    }
+    if !has_final {
+        return Err(OutputIncomplete::NoFinalChunk);
+    }
+    Ok(content)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn out(seq: u32, content: &str, is_final: bool) -> Arc<TaskOutput> {
+        Arc::new(TaskOutput {
+            task_id: "laya1-t".into(),
+            seq_num: seq,
+            content: content.into(),
+            is_final,
+            finish_reason: if is_final { 1 } else { 0 },
+            agent_id: "agent-01".into(),
+            token_count: 1,
+            emitted_at_ns: 0,
+        })
+    }
+
+    /// Regressão M6/G19: o artefato é a concatenação de TODOS os deltas.
+    #[test]
+    fn concatenates_every_delta_in_seq_order() {
+        // entregue fora de ordem de propósito (pool de writers)
+        let chunks = vec![out(2, "C", true), out(0, "A", false), out(1, "B", false)];
+        assert_eq!(assemble_task_output(&chunks).expect("completo"), "ABC");
+    }
+
+    #[test]
+    fn single_final_chunk_keeps_working() {
+        let chunks = vec![out(0, "TUDO", true)];
+        assert_eq!(assemble_task_output(&chunks).expect("completo"), "TUDO");
+    }
+
+    #[test]
+    fn missing_final_chunk_is_incomplete() {
+        let chunks = vec![out(0, "A", false), out(1, "B", false)];
+        assert_eq!(
+            assemble_task_output(&chunks),
+            Err(OutputIncomplete::NoFinalChunk)
+        );
+        assert_eq!(
+            assemble_task_output(&[]),
+            Err(OutputIncomplete::NoFinalChunk)
+        );
+    }
+
+    #[test]
+    fn seq_gap_is_incomplete_never_truncated() {
+        let chunks = vec![out(0, "A", false), out(2, "C", true)];
+        assert_eq!(
+            assemble_task_output(&chunks),
+            Err(OutputIncomplete::SeqGap {
+                expected: 1,
+                got: 2
+            })
+        );
+    }
+
+    #[test]
+    fn duplicated_seq_num_is_deduplicated() {
+        let chunks = vec![out(0, "A", false), out(0, "A", false), out(1, "B", true)];
+        assert_eq!(assemble_task_output(&chunks).expect("completo"), "AB");
+    }
 }

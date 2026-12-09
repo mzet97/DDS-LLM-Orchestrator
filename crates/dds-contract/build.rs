@@ -34,10 +34,18 @@ fn main() {
     let idl_dds = resolve(&manifest_dir, "idl/OrchestratorDDS.idl");
     let idl_v4 = resolve(&manifest_dir, "idl/OrchestratorV4.idl");
     let idl_wp = resolve(&manifest_dir, "idl/WorkflowPlanning.idl");
+    let idl_wp_v2 = resolve(&manifest_dir, "idl/WorkflowPlanningV2.idl");
+    let idl_wp_v3 = resolve(&manifest_dir, "idl/WorkflowPlanningV3.idl");
 
     println!("cargo:rerun-if-changed={}", idl_dds.display());
     println!("cargo:rerun-if-changed={}", idl_v4.display());
     println!("cargo:rerun-if-changed={}", idl_wp.display());
+    println!("cargo:rerun-if-changed={}", idl_wp_v2.display());
+    println!("cargo:rerun-if-changed={}", idl_wp_v3.display());
+    println!(
+        "cargo:rerun-if-changed={}",
+        idl_wp_v2.with_extension("c").display()
+    );
     println!(
         "cargo:rustc-env=DDS_CONTRACT_ORCHESTRATOR_IDL={}",
         idl_dds.display()
@@ -65,6 +73,12 @@ fn main() {
     compile_idl(&idl_v4, &out_dir, "OrchestratorV4", true);
     // Sem sanitização: o WorkflowPlanning usa anotações @key nativas.
     compile_idl(&idl_wp, &out_dir, "WorkflowPlanning", false);
+    // Frontier DAG (FD-F1): modulo dds_llm_workflow_v2, autocontido. Sem o
+    // arquivo .c versionado (idlc ausente neste host) o inject_type_metadata
+    // apenas emite warning; os topicos v2 sao consumidos so por Rust (ADR-02).
+    compile_idl(&idl_wp_v2, &out_dir, "WorkflowPlanningV2", false);
+    // W4: overlay de tier/modelo (modulo dds_llm_workflow_v3), autocontido.
+    compile_idl(&idl_wp_v3, &out_dir, "WorkflowPlanningV3", false);
 
     for (file, module, types, c_file) in [
         (
@@ -111,6 +125,23 @@ fn main() {
                 "WorkflowState",
             ][..],
             idl_wp.with_extension("c"),
+        ),
+        (
+            "WorkflowPlanningV2.rs",
+            "dds_llm_workflow_v2",
+            &[
+                "WorkflowRequest",
+                "WorkflowPlanMeta",
+                "WorkflowApproval",
+                "WorkflowResult",
+            ][..],
+            idl_wp_v2.with_extension("c"),
+        ),
+        (
+            "WorkflowPlanningV3.rs",
+            "dds_llm_workflow_v3",
+            &["TierDirective", "WorkflowNodeTiers"][..],
+            idl_wp_v3.with_extension("c"),
         ),
     ] {
         let path = out_dir.join(file);

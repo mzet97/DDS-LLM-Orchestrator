@@ -1,3 +1,5 @@
+#![cfg(unix)] // sandbox por directory fd (openat2) e Unix-only
+
 //! Testes do `FilesystemTool`: read/write/list OK dentro da raiz; path
 //! traversal (`..`, absoluto, symlink) negado; limites de tamanho; erro JSON
 //! padronizado.

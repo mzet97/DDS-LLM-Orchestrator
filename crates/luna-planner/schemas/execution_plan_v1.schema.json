@@ -1,0 +1,129 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "enum": [
+        "execution-plan.v1"
+      ]
+    },
+    "workflow_id": {
+      "type": "string"
+    },
+    "request_id": {
+      "type": "string"
+    },
+    "plan_hash": {
+      "type": "string"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "ready_to_execute",
+        "waiting_approval"
+      ]
+    },
+    "policy_version": {
+      "type": "string"
+    },
+    "policy_hash": {
+      "type": "string"
+    },
+    "planner_model": {
+      "type": "string"
+    },
+    "prompt_hash": {
+      "type": "string"
+    },
+    "catalog_hash": {
+      "type": "string"
+    },
+    "final_node_id": {
+      "type": "string"
+    },
+    "nodes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "node_id": {
+            "type": "string"
+          },
+          "task_id": {
+            "type": "string"
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "llm",
+              "tool",
+              "join"
+            ]
+          },
+          "agent_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "effective_qos_profile": {
+            "type": "string",
+            "enum": [
+              "balanced",
+              "critical",
+              "stream",
+              "low_cost",
+              "failover"
+            ]
+          },
+          "endpoint_profile_id": {
+            "type": "string"
+          },
+          "depends_on": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "timeout_ms": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "retry_limit": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 8
+          }
+        },
+        "required": [
+          "node_id",
+          "task_id",
+          "action",
+          "agent_id",
+          "effective_qos_profile",
+          "endpoint_profile_id",
+          "depends_on",
+          "timeout_ms",
+          "retry_limit"
+        ]
+      }
+    }
+  },
+  "required": [
+    "schema_version",
+    "workflow_id",
+    "request_id",
+    "plan_hash",
+    "status",
+    "policy_version",
+    "policy_hash",
+    "planner_model",
+    "prompt_hash",
+    "catalog_hash",
+    "final_node_id",
+    "nodes"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}

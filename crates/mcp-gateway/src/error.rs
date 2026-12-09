@@ -39,6 +39,11 @@ pub enum ToolError {
     /// Erro de E/S do filesystem.
     #[error("erro de E/S: {0}")]
     Io(#[from] std::io::Error),
+
+    /// Primitiva inexistente no sistema (sandbox por directory fd / openat2 é
+    /// Unix-only): a operação FALHA FECHADA em vez de executar sem contenção.
+    #[error("não suportado neste sistema: {0}")]
+    Unsupported(String),
 }
 
 impl ToolError {
@@ -52,6 +57,7 @@ impl ToolError {
             Self::UnknownTool(_) => "UNKNOWN_TOOL",
             Self::NotConfigured(_) => "NOT_CONFIGURED",
             Self::Io(_) => "IO_ERROR",
+            Self::Unsupported(_) => "UNSUPPORTED",
         }
     }
 

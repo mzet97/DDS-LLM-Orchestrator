@@ -1,0 +1,99 @@
+{
+  "milestone": "M10 — freeze, entrega, rollback e atualização da dissertação",
+  "generated_at": "2026-12-08",
+  "promotion_state": "BLOCKED_WITH_IMPLEMENTATION",
+  "ready_for_author_review": false,
+  "reason": "gates nao verdes: 0 FAIL e 4 BLOCKED (comparacao cloud da paridade, emenda aprovada, primeira execucao do CI, e G24 bloqueado por ambiente — aws-lc-sys/NASM no Windows e disco cheio na VM)",
+  "gates_summary": {
+    "source": "specs/frontier-dag-luna/CLOUD_MIGRATION_GATES.json",
+    "pass": 20,
+    "fail": 0,
+    "blocked": 4
+  },
+  "delivered": [
+    "caminho ativo cloud-only: openrouter (catalogo, budget, SSE, erros tipados) + luna-planner v2 + frontier-runtime (luna-run) + agent --engine cloud",
+    "engine: recovery por plano persistido, revisao de estado duravel, artefatos + input_refs, conversao checada, teto de prompt, plan_only com zero Tasks, planner_calls com reserva, telemetria de estado",
+    "W4 parcial: Workflow.PlanMeta publicado e consumidor de Workflow.Approval",
+    "M0: M0_INVENTORY.md + ADR-09 + CLOUD_ONLY_FREEZE.json",
+    "M5: POLICY_COST_SECURITY_GATES.md + gates de anexos, dupla chave de opt-in e teto do catalogo",
+    "M6: provider OpenRouter dos baselines + BASELINE_CLOUD_PARITY.md + evidence/workflow_fixture.json + paridade offline executada nos tres bracos (LangGraph x MAF byte-identicos; braco DDS com o mesmo modelo e artefatos completos; diferenca estrutural de montagem de prompt registrada em evidence/PARITY_CROSS_ARM.json)",
+    "M7: BENCHMARK_CLOUD_PROTOCOL.md + EXPERIMENTAL_AMENDMENT.md v1 (proposta) + tools/budget_dry_run.py",
+    "M8: OBSERVABILITY_COVERAGE.md + telemetria de inferencia e do planner + evidence/OBSERVABILITY_TRACE_EXAMPLE.jsonl",
+    "M9: CLOUD_MIGRATION_GATES.json + smoke DDS com OpenRouter mockado + job rust no CI",
+    "M10: README_CLOUD_ONLY.md + este arquivo + TESE_SECAO_CLOUD_ONLY.md (rascunho; o .tex nao foi alterado)",
+    "correcao do artefato do engine: assemble_task_output concatena TODOS os chunks de TaskOutput (antes so os is_final, o que truncava toda resposta em streaming ao ultimo delta), com dedup/ordenacao/contiguidade e falha tipada apos 20 ticks sem stream completo; 5 testes unitarios + 2 de integracao (frontier-runtime/tests/output_assembly.rs) e braco DDS reexecutado na VM (notes.md I.11)",
+    "residuais de codigo fechados (2026-12-09): lock de instancia do journal por File::try_lock (piso do workspace 1.85 -> 1.89; o teste que falhava no Windows passa), --provider-constraint derivado do --engine com contradicao fail-closed, e frontier-openai fora do build padrao (feature research-openai em luna-planner; G03 reexecutado com a terceira configuracao)",
+    "braco DDS do driver no caminho ativo: baselines/systems/dds_active.py + --dds-mode active (luna-run + agent --engine cloud externo, leitura do journal), validado na VM contra o mock em seq/forkjoin/serial; 6 testes offline",
+    "coletor de telemetria do agente: `agent --telemetry-jsonl` (uma linha por inferencia, allowlist sem chave/prompt/conteudo) + correlacao no driver (`--dds-agent-telemetry`) com tokens, custo, generation id, TTFT e ITL por no e total por workflow; validado na VM (3 nos, 33/21 tokens, 1500 microusd)",
+    "ensaio offline dos TRES bracos de campanha (langgraph + maf + dds ativo) contra o mock deterministico: comando validado ponta a ponta, com tokens e custo por chamada; evidencia em evidence/THREE_ARM_DRY_RUN_*",
+    "gate de testes do workspace INTEIRO por crate (tools/ws_test.sh + ws_test.ps1): 247 blocos verdes no host Windows; corrigidos det-responder (teste nao portavel), control-panel (comando dummy), context-store (signal::unix) e studio-node (permissoes em teste + DEFEITO REAL de rollback do journal no Windows, com o erro do truncate engolido)",
+    "mcp-gateway compila no Windows com stub fail-closed: rustix so em cfg(unix); sandbox e FileClaimStore nao-Unix recusam com ToolError/ClaimError::Unsupported (codigo UNSUPPORTED) em vez de executar sem contencao; 7 alvos de teste Unix-only gateados"
+  ],
+  "backlog_prioritized": [
+    {
+      "priority": "P1",
+      "item": "O-4b: refeito o A/B historico (5 runs por braco) na campanha confirmatoria de falha",
+      "blocks": ["EXP4 confirmatorio"]
+    },
+    {
+      "priority": "P0",
+      "item": "VM .62 com o disco 100% cheio (48 G, 0 livre): 11 G de alvo de build, 7,2 G de modelos, 4,2 G do repo sincronizado, 3,6 G de /var/log. Builds falham com 'failed to create directory .fingerprint'. Liberar espaco (cargo clean no alvo, journalctl --vacuum-size=500M, modelos antigos) antes da campanha — nada foi apagado pelo agente",
+      "blocks": ["builds e gates na VM", "campanha"]
+    },
+    {
+      "priority": "P0",
+      "item": "Aprovacao da emenda experimental pelo orientador (nenhuma coleta nova antes disso)",
+      "blocks": ["toda a campanha cloud"]
+    },
+    {
+      "priority": "P1",
+      "item": "Margens cloud pre-registradas para TOST nos modos B/C + metrica de qualidade",
+      "blocks": ["analise dos modos B/C"]
+    },
+    {
+      "priority": "P1",
+      "item": "Executar a comparacao CLOUD dos baselines (com chave, teto e decisao de campanha); a equivalencia offline ja foi executada nos tres bracos",
+      "blocks": ["G19"]
+    },
+    {
+      "priority": "P2",
+      "item": "TaskOutput e KeepLast(64) + TransientLocal: streams com mais de 64 chunks podem falhar tipado se o reader atrasar (nunca truncar); mitigacao: acumular do stream em vez de ler o cache no DONE",
+      "blocks": []
+    },
+    {
+      "priority": "P2",
+      "item": "Custo por workflow DENTRO do engine: o journal nao carrega tokens/custo da inferencia; hoje o total por workflow sai da telemetria do agente no driver (--dds-agent-telemetry). Agregar no engine exige campo de custo no contrato — decisao",
+      "blocks": ["paridade de campanha"]
+    },
+    {
+      "priority": "P2",
+      "item": "Primeira execucao do job rust no CI (G23); o clippy do workspace (G03) ja foi reexecutado na VM com a terceira configuracao (research-openai)",
+      "blocks": ["G23"]
+    },
+    {
+      "priority": "P2",
+      "item": "Aplicar o rascunho de secao da tese (TESE_SECAO_CLOUD_ONLY.md) ao .tex pelo autor",
+      "blocks": []
+    },
+    {
+      "priority": "P2",
+      "item": "G24 (higiene do workspace, fora do caminho ativo): orchestrator-studio e studio-ssh nao compilam no Windows por aws-lc-sys (NASM ausente) — instalar NASM ou trocar o backend criptografico. O mcp-gateway ja tem stub fail-closed no Windows (rustix so em cfg(unix))",
+      "blocks": []
+    },
+    {
+      "priority": "P2",
+      "item": "Rodar o gate de testes do workspace (G24) na VM Linux depois de liberar espaco em disco",
+      "blocks": []
+    },
+    {
+      "priority": "P3",
+      "item": "ITL por chunk, agregacao de custo por workflow, auditoria dos campos t_* da Task",
+      "blocks": []
+    }
+  ],
+  "manual_pending": [
+    "remover src/rust/crates/frontier-runtime/tests/frontier_path.rs.append",
+    "rotacionar a chave OpenRouter que apareceu no chat"
+  ],
+  "destructive_actions": "nenhuma: nada apagado, movido ou regravado; sem commit"
+}

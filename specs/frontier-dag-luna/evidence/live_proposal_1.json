@@ -1,0 +1,69 @@
+{
+  "schema_version": "plan-proposal.v1",
+  "status": "ready",
+  "summary": "Proposta de auditoria estática do anexo e consolidação dos achados em relatório Markdown. Nenhum arquivo será executado ou alterado.",
+  "questions": [],
+  "nodes": [
+    {
+      "node_id": "audit",
+      "title": "Auditar riscos e lacunas de testes",
+      "instruction": "Audite estaticamente o arquivo Rust anexado. Identifique riscos de segurança, premissas relevantes e lacunas de testes, fundamentando cada achado em evidências do arquivo e indicando impacto e recomendações. Não execute nem altere arquivos. Produza achados estruturados para consolidação; não afirme que testes foram executados.",
+      "action": "llm",
+      "capability": "security_audit",
+      "tool_id": null,
+      "depends_on": [],
+      "input_refs": [
+        {
+          "name": "pedido e critérios da auditoria",
+          "source": "user",
+          "node_id": null,
+          "output_key": "intent"
+        },
+        {
+          "name": "arquivo Rust anexado",
+          "source": "user",
+          "node_id": null,
+          "output_key": "attachment_0"
+        }
+      ],
+      "outputs": [
+        {
+          "key": "findings",
+          "type": "json"
+        }
+      ]
+    },
+    {
+      "node_id": "report",
+      "title": "Elaborar relatório final",
+      "instruction": "Consolide os achados em um relatório claro em Markdown, separando riscos de segurança e lacunas de testes. Inclua evidências, impacto, recomendações e limitações da análise estática; não invente achados nem alegue execução de testes.",
+      "action": "llm",
+      "capability": "summarization",
+      "tool_id": null,
+      "depends_on": [
+        "audit"
+      ],
+      "input_refs": [
+        {
+          "name": "achados da auditoria",
+          "source": "node",
+          "node_id": "audit",
+          "output_key": "findings"
+        },
+        {
+          "name": "pedido e formato de entrega",
+          "source": "user",
+          "node_id": null,
+          "output_key": "intent"
+        }
+      ],
+      "outputs": [
+        {
+          "key": "report",
+          "type": "text"
+        }
+      ]
+    }
+  ],
+  "final_node_id": "report"
+}

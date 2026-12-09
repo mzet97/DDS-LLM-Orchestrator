@@ -48,23 +48,23 @@ def caps_qos() -> Qos:
     )
 
 
-def intent(i: int) -> w.WorkflowIntent:
+def intent(i: int, questions_revision: int = 1) -> w.WorkflowIntent:
     return w.WorkflowIntent(
         request_id=f"v02-intent-{i}", workflow_id="wf-v02", client_id="harness",
         schema_version=1, intent_revision=1, command=w.IntentCommand.IC_SUBMIT.value,
         expected_plan_revision=0, prompt="interop probe m1-04",
         created_at_ns=time.time_ns(), deadline_ns=time.time_ns() + 600_000_000_000,
         security_context_ref="ctx", policy_revision=1,
-        questions_revision=1, capability_catalog_revision=1, checkpoint_revision="",
+        questions_revision=questions_revision, capability_catalog_revision=1, checkpoint_revision="",
         max_tokens=10, max_cost_microunits=0, budget_unit="MICRO_USD",
         fallback_template_id="", payload_hash="ph")
 
 
-def decision(req: str) -> w.RoutingDecision:
+def decision(req: str, questions_revision: int = 1) -> w.RoutingDecision:
     return w.RoutingDecision(
         request_id=req, decision_id="dec-v02", workflow_id="wf-v02", schema_version=1,
         intent_revision=1, producer_id="harness", model_id="laya", checkpoint_revision="a",
-        questions_revision=1, policy_revision=1, capability_catalog_revision=1,
+        questions_revision=questions_revision, policy_revision=1, capability_catalog_revision=1,
         qos_profile=w.QosIntent.QI_CRITICAL.value,
         qos_probabilities=[w.ProfileProbability(w.QosIntent.QI_CRITICAL.value, 0.9)],
         capability_probabilities=[], requires_planning_probability=0.2,
@@ -116,6 +116,8 @@ def main() -> int:
     ap.add_argument("--hold-s", type=float, default=0.0)
     ap.add_argument("--only-intent", action="store_true",
                     help="publica SOMENTE Workflow.Intent (shadow M2-04)")
+    ap.add_argument("--questions-revision", type=int, default=1, choices=[1, 2],
+                    help="revisão das perguntas Q12 (1=v1 legado, 2=v2 POLICY_V7)")
     args = ap.parse_args()
 
     dp = DomainParticipant(args.domain)
@@ -134,7 +136,7 @@ def main() -> int:
         t = Topic(dp, "Workflow.Intent", w.WorkflowIntent, qos=base_qos(64))
         dw = DataWriter(pub, t, qos=base_qos(64))
         for i in range(args.count):
-            dw.write(intent(i))
+            dw.write(intent(i, questions_revision=args.questions_revision))
             print(f'{{"published":"Workflow.Intent","request_id":"v02-intent-{i}"}}', flush=True)
         if args.hold_s > 0:
             time.sleep(args.hold_s)
@@ -150,9 +152,9 @@ def main() -> int:
     writers = {name: DataWriter(pub, Topic(dp, name, ty, qos=q)) for name, ty, q in topics}
 
     for i in range(args.count):
-        writers["Workflow.Intent"].write(intent(i))
+        writers["Workflow.Intent"].write(intent(i, questions_revision=args.questions_revision))
         print(f'{{"published":"Workflow.Intent","request_id":"v02-intent-{i}"}}', flush=True)
-        writers["Routing.Decision"].write(decision(f"v02-intent-{i}"))
+        writers["Routing.Decision"].write(decision(f"v02-intent-{i}", questions_revision=args.questions_revision))
         print('{"published":"Routing.Decision","request_id":"'
               f'v02-intent-{i}","decision_id":"dec-v02"}}', flush=True)
         writers["Agent.Capabilities"].write(caps())

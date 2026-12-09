@@ -27,12 +27,17 @@ members = [
     "crates/studio-ssh",
     "crates/workflow-engine",
     "crates/control-panel",
+    "crates/decision-router",
+    "crates/frontier-openai",
+    "crates/openrouter",
+    "crates/frontier-runtime",
+    "crates/luna-planner",
 ]
 
 [workspace.package]
 version = "0.1.0"
 edition = "2021"
-rust-version = "1.85"
+rust-version = "1.89"
 authors = ["Matheus Zeitune <matheus.zeitune.developer@gmail.com>"]
 license = "MIT"
 

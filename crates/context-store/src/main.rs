@@ -74,22 +74,33 @@ async fn main() -> Result<()> {
     // SIGINT/SIGTERM → shutdown gracioso (paridade com main.py).
     let (stop_tx, stop_rx) = tokio::sync::oneshot::channel::<()>();
     tokio::spawn(async move {
-        let mut sigterm =
-            tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).ok();
-        tokio::select! {
-            r = tokio::signal::ctrl_c() => {
-                if let Err(e) = r {
-                    tracing::warn!(error = %e, "falha no handler de Ctrl+C");
-                }
-            }
-            _ = async {
-                match &mut sigterm {
-                    Some(s) => {
-                        s.recv().await;
+        // SIGTERM so existe no Unix; no Windows o shutdown gracioso fica no
+        // Ctrl+C (o `tokio::signal::unix` nao compila fora do Unix).
+        #[cfg(unix)]
+        {
+            let mut sigterm =
+                tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).ok();
+            tokio::select! {
+                r = tokio::signal::ctrl_c() => {
+                    if let Err(e) = r {
+                        tracing::warn!(error = %e, "falha no handler de Ctrl+C");
                     }
-                    None => std::future::pending::<()>().await,
                 }
-            } => {}
+                _ = async {
+                    match &mut sigterm {
+                        Some(s) => {
+                            s.recv().await;
+                        }
+                        None => std::future::pending::<()>().await,
+                    }
+                } => {}
+            }
+        }
+        #[cfg(not(unix))]
+        {
+            if let Err(e) = tokio::signal::ctrl_c().await {
+                tracing::warn!(error = %e, "falha no handler de Ctrl+C");
+            }
         }
         let _ = stop_tx.send(());
     });

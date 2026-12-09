@@ -1,0 +1,45 @@
+{
+  "freeze_id": "cloud-only-openrouter-m0",
+  "created_at": "2026-12-08",
+  "scope": "M0 — inventario, ADR e freeze do caminho cloud-only OpenRouter",
+  "vcs": {
+    "available": false,
+    "note": "Z:\\tese nao e repositorio Git neste host (git rev-parse falhou); baseline registrado por hash de arquivo"
+  },
+  "host": {
+    "os": "Windows 10.0.26300 x64",
+    "rustc": "1.95.0",
+    "cargo_target_dir": "%USERPROFILE%/.cache/tese-rust-target",
+    "cyclonedds_static": true
+  },
+  "contracts_sha256": {
+    "src/rust/crates/dds-contract/idl/OrchestratorV4.idl": "71f277b4bf10da6f40bad36caa9af539a3c47aec300b1271067fea6930a3cd50",
+    "src/rust/crates/dds-contract/idl/OrchestratorDDS.idl": "089217a5bf09619272b04ca834020253901d31a2e78990ab6f9275ab3e88b5bc",
+    "src/rust/crates/dds-contract/idl/WorkflowPlanning.idl": "c08183e4be8ecea179df18f0c9cdf4c6f49aa7585083bca1a43268ad2dc0aac7",
+    "src/rust/crates/dds-contract/idl/WorkflowPlanningV2.idl": "ad5312fadfaf4c62647f675a0e024ed9ad8e8432a850e69cf601d49062579f49",
+    "src/rust/config/models.openrouter.toml": "49ff72e019d797454d2a06571ed96cc97af6cd60c2703ff38681eee053ce9f4a",
+    "src/rust/crates/luna-planner/schemas/plan_proposal_v2.schema.json": "8c560e0a6c76d2f8f99502f1c2b027858c71eca090302940f66f412ab82fd44c",
+    "src/rust/crates/luna-planner/prompts/SYSTEM_PROMPT_LUNA_PLANNER_v2_CLOUD.md": "c64956b4c515c46ac9118316b3a8336b3f4e6d6f50438b3bde8b59d3e6180793"
+  },
+  "tests_green": {
+    "frontier-runtime (--features dds)": "18 (13 v1 + 5 v2)",
+    "luna-planner": "106 (78 lib + 21 compilador v1 + 7 compilador v2)",
+    "workflow-engine": "38 passaram, 1 falhou (ver known_failures)",
+    "clippy": "limpo em frontier-runtime, luna-planner e workflow-engine (--all-targets --features dds -- -D warnings)"
+  },
+  "known_failures": [
+    {
+      "test": "workflow_engine::journal::tests::reopen_after_drop_keeps_decisions_and_lock_is_reusable",
+      "cause": "o lock de instancia usa /proc/{pid}; no Windows uma segunda instancia recicla o lock de um processo vivo",
+      "status": "pre-existente; passa no Linux; correcao sugerida: File::try_lock (MSRV 1.89)"
+    }
+  ],
+  "residuals": [
+    "luna-planner ainda compila frontier-openai pelo backend v1 (OpenAiLunaBackend, bin luna-probe); o caminho ativo nao o constroi",
+    "tier do usuario nao viaja no wire (W4); vem de --tier no luna-run",
+    "LLM.InferenceRequest/Result/Error e ServerStatus sem writer no caminho ativo cloud (achado A1)",
+    "--provider-constraint default local-only com --engine cloud (achado A2)",
+    "src/rust/crates/frontier-runtime/tests/frontier_path.rs.append e arquivo temporario a remover manualmente"
+  ],
+  "destructive_actions": "nenhuma: nada apagado, movido ou regravado; sem commit"
+}

@@ -58,6 +58,11 @@ const ASSIGNED_STALL_AFTER: Duration = Duration::from_secs(30);
 /// saudáveis — o custo de um falso positivo é apenas retry_count+1.
 const RUNNING_STALL_AFTER: Duration = Duration::from_secs(60);
 
+/// O-4b: janela de heartbeat para considerar um dono VIVO ao decidir
+/// reatribuição (usada pelo reaper de progresso, que não recebe
+/// `stale_after` do chamador).
+const OWNER_ALIVE_WINDOW: Duration = Duration::from_secs(5);
+
 /// Runtime do orchestrator sobre o DataSpace real.
 pub struct OrchestratorDds {
     dataspace: Arc<DataSpace>,
@@ -483,6 +488,17 @@ impl OrchestratorDds {
     /// `check_agent_liveliness` (`qos_monitor.py`), fundido aqui em vez de
     /// duplicado: o reaper já mantém o estado de "quem está vivo" via
     /// `last_seen`, então a violação usa a MESMA detecção, não uma segunda.
+    /// O-4b: o dono está com heartbeat recente?
+    fn owner_is_alive(&self, agent_id: &str, window: Duration) -> bool {
+        if agent_id.is_empty() {
+            return false;
+        }
+        match self.last_seen.get(agent_id) {
+            Some(seen) => std::time::Instant::now().duration_since(*seen.value()) <= window,
+            None => false,
+        }
+    }
+
     async fn reap_dead_agents(&self, stale_after: Duration) {
         let now = std::time::Instant::now();
         // `HashSet`, não `Vec`: o `.contains()` abaixo roda por task em
@@ -525,7 +541,8 @@ impl OrchestratorDds {
         let tasks = self.dataspace.caches().all_tasks();
         for t in tasks {
             if dead.contains(&t.assigned_agent) && (t.status == 1 || t.status == 2) {
-                self.reassign_and_publish(&t, "liveliness_lost").await;
+                self.reassign_and_publish(&t, "liveliness_lost", stale_after)
+                    .await;
             }
         }
     }
@@ -553,8 +570,35 @@ impl OrchestratorDds {
     /// idade de `claim::is_eligible` e ficava permanentemente in-claimável).
     /// `Ok(false)` (foi para FAILED) ainda é publicado: a terminalidade é
     /// justamente o que destrava o cliente.
-    async fn reassign_and_publish(&self, task: &Task, cause: &str) {
-        let mut reassigned = task.clone();
+    async fn reassign_and_publish(&self, task: &Task, cause: &str, stale_after: Duration) {
+        // O-4b: a cópia do CACHE pode estar atrasada (ex.: RUNNING do dono
+        // morto enquanto o mesh já mostra o terminal de outro dono). Releitura
+        // do mesh + regra pura antes de reatribuir.
+        let fresh = self.dataspace.read_task_mesh(&task.task_id).ok().flatten();
+        let owner_alive = fresh
+            .as_ref()
+            .map(|f| self.owner_is_alive(&f.assigned_agent, stale_after))
+            .unwrap_or(false);
+        let base = match crate::state_machine::decide_requeue(task, fresh.as_ref(), owner_alive) {
+            crate::state_machine::RequeueDecision::Requeue(t) => *t,
+            crate::state_machine::RequeueDecision::SkipTerminal => {
+                tracing::info!(
+                    task_id = %task.task_id,
+                    cause,
+                    "reaper: mesh ja mostra terminal — reatribuicao cancelada (O-4b)"
+                );
+                return;
+            }
+            crate::state_machine::RequeueDecision::SkipLiveOwner => {
+                tracing::info!(
+                    task_id = %task.task_id,
+                    cause,
+                    "reaper: outro dono vivo esta com a task — reatribuicao cancelada (O-4b)"
+                );
+                return;
+            }
+        };
+        let mut reassigned = base;
         match crate::state_machine::reassign(&mut reassigned, MAX_TASK_RETRIES) {
             Ok(requeued) => {
                 match self
@@ -698,7 +742,8 @@ impl OrchestratorDds {
                     status = t.status,
                     "reaper de progresso: task estagnada detectada"
                 );
-                self.reassign_and_publish(&t, "progresso_estagnado").await;
+                self.reassign_and_publish(&t, "progresso_estagnado", OWNER_ALIVE_WINDOW)
+                    .await;
             }
         }
     }

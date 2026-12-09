@@ -1,16 +1,26 @@
 //! Linux directory-fd sandbox with atomic no-symlink resolution.
+//!
+//! Fora do Unix (sem `openat2`/`RESOLVE_BENEATH`) o sandbox FALHA FECHADO:
+//! nenhuma operação de filesystem roda sem a garantia de contenção.
 
 use crate::error::ToolError;
+#[cfg(unix)]
 use rustix::fd::OwnedFd;
+#[cfg(unix)]
 use rustix::fs::{self, FileType, Mode, OFlags, ResolveFlags};
+#[cfg(unix)]
 use std::io::{Read, Write};
-use std::path::{Component, Path, PathBuf};
+#[cfg(unix)]
+use std::path::Component;
+use std::path::{Path, PathBuf};
 
+#[cfg(unix)]
 pub(super) struct SandboxRoot {
     display_path: PathBuf,
     root: OwnedFd,
 }
 
+#[cfg(unix)]
 impl SandboxRoot {
     pub(super) fn open(path: &Path) -> Result<Self, ToolError> {
         std::fs::create_dir_all(path)?;
@@ -102,6 +112,7 @@ impl SandboxRoot {
     }
 }
 
+#[cfg(unix)]
 fn validate_relative(raw: &str) -> Result<(), ToolError> {
     if raw.is_empty() {
         return Err(ToolError::InvalidArguments("path vazio".into()));
@@ -120,6 +131,7 @@ fn validate_relative(raw: &str) -> Result<(), ToolError> {
     Ok(())
 }
 
+#[cfg(unix)]
 fn map_open_error(raw: &str, error: rustix::io::Errno) -> ToolError {
     match error {
         rustix::io::Errno::NOENT => ToolError::NotFound(raw.to_owned()),
@@ -130,6 +142,44 @@ fn map_open_error(raw: &str, error: rustix::io::Errno) -> ToolError {
     }
 }
 
+#[cfg(unix)]
 fn io_error(error: rustix::io::Errno) -> std::io::Error {
     std::io::Error::from_raw_os_error(error.raw_os_error())
+}
+
+/// Stub não-Unix: sem `openat2` + `RESOLVE_BENEATH|RESOLVE_NO_SYMLINKS` não há
+/// sandbox equivalente; toda operação é recusada com erro tipado.
+#[cfg(not(unix))]
+pub(super) struct SandboxRoot {
+    display_path: PathBuf,
+}
+
+#[cfg(not(unix))]
+impl SandboxRoot {
+    pub(super) fn open(path: &Path) -> Result<Self, ToolError> {
+        Err(ToolError::Unsupported(format!(
+            "sandbox por directory fd indisponível neste sistema (raiz '{}')",
+            path.display()
+        )))
+    }
+
+    pub(super) fn display_path(&self) -> &Path {
+        &self.display_path
+    }
+
+    pub(super) fn read(&self, _raw: &str, _max: u64) -> Result<String, ToolError> {
+        Err(Self::unsupported())
+    }
+
+    pub(super) fn write(&self, _raw: &str, _content: &[u8]) -> Result<(), ToolError> {
+        Err(Self::unsupported())
+    }
+
+    pub(super) fn list(&self, _raw: &str, _max: usize) -> Result<String, ToolError> {
+        Err(Self::unsupported())
+    }
+
+    fn unsupported() -> ToolError {
+        ToolError::Unsupported("sandbox por directory fd indisponível neste sistema".into())
+    }
 }

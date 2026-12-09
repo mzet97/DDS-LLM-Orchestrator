@@ -1,0 +1,193 @@
+{
+  "generated_at_utc": "2026-12-09T05:30:21.889581+00:00",
+  "purpose": "comparacao entre bracos da paridade offline (LangGraph x MAF x DDS)",
+  "provider": "mock_openrouter (loopback, sem rede, sem gasto)",
+  "workload": "seq_chain_v1",
+  "models": {
+    "python_arms": "z-ai/glm-5.3",
+    "dds_arm": "z-ai/glm-5.3",
+    "same_model": true
+  },
+  "stages": {
+    "A": {
+      "dds": "RESPOSTA-DETERMINISTICA-0e294a9d843d8aa3",
+      "langgraph": "RESPOSTA-DETERMINISTICA-5bc3dfa3ddc7aa96",
+      "maf": "RESPOSTA-DETERMINISTICA-5bc3dfa3ddc7aa96",
+      "dds_equals_langgraph": false,
+      "dds_equals_maf": false,
+      "langgraph_equals_maf": true,
+      "dds_artifact_matches_mock_reply": true,
+      "prompt_assembly": {
+        "dds": {
+          "roles": [
+            "user"
+          ],
+          "message_count": 1,
+          "has_system_role": false,
+          "last_user_sha256": "52bc20d062f49b180d261da08a22c35c8200a632a3ca7a7c6c9cd60f947a08a7",
+          "last_user_bytes": 180,
+          "input_sections": [],
+          "labels": [
+            "PROMPT_VERSION",
+            "SYSTEM",
+            "RULES"
+          ]
+        },
+        "langgraph": {
+          "roles": [
+            "system",
+            "user"
+          ],
+          "message_count": 2,
+          "has_system_role": true,
+          "last_user_sha256": "005e17e6e479d69f057eee9475e2d4d8493597d8b7dca66a3d98742c57674109",
+          "last_user_bytes": 61,
+          "input_sections": [],
+          "labels": [
+            "ENTRADA"
+          ],
+          "identical_to_dds": false
+        },
+        "maf": {
+          "roles": [
+            "system",
+            "user"
+          ],
+          "message_count": 2,
+          "has_system_role": true,
+          "last_user_sha256": "005e17e6e479d69f057eee9475e2d4d8493597d8b7dca66a3d98742c57674109",
+          "last_user_bytes": 61,
+          "input_sections": [],
+          "labels": [
+            "ENTRADA"
+          ],
+          "identical_to_dds": false
+        }
+      }
+    },
+    "B": {
+      "dds": "RESPOSTA-DETERMINISTICA-79025d9f875e188f",
+      "langgraph": "RESPOSTA-DETERMINISTICA-1afe429d6603205a",
+      "maf": "RESPOSTA-DETERMINISTICA-1afe429d6603205a",
+      "dds_equals_langgraph": false,
+      "dds_equals_maf": false,
+      "langgraph_equals_maf": true,
+      "dds_artifact_matches_mock_reply": true,
+      "prompt_assembly": {
+        "dds": {
+          "roles": [
+            "user"
+          ],
+          "message_count": 1,
+          "has_system_role": false,
+          "last_user_sha256": "40e5e1b13b0b9ea417e1e322f415ba49bd7b5f3ef60c5521dbc54efa8ed87c76",
+          "last_user_bytes": 298,
+          "input_sections": [
+            "=== input a.analysis (sha256 6c29b287313f) ==="
+          ],
+          "labels": [
+            "PROMPT_VERSION",
+            "SYSTEM",
+            "RULES"
+          ]
+        },
+        "langgraph": {
+          "roles": [
+            "system",
+            "user",
+            "user"
+          ],
+          "message_count": 3,
+          "has_system_role": true,
+          "last_user_sha256": "335d4fa6259ec233dd5ffa5af675e4d2752bde9119da1890904606248818074b",
+          "last_user_bytes": 50,
+          "input_sections": [],
+          "labels": [],
+          "identical_to_dds": false
+        },
+        "maf": {
+          "roles": [
+            "system",
+            "user",
+            "user"
+          ],
+          "message_count": 3,
+          "has_system_role": true,
+          "last_user_sha256": "335d4fa6259ec233dd5ffa5af675e4d2752bde9119da1890904606248818074b",
+          "last_user_bytes": 50,
+          "input_sections": [],
+          "labels": [],
+          "identical_to_dds": false
+        }
+      }
+    },
+    "C": {
+      "dds": "RESPOSTA-DETERMINISTICA-d1b01f8147630aad",
+      "langgraph": "RESPOSTA-DETERMINISTICA-4ad0cc932eb1abb7",
+      "maf": "RESPOSTA-DETERMINISTICA-4ad0cc932eb1abb7",
+      "dds_equals_langgraph": false,
+      "dds_equals_maf": false,
+      "langgraph_equals_maf": true,
+      "dds_artifact_matches_mock_reply": true,
+      "prompt_assembly": {
+        "dds": {
+          "roles": [
+            "user"
+          ],
+          "message_count": 1,
+          "has_system_role": false,
+          "last_user_sha256": "b43f08dacac3ec8728776ad85678ffa53b216944e861e9667a0d348f01f5d6d6",
+          "last_user_bytes": 400,
+          "input_sections": [
+            "=== input a.analysis (sha256 6c29b287313f) ===",
+            "=== input b.review (sha256 5e638a7047ab) ==="
+          ],
+          "labels": [
+            "PROMPT_VERSION",
+            "SYSTEM",
+            "RULES"
+          ]
+        },
+        "langgraph": {
+          "roles": [
+            "system",
+            "user",
+            "user",
+            "user"
+          ],
+          "message_count": 4,
+          "has_system_role": true,
+          "last_user_sha256": "e8df7d5dad5e6f6081a2c510d629ba9989cba7f0528cafab3871187f63973367",
+          "last_user_bytes": 48,
+          "input_sections": [],
+          "labels": [],
+          "identical_to_dds": false
+        },
+        "maf": {
+          "roles": [
+            "system",
+            "user",
+            "user",
+            "user"
+          ],
+          "message_count": 4,
+          "has_system_role": true,
+          "last_user_sha256": "e8df7d5dad5e6f6081a2c510d629ba9989cba7f0528cafab3871187f63973367",
+          "last_user_bytes": 48,
+          "input_sections": [],
+          "labels": [],
+          "identical_to_dds": false
+        }
+      }
+    }
+  },
+  "verdict": {
+    "same_model_per_stage": true,
+    "python_arms_byte_identical": true,
+    "dds_versus_python_byte_identical": false,
+    "prompt_assembly_identical": false,
+    "dds_artifacts_match_mock_reply": true,
+    "structural_difference": "o engine DDS monta UM message user (template do no + secoes '=== input <produtor>.<saida> (sha256 ...) ===' com os artefatos resolvidos por input_refs); os baselines usam build_messages: system(system_prompt) + user('ENTRADA: ...') + user('<ROTULO>: <conteudo>') por saida anterior. Como o mock responde em funcao do hash de (modelo, ultimo conteudo user), as respostas divergem por construcao — a igualdade byte a byte vale para LangGraph x MAF.",
+    "claim": "NAO se afirma equivalencia byte a byte entre o braco DDS e os bracos Python; a diferenca de montagem esta registrada e reproduzivel nesta evidencia."
+  }
+}

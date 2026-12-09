@@ -136,6 +136,56 @@ pub fn reassign(task: &mut Task, max_retries: u32) -> Result<bool, TransitionErr
     Ok(true)
 }
 
+/// O-4b: decisão do reaper ANTES de reatribuir — nunca clobrar um terminal
+/// nem uma task que já está com outro dono vivo.
+#[derive(Debug, Clone)]
+pub enum RequeueDecision {
+    /// Reatribuir a partir desta cópia (a do mesh, quando disponível).
+    Requeue(Box<Task>),
+    /// O mesh já mostra terminal (DONE/FAILED) — não reatribuir.
+    SkipTerminal,
+    /// Outro dono, com heartbeat vivo, está com a task — não reatribuir.
+    SkipLiveOwner,
+}
+
+/// Igualdade por variante/campos: o `Task` gerado (feature `dds`) não
+/// implementa `PartialEq`, então o derive não serve.
+impl PartialEq for RequeueDecision {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (RequeueDecision::Requeue(a), RequeueDecision::Requeue(b)) => {
+                a.task_id == b.task_id
+                    && a.status == b.status
+                    && a.assigned_agent == b.assigned_agent
+            }
+            (RequeueDecision::SkipTerminal, RequeueDecision::SkipTerminal) => true,
+            (RequeueDecision::SkipLiveOwner, RequeueDecision::SkipLiveOwner) => true,
+            _ => false,
+        }
+    }
+}
+
+/// Regra pura do reaper (O-4b). `stale` é a cópia do CACHE do reaper;
+/// `fresh` é a releitura do mesh; `owner_alive` informa se o dono da cópia
+/// fresca está com heartbeat recente.
+pub fn decide_requeue(stale: &Task, fresh: Option<&Task>, owner_alive: bool) -> RequeueDecision {
+    match fresh {
+        Some(f) => {
+            if f.status == 3 || f.status == 4 {
+                return RequeueDecision::SkipTerminal;
+            }
+            if !f.assigned_agent.is_empty()
+                && f.assigned_agent != stale.assigned_agent
+                && owner_alive
+            {
+                return RequeueDecision::SkipLiveOwner;
+            }
+            RequeueDecision::Requeue(Box::new(f.clone()))
+        }
+        None => RequeueDecision::Requeue(Box::new(stale.clone())),
+    }
+}
+
 fn now_ns() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -194,6 +244,54 @@ mod tests {
         let err = transition(&mut t, TaskStatus::Assigned).unwrap_err();
         assert!(matches!(err, TransitionError::UnknownStatus { value: 99 }));
         assert_eq!(t.status, 99);
+    }
+
+    #[test]
+    fn test_mesh_terminal_blocks_requeue() {
+        let mut stale = make_task(2);
+        stale.assigned_agent = "o4b-a".into();
+        let mut fresh = make_task(3); // DONE
+        fresh.assigned_agent = "o4b-b".into();
+        assert_eq!(
+            decide_requeue(&stale, Some(&fresh), true),
+            RequeueDecision::SkipTerminal
+        );
+    }
+
+    #[test]
+    fn test_live_other_owner_blocks_requeue() {
+        let mut stale = make_task(2);
+        stale.assigned_agent = "o4b-a".into();
+        let mut fresh = make_task(2);
+        fresh.assigned_agent = "o4b-b".into();
+        assert_eq!(
+            decide_requeue(&stale, Some(&fresh), true),
+            RequeueDecision::SkipLiveOwner
+        );
+    }
+
+    #[test]
+    fn test_dead_other_owner_requeues_from_fresh() {
+        let mut stale = make_task(2);
+        stale.assigned_agent = "o4b-a".into();
+        let mut fresh = make_task(2);
+        fresh.assigned_agent = "o4b-b".into();
+        match decide_requeue(&stale, Some(&fresh), false) {
+            RequeueDecision::Requeue(t) => {
+                assert_eq!(t.assigned_agent, "o4b-b", "usa a copia do mesh");
+            }
+            other => panic!("esperava Requeue, veio {other:?}"),
+        }
+    }
+
+    #[test]
+    fn test_no_fresh_falls_back_to_stale() {
+        let mut stale = make_task(2);
+        stale.assigned_agent = "o4b-a".into();
+        match decide_requeue(&stale, None, false) {
+            RequeueDecision::Requeue(t) => assert_eq!(t.assigned_agent, "o4b-a"),
+            other => panic!("esperava Requeue, veio {other:?}"),
+        }
     }
 
     #[test]

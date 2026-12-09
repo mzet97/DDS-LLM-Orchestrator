@@ -12,7 +12,7 @@
 //!
 //! `ModelSpecialization` NÃO é capability (eixo distinto — Prompt Master §3).
 
-use crate::capability_catalog::{catalog_v1, Catalog};
+use crate::capability_catalog::{catalog_for, Catalog};
 use dds_contract::generated::dds_llm_orchestrator::AgentState;
 use dds_contract::workflow::dds_llm_workflow_v1::AgentCapabilities;
 
@@ -94,10 +94,16 @@ pub fn is_eligible(
     model_required: Option<&str>,
     now_ns: u64,
 ) -> Result<(), NotEligible> {
-    let catalog = catalog_v1();
     let Some(caps) = announcement else {
         return Err(NotEligible::NoAnnouncement);
     };
+    // Catálogo pela revisão do PRÓPRIO anúncio (ADR-03): o caminho Q12 segue
+    // em rev 1; o planejador de fronteira pina rev 2.
+    let catalog =
+        catalog_for(caps.capability_catalog_revision).ok_or(NotEligible::CatalogRevision {
+            got: caps.capability_catalog_revision,
+            expected: caps.capability_catalog_revision,
+        })?;
     validate_announcement(caps, now_ns, &catalog)?;
 
     let announced: Vec<String> = caps.capabilities.iter().map(|c| c.to_string()).collect();

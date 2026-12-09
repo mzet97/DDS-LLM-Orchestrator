@@ -1,0 +1,10 @@
+[
+  {
+    "agent_id": "agent-rust-01",
+    "capabilities": ["analysis", "security_audit", "unit_testing", "code_review", "summarization"]
+  },
+  {
+    "agent_id": "agent-research-01",
+    "capabilities": ["research", "translation", "general"]
+  }
+]

@@ -1,6 +1,11 @@
 /target
 **/*.rs.bk
 *.log
+
+# Segredos locais (chave da API do planejador): NUNCA versionados.
+.env
+.env.*
+!.env.example
 *.srl
 *_req.pem
 

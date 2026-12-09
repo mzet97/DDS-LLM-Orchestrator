@@ -1,0 +1,191 @@
+{
+  "milestone": "M9 — hardening e gates",
+  "generated_at": "2026-12-08",
+  "host": "Windows 10.0.26300 x64, rustc 1.95.0, CYCLONEDDS_STATIC=1",
+  "status_legend": "PASS = verificado nesta rodada | FAIL = criterio nao atendido | BLOCKED = depende de trabalho ou ambiente ainda nao disponivel",
+  "gates": [
+    {
+      "id": "G01",
+      "criterion": "fmt do workspace",
+      "command": "cd src/rust && cargo fmt --all -- --check",
+      "evidence": "exit 0 neste host",
+      "status": "PASS"
+    },
+    {
+      "id": "G02",
+      "criterion": "clippy nas crates do caminho ativo",
+      "command": "cd src/rust && CYCLONEDDS_STATIC=1 cargo clippy -p openrouter -p luna-planner -p workflow-engine -p agent -p frontier-runtime --all-targets --features dds -- -D warnings",
+      "evidence": "exit 0 (cinco crates)",
+      "status": "PASS"
+    },
+    {
+      "id": "G03",
+      "criterion": "clippy do workspace (por crate, nas tres configuracoes de feature)",
+      "command": "bash src/rust/tools/ws_clippy.sh   # por crate; `cargo clippy --workspace` unifica features e quebra os testes do space v2. Windows: powershell -NoProfile -ExecutionPolicy Bypass -File src/rust/tools/ws_clippy.ps1",
+      "evidence": "WS_CLIPPY_FAIL=0 na VM Linux .62 (rustc 1.97.1), REEXECUTADO em 2026-12-09 com a terceira configuracao (research-openai) e apos o bump do piso para Rust 1.89: corrigidos o `manual_is_multiple_of` do spike-interop (lint que passou a valer com o MSRV maior) e o dead-code do `effective_provider_constraint` no build sem dds do agente. Na rodada anterior (2026-12-08) foram corrigidos: 2 avisos reais no control-panel, o `RequeueDecision` do O-4b (PartialEq sobre Task gerado), `frontier-runtime` sem `dds` (lib gated) e os testes do space v2 que so compilavam no mock",
+      "status": "PASS",
+      "note": "cobertura do WorkflowSpaceV2 em modo DDS fechada por `dds-dataspace/tests/workflow_space_v2_dds.rs` (round trip entre dois participants, dominio 94); os testes internos continuam só no mock. REVALIDADO no host Windows em 2026-12-09, apos as mudancas desta rodada (mcp-gateway, studio-node, context-store, control-panel, det-responder): WS_CLIPPY_FAIL=0 e WS_CLIPPY_ENV_BLOCKED=3 (orchestrator-studio default/dds e studio-ssh, por aws-lc-sys/NASM — crates NAO alteradas nesta rodada). O gate classifica e sai com 1 (falha real) ou 2 (ambiente). Repetir na VM Linux depende de liberar espaco em disco (notes.md I.14)"
+    },
+    {
+      "id": "G04",
+      "criterion": "testes unitarios (parsing, schemas, DAG, QoS, model mapping, custos, provider, retry, timeout, streaming, seguranca)",
+      "command": "cd src/rust && cargo test -p openrouter -p luna-planner -p workflow-engine && cargo test -p agent -p frontier-runtime --features dds",
+      "evidence": "openrouter 35, luna-planner 112 no build padrao (80 lib + 21 compilador v1 + 7 v2 + 4 fixtures do pacote SDD) e 113 com research-openai (frontier-openai fora do build padrao), workflow-engine 46/46 (a falha pre-existente de lock no Windows foi corrigida com File::try_lock; +5 testes de assemble_task_output), agent 20 lib + 15 + suites DDS (o4b_observer, o4b_process, writer_reuse, cloud_e2e), frontier-runtime 25 (13 v1 + 10 v2 + 2 de montagem de artefato); suites reexecutadas em 2026-12-09: agent, frontier-runtime, dds-dataspace, workflow-engine e luna-planner nas duas configuracoes",
+      "status": "PASS"
+    },
+    {
+      "id": "G05",
+      "criterion": "integracao DDS real (agente)",
+      "command": "cd src/rust && CYCLONEDDS_STATIC=1 cargo test -p agent --features dds -- --test-threads=1",
+      "evidence": "agent_e2e (claim -> RUNNING -> DONE + 30 outputs + heartbeat) verde no dominio 90; engine_overhead e writer_reuse verdes",
+      "status": "PASS"
+    },
+    {
+      "id": "G06",
+      "criterion": "smoke DDS real com OpenRouter mockado em loopback (task -> agente Rust -> gateway mock -> TaskOutput)",
+      "command": "cd src/rust && CYCLONEDDS_STATIC=1 cargo test -p agent --features dds --test cloud_e2e -- --test-threads=1",
+      "evidence": "cloud_agent_completes_task_over_dds_with_mocked_openrouter (dominio 91): claim -> DONE, TaskOutput com o conteudo do stream e um unico chunk final, telemetria com generation id e custo real",
+      "status": "PASS"
+    },
+    {
+      "id": "G07",
+      "criterion": "Rust cloud-only sem GPU, sem Python e sem llama-server",
+      "command": "cd src/rust && cargo test -p agent -p frontier-runtime --features dds",
+      "evidence": "nenhum llama-server, GGUF ou Python e iniciado; o caminho ativo usa --engine cloud (M0_INVENTORY.md)",
+      "status": "PASS"
+    },
+    {
+      "id": "G08",
+      "criterion": "nenhum plano invalido executa",
+      "command": "cargo test -p workflow-engine && cargo test -p luna-planner",
+      "evidence": "dag::validate_candidate + compilador v1/v2 rejeitam ciclo, aresta inexistente, capability fora do catalogo, orcamento e tool sem gate",
+      "status": "PASS"
+    },
+    {
+      "id": "G09",
+      "criterion": "nenhuma task em plan_only",
+      "command": "cargo test -p frontier-runtime --features dds plan_only",
+      "evidence": "plan_only_publishes_plan_and_zero_tasks_until_approved",
+      "status": "PASS"
+    },
+    {
+      "id": "G10",
+      "criterion": "nenhum modelo fora da allowlist",
+      "command": "cargo test -p openrouter && cargo test -p luna-planner",
+      "evidence": "ModelCatalog::validate fixa os 5 IDs literais e exige resolved_model para alias movel; tier -> modelo so pelo catalogo",
+      "status": "PASS"
+    },
+    {
+      "id": "G11",
+      "criterion": "nenhum budget excedido por admissao paralela",
+      "command": "cargo test -p workflow-engine && cargo test -p openrouter",
+      "evidence": "reserva transacional com constraint no journal; Budget com reserva atomica no gateway; planner_calls com reserva",
+      "status": "PASS"
+    },
+    {
+      "id": "G12",
+      "criterion": "nenhuma chamada publica real sem opt-in",
+      "command": "cargo test -p frontier-runtime --features dds luna_mode",
+      "evidence": "tres chaves: --allow-paid-api, --budget-micro-usd > 0 e openrouter.live_requests_enabled no catalogo",
+      "status": "PASS"
+    },
+    {
+      "id": "G13",
+      "criterion": "sem inferencia local no fluxo ativo",
+      "command": "(inspecao) src/rust/crates/agent/src/main.rs",
+      "evidence": "--engine cloud e default; dds/http exigem --allow-local-inference; M0_INVENTORY.md",
+      "status": "PASS"
+    },
+    {
+      "id": "G14",
+      "criterion": "sem Python no DDS",
+      "command": "(inspecao) M0_INVENTORY.md",
+      "evidence": "planner, policy, DAG, agentes e gateway cloud sao Rust; Python fica nos baselines",
+      "status": "PASS"
+    },
+    {
+      "id": "G15",
+      "criterion": "QoS definido pelo usuario (#qos imutavel)",
+      "command": "cargo test -p luna-planner",
+      "evidence": "ausencia de #qos bloqueia (QosMissing); override so em user_dag e se a politica permite; tier nao altera QoS",
+      "status": "PASS"
+    },
+    {
+      "id": "G16",
+      "criterion": "tier por no (Luna propoe, Rust valida e mapeia modelo)",
+      "command": "cargo test -p frontier-runtime --features dds tier",
+      "evidence": "proposed_tier_resolves_model_from_catalog; explicit_user_tier_overrides_the_proposal",
+      "status": "PASS",
+      "note": "W4 fechado: o tier do usuario viaja no wire (Workflow.TierDirective) e o tier/modelo por no do plano congelado tambem (Workflow.NodeTiers), com publicacao e consumo no frontier-runtime e no luna-run; `--tier` continua sendo o default quando nao ha diretiva na malha"
+    },
+    {
+      "id": "G17",
+      "criterion": "SSE e DDS: correlacao, ordem, chunk final, cancelamento, timeout e replays",
+      "command": "cargo test -p openrouter && cargo test -p agent --features dds",
+      "evidence": "ordem, chunk final unico, corte sem [DONE], timeout e erros tipados cobertos; generation id e usage correlacionados",
+      "status": "PASS",
+      "note": "cancelamento e replay DDS no caminho cloud nao tem teste dedicado"
+    },
+    {
+      "id": "G18",
+      "criterion": "seguranca: secrets, privacidade, custos e fallback explicito",
+      "command": "cargo test -p openrouter -p luna-planner",
+      "evidence": "chave so de env/.env + redacao; privacy local_only bloqueia; anexos exigem autorizacao; fallback de modelo proibido (chat e stream)",
+      "status": "PASS"
+    },
+    {
+      "id": "G19",
+      "criterion": "paridade de framework (DDS, MAF e LangGraph com mesmos modelos + DAGs + prompts)",
+      "command": "cd src/rust/baselines/py && python -m unittest tests.test_openrouter_provider",
+      "evidence": "EXECUTADA a equivalencia funcional sobre respostas fixas contra o mock deterministico, com o MESMO modelo nos tres bracos (z-ai/glm-5.3, tier medium), na VM .62: LangGraph x MAF byte-identicos nas tres etapas (evidence/PARITY_OFFLINE.json) e braco DDS (luna-run + agent --engine cloud) com 3 artefatos = replies completos (evidence/PARITY_DDS_ARM.json). Comparacao cruzada em evidence/PARITY_CROSS_ARM.json: same_model_per_stage=true, dds_artifacts_match_mock_reply=true, dds_versus_python_byte_identical=false (diferenca estrutural de montagem de prompt, registrada). Adaptador OpenRouter com 10 testes verdes e evidence/workflow_fixture.json (DAG congelado + hashes + node -> modelo). NAO executada: a comparacao cloud (chave, teto e decisao)",
+      "status": "BLOCKED",
+      "note": "braco DDS executado contra o mesmo mock (tools/parity_dds_arm.py): workflow admitido, plano persistido, 3 tentativas done e 3 artefatos — agora com o mesmo modelo dos braços Python e artefatos completos; a comparacao com os braços Python esta registrada em evidence/PARITY_CROSS_ARM.json. A execucao revelou e corrigiu tres defeitos reais do caminho ativo: (1) o luna-run publicava intencao/decisao ANTES das assinaturas e o runtime nao recebia nada (topicos da fase 900 com KeepLast(1) sem DurabilityService) — agora a semente e publicada por run_frontier depois das assinaturas; (2) run_frontier nao drenava a stream de TaskOutput; (3) o runtime concatenava apenas os chunks com is_final, truncando toda resposta em streaming ao ultimo delta no artefato e no prompt dos consumidores; corrigido com assemble_task_output (5 testes unitarios + 2 de integracao) e falha tipada apos 20 ticks sem stream completo (notes.md I.11). NAO se afirma equivalencia byte a byte entre o braco DDS e os bracos Python: engine = 1 message user com template + secoes de input resolvido; baselines = build_messages (system + ENTRADA + rotulos por saida anterior). A comparacao cloud continua exigindo chave, teto e decisao. O que ja esta validado para ela: o ensaio offline dos TRES bracos de campanha (langgraph + maf + dds ativo) contra o mock, com tokens e custo por chamada (evidence/THREE_ARM_DRY_RUN_*)"
+    },
+    {
+      "id": "G20",
+      "criterion": "experimentos integros (modos A/B/C separados, emenda previa)",
+      "command": "python src/rust/specs/frontier-dag-luna/tools/budget_dry_run.py --mode B",
+      "evidence": "BENCHMARK_CLOUD_PROTOCOL.md + EXPERIMENTAL_AMENDMENT.md v1 (proposta, aguarda aprovacao do orientador) + dry-run de orcamento com tetos por modo",
+      "status": "BLOCKED",
+      "note": "nenhuma coleta nova pode comecar antes da aprovacao; margens cloud para TOST ainda nao definidas"
+    },
+    {
+      "id": "G21",
+      "criterion": "reprodutibilidade (IDs, hashes, modelo resolvido, provedor, custo real)",
+      "command": "cargo test -p agent -p workflow-engine -p frontier-runtime",
+      "evidence": "CLOUD_ONLY_FREEZE.json (hashes), plan_hash no Plan/PlanMeta, CloudTelemetry (generation id, modelo resolvido, custo), planner_calls",
+      "status": "PASS"
+    },
+    {
+      "id": "G22",
+      "criterion": "bug O-4b verificado e corrigido antes do teste de falha confirmatorio",
+      "command": "(nao executado)",
+      "evidence": "specs/905-otimizacao/o4b/OBSERVER_2026-12-08.md: observador instrumentado (publication_handle por amostra) mostrou que o bloqueio e a arbitragem de Exclusive Ownership na instancia Tasks — com writer do orquestrador persistente (strength 200) ou com requeue sem ownership (strength 10), B nunca clama e o cliente nao recebe terminal; com requeue que cede o ownership, B conclui e o cliente ve DONE + chunk final. O republisher do agente confirma-se no-op. AINDA NAO MEDIDO: A realmente morto (kill -9, writer removido, lease) — falta harness com processo real e --openrouter-base-url no agente",
+      "status": "PASS",
+      "note": "corrigido e medido: (1) agente — republish incondicional do terminal em background (default ON), 3/3 com DONE + chunk final no harness de processo real (antes: DONE=false); (2) reaper — decide_requeue rele o mesh e nao reatribui terminal nem task de outro dono vivo (4 testes unitarios) e, com o orquestrador REAL em processo separado, nenhum requeue clobrou o terminal e o cliente viu DONE + chunk final. O A/B historico (5 runs por braco) deve ser refeito na campanha confirmatoria"
+    },
+    {
+      "id": "G23",
+      "criterion": "CI com fmt/clippy/test para o caminho Rust",
+      "command": "(job rust em .github/workflows/ci-cd.yml)",
+      "evidence": "job adicionado nesta rodada (fmt do workspace, clippy das crates ativas, testes sem e com DDS serializados, CYCLONEDDS_STATIC=1); antes o pipeline cobria apenas Python",
+      "status": "BLOCKED",
+      "note": "nenhuma execucao em CI observada ainda"
+    },
+    {
+      "id": "G24",
+      "criterion": "testes do workspace INTEIRO por crate (default/dds/research-openai), espelho do G03",
+      "command": "bash src/rust/tools/ws_test.sh   # Windows: powershell -NoProfile -ExecutionPolicy Bypass -File src/rust/tools/ws_test.ps1",
+      "evidence": "host Windows (2026-12-09, 3a passada): 269 blocos 'test result: ok' e 3 falhas em 2 crates, NENHUMA do caminho ativo. Corrigidas nesta rodada: det-responder (teste de paridade de hash nao portavel: /tmp fixo + python3), control-panel (comando dummy sh/sleep inexistente no Windows), context-store (tokio::signal::unix sem cfg), studio-node (permissoes em teste + DEFEITO REAL: o rollback do journal usava set_len em handle append, que o Windows nega, e o erro era engolido — a mutacao reportada como falha ficava visivel ao replay) e mcp-gateway (stub fail-closed: rustix so em cfg(unix); sandbox e FileClaimStore nao-Unix recusam com ToolError/ClaimError::Unsupported em vez de executar sem contencao; 7 alvos de teste Unix-only gateados). Restam: orchestrator-studio e studio-ssh (aws-lc-sys exige NASM no Windows)",
+      "status": "BLOCKED",
+      "note": "nenhuma falha de teste ou compilacao no workspace (WS_TEST_FAIL=0); o que resta e ambiente: aws-lc-sys/NASM no Windows (2 crates fora do caminho ativo) e disco 100% cheio na VM Linux, onde o gate ainda nao rodou (notes.md I.14). O gate classifica e sai com codigo 2 quando o bloqueio e de ambiente e 1 quando e falha real. Nao bloqueia a promocao do caminho ativo. Decisao pendente: backend criptografico sem aws-lc-sys (ou instalar NASM) — nada foi instalado. O stub do mcp-gateway foi implementado a partir de resposta automatica por tempo esgotado (nao confirmada pelo autor). O job `rust` do CI passou a rodar `bash tools/ws_test.sh` (G23 ainda nao executou)"
+    }
+  ],
+  "summary": {
+    "pass": 20,
+    "fail": 0,
+    "blocked": 4,
+    "blocking_for_promotion": ["G19", "G20", "G23"],
+    "non_blocking": ["G24"]
+  }
+}

@@ -45,10 +45,15 @@ Nunca marque uma task como feita sem o teste verde. Nunca pule a spec.
 ```bash
 cd <raiz-deste-worktree-rust>
 cargo test -p <crate>                 # testes de uma crate
-cargo test --workspace                # tudo (sem feature dds → não builda o C)
+cargo test -p <crate> --features dds -- --test-threads=1   # com DDS real (domínio ≤ 232)
 CYCLONEDDS_STATIC=1 cargo build -p <crate> --features dds # runtime DDS real (ver nota de ambiente)
-cargo clippy --workspace -- -D warnings
 cargo fmt --all
+# Gates do workspace INTEIRO, POR CRATE. `cargo test/clippy --workspace` unifica
+# features entre pacotes (um crate que liga `dds-contract/dds` força o tipo
+# gerado nos demais) e quebra os testes do space v2 — por isso os scripts:
+bash tools/ws_clippy.sh               # clippy -D warnings por crate (default/dds/research-openai)
+bash tools/ws_test.sh                 # testes por crate (default/dds/research-openai)
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/ws_test.ps1   # espelho Windows
 # gerar tipos do IDL (Fase 0):
 cargo run -p cyclonedds-idlc -- --input /path/to/main/project/src/llama_cpp/dds/idl/OrchestratorDDS.idl \
   --output-dir crates/dds-contract/src/generated/   # caminho exato: ver specs/000-dds-contract
@@ -66,7 +71,7 @@ cargo run -p cyclonedds-idlc -- --input /path/to/main/project/src/llama_cpp/dds/
   warnings de "incremental compilation … Permission denied" que o SMB gera.
 
 ## 5. Convenções de código (Rust)
-- Edição 2021, `rust >= 1.85`. `#![deny(warnings)]` em crates novas quando estável.
+- Edição 2021, `rust >= 1.89` (o lock de instância do journal usa `File::try_lock`, estabilizado em 1.89). `#![deny(warnings)]` em crates novas quando estável.
 - Erros: `thiserror` nas libs, `anyhow` nos binários. Nada de `unwrap()` fora de testes/`main`.
 - Async: `tokio` (runtime multi-thread). Data-parallel puro: `rayon`.
 - Concorrência: `dashmap`/atômicos/`parking_lot` — **evite lock global**.

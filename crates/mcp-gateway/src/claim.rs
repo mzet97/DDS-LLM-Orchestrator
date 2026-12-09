@@ -12,8 +12,11 @@
 //! at-least-once; do not add one silently (REQ/T-820-17).
 
 use dashmap::DashMap;
+#[cfg(unix)]
 use rustix::fd::OwnedFd;
+#[cfg(unix)]
 use rustix::fs::{self, Mode, OFlags, ResolveFlags};
+#[cfg(unix)]
 use std::io::Write;
 use std::path::Path;
 
@@ -32,6 +35,7 @@ impl OwnerId {
         Ok(Self(raw.to_owned()))
     }
 
+    #[cfg_attr(not(unix), allow(dead_code))] // usada só pelo FileClaimStore (Unix)
     fn as_str(&self) -> &str {
         &self.0
     }
@@ -62,6 +66,9 @@ pub enum ClaimError {
     /// Persistent claim storage failed.
     #[error("claim storage: {0}")]
     Io(#[from] std::io::Error),
+    /// Primitiva Unix ausente neste sistema (claim atômico por `openat2`).
+    #[error("não suportado neste sistema: {0}")]
+    Unsupported(String),
 }
 
 /// Atomic idempotency boundary used before every side effect (REQ-706).
@@ -90,10 +97,12 @@ impl ClaimStore for MemoryClaimStore {
 }
 
 /// Cross-process claims persisted as atomically-created files beneath a held directory fd.
+#[cfg(unix)]
 pub struct FileClaimStore {
     root: OwnedFd,
 }
 
+#[cfg(unix)]
 impl FileClaimStore {
     /// Opens a trusted claim directory. The fd pins it against rename/symlink swaps.
     pub fn new(path: &Path) -> Result<Self, ClaimError> {
@@ -108,6 +117,7 @@ impl FileClaimStore {
     }
 }
 
+#[cfg(unix)]
 impl ClaimStore for FileClaimStore {
     fn try_claim(&self, call_id: &str, owner: &OwnerId) -> Result<ClaimDecision, ClaimError> {
         validate_call_id(call_id)?;
@@ -141,6 +151,7 @@ fn validate_call_id(call_id: &str) -> Result<(), ClaimError> {
     }
 }
 
+#[cfg_attr(not(unix), allow(dead_code))] // usada só pelo FileClaimStore (Unix)
 fn hex_name(bytes: &[u8]) -> String {
     const HEX: &[u8; 16] = b"0123456789abcdef";
     let mut output = String::with_capacity(bytes.len() * 2);
@@ -151,8 +162,35 @@ fn hex_name(bytes: &[u8]) -> String {
     output
 }
 
+#[cfg(unix)]
 fn errno_to_io(error: rustix::io::Errno) -> std::io::Error {
     std::io::Error::from_raw_os_error(error.raw_os_error())
+}
+
+/// Fora do Unix não há `openat2`/`RESOLVE_BENEATH` para claim atômico sob um
+/// directory fd: a loja em arquivo FALHA FECHADA (use `MemoryClaimStore` em
+/// processo único). Nunca cai para uma implementação sem as garantias.
+#[cfg(not(unix))]
+pub struct FileClaimStore {
+    _private: (),
+}
+
+#[cfg(not(unix))]
+impl FileClaimStore {
+    pub fn new(_path: &Path) -> Result<Self, ClaimError> {
+        Err(ClaimError::Unsupported(
+            "FileClaimStore exige openat2 (Unix); use MemoryClaimStore".into(),
+        ))
+    }
+}
+
+#[cfg(not(unix))]
+impl ClaimStore for FileClaimStore {
+    fn try_claim(&self, _call_id: &str, _owner: &OwnerId) -> Result<ClaimDecision, ClaimError> {
+        Err(ClaimError::Unsupported(
+            "FileClaimStore indisponível neste sistema".into(),
+        ))
+    }
 }
 
 #[cfg(test)]

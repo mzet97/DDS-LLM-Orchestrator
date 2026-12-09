@@ -1,0 +1,65 @@
+{
+  "manifest_version": 1,
+  "created_at": "2026-12-08",
+  "authority": "F0 do plano Frontier DAG (src/rust/specs/frontier-dag-luna)",
+  "note": "Hashes SHA-256 calculados por leitura; nenhum arquivo foi modificado.",
+  "files": [
+    {
+      "path": "src/rust/workers/laya-worker/src/laya_worker/questions.py",
+      "sha256": "2de1ee330e75250ca4018458f8873c847d60660490f43747877002b9b492edee",
+      "role": "QUESTIONS_V1+V2 (fonte histórica)"
+    },
+    {
+      "path": "_dataset_builds/unified_candidate_v5/scripts/policy_v7.py",
+      "sha256": "a723da53d3a8ff113c0579653c48a5acf46f600a97ddc4037d624cb5fe7b48a7",
+      "role": "POLICY_V7 (fonte única histórica)"
+    },
+    {
+      "path": "src/rust/crates/dds-contract/idl/WorkflowPlanning.idl",
+      "sha256": "c08183e4be8ecea179df18f0c9cdf4c6f49aa7585083bca1a43268ad2dc0aac7",
+      "role": "contrato v1 da fase 900 (structs @final)"
+    },
+    {
+      "path": "src/rust/crates/dds-contract/idl/WorkflowPlanning.schema.json",
+      "sha256": "5e81cf1ee137f5f9cab3bd57f372714198b0ea282c49392df23fe6bad199110a",
+      "role": "fixture do contrato v1"
+    },
+    {
+      "path": "src/rust/crates/dds-contract/idl/WorkflowPlanning.digest_vectors.json",
+      "sha256": "414fa50b87cf72d9e6051524427a8e5831e67019d96fc2d040365685cc2e369d",
+      "role": "16 vetores golden v1"
+    },
+    {
+      "path": "src/rust/crates/dds-contract/idl/OrchestratorV4.idl",
+      "sha256": "71f277b4bf10da6f40bad36caa9af539a3c47aec300b1271067fea6930a3cd50",
+      "role": "19 tópicos canônicos"
+    },
+    {
+      "path": "src/rust/crates/dds-contract/idl/OrchestratorDDS.idl",
+      "sha256": "089217a5bf09619272b04ca834020253901d31a2e78990ab6f9275ab3e88b5bc",
+      "role": "tipos LLM/ServerStatus"
+    }
+  ],
+  "directories": [
+    {
+      "path": "src/rust/specs/912-dose-capabilities",
+      "file_count": 70,
+      "policy": "read-only"
+    },
+    {
+      "path": "src/laya_t900_handoff",
+      "file_count": 797,
+      "policy": "read-only"
+    },
+    {
+      "path": "_dataset_builds/unified_candidate_v4",
+      "file_count": 235,
+      "policy": "read-only"
+    },
+    {
+      "path": "_dataset_builds/unified_candidate_v5",
+      "file_count": 69,
+      "policy": "read-only"
+    }
+  ]
+}

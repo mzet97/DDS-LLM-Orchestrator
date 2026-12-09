@@ -1,0 +1,49 @@
+name: Rust (caminho cloud-only)
+
+on:
+  push:
+    branches: ["candidate/**"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+  CYCLONEDDS_STATIC: "1"
+
+jobs:
+  rust:
+    name: fmt, clippy por crate e testes (por crate)
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: fmt, clippy
+
+      - name: Dependencias de build (CycloneDDS estatico, sem GPU)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake g++ libssl-dev
+
+      - name: fmt (workspace)
+        run: cargo fmt --all -- --check
+
+      - name: clippy do workspace (por crate: default, dds e research-openai)
+        run: bash tools/ws_clippy.sh
+
+      - name: testes (sem DDS)
+        run: cargo test -p openrouter -p luna-planner -p workflow-engine
+
+      - name: testes (caminho research-only: luna-planner/research-openai)
+        run: cargo test -p luna-planner --features research-openai
+
+      - name: testes (DDS real, serializado, dominio isolado)
+        run: cargo test -p agent -p frontier-runtime -p dds-dataspace --features dds -- --test-threads=1
+
+      # G24: TODAS as crates, por crate (default/dds/research-openai). Sem
+      # `--workspace`, que unifica features e quebra os testes do space v2.
+      - name: testes do workspace (por crate, tres configuracoes)
+        run: bash tools/ws_test.sh

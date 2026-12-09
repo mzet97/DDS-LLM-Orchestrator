@@ -1,0 +1,42 @@
+{
+  "manifest": "LEGACY_FREEZE_MANIFEST",
+  "created": "2026-12-08",
+  "purpose": "Congelamento lógico T900-T912: nada aqui foi movido, apagado ou regravado por esta migração. Hashes SHA-256 calculados em 2026-12-08 (Get-FileHash) sobre a árvore suja pré-existente — ver nota git.",
+  "git": {
+    "repo": "src/rust",
+    "branch": "t912-dose-capabilities",
+    "head": "d58d1fd",
+    "preexisting_dirty": [
+      "M crates/workflow-engine/tests/decision_validator.rs",
+      "M workers/laya-worker/harness/py_workflow_pub.py",
+      "M workers/laya-worker/src/laya_worker/adapter.py",
+      "M workers/laya-worker/src/laya_worker/cli.py",
+      "M workers/laya-worker/src/laya_worker/decide.py",
+      "M workers/laya-worker/src/laya_worker/questions.py",
+      "?? dataset_builds/",
+      "?? workers/laya-worker/harness/smoke_shadow_v2.py",
+      "?? workers/laya-worker/tests/test_questions_v2.py"
+    ],
+    "note": "Esta entrega NÃO commita nem cria tag: commitar por cima da sujeira pré-existente em arquivos congelados violaria o freeze. Tag recomendada após o autor sanear/registrar a proveniência: legacy-laya-t900-t912-freeze-2026-12-08 apontando para o commit saneado."
+  },
+  "files": [
+    {"path": "src/rust/workers/laya-worker/src/laya_worker/questions.py", "sha256": "2de1ee330e75250ca4018458f8873c847d60660490f43747877002b9b492edee", "role": "QUESTIONS_V1+V2 fonte histórica (byte-intacto nesta entrega)"},
+    {"path": "src/rust/workers/laya-worker/src/laya_worker/decide.py", "sha256": "a5f9bf0df125afa6e4edf8f8e6b3030d2fa03be13a53bb674867ad0f99d893bf", "role": "intenção→RoutingDecision histórico"},
+    {"path": "src/rust/workers/laya-worker/src/laya_worker/cli.py", "sha256": "8d68e35b326ed943e61d7720f7e182824432ec4c5a7403502a8cab01e1f341df", "role": "entrypoint laya-worker (--backend laya|unsloth)"},
+    {"path": "src/rust/workers/laya-worker/src/laya_worker/adapter.py", "sha256": "d65534024e358fd134be9df0e6dab32b7eed3c6707ad1701b27aa7e8e81be305", "role": "FastDecisionModel/Unsloth + RealLaya adapters"},
+    {"path": "_dataset_builds/unified_candidate_v5/scripts/policy_v7.py", "sha256": "a723da53d3a8ff113c0579653c48a5acf46f600a97ddc4037d624cb5fe7b48a7", "role": "POLICY_V7 fonte única histórica"},
+    {"path": "src/rust/specs/912-dose-capabilities/PREREG_T912.json", "sha256": "9b506e12493a7cd317e4f15fee950dcc76b124afa54703e8ce763288570bc553", "role": "prereg freeze T912 (2026-11-18)"},
+    {"path": "src/rust/crates/dds-contract/idl/WorkflowPlanning.idl", "sha256": "c08183e4be8ecea179df18f0c9cdf4c6f49aa7585083bca1a43268ad2dc0aac7", "role": "contrato DDS fase 900 (não alterado)"},
+    {"path": "src/rust/crates/dds-contract/idl/WorkflowPlanning.digest_vectors.json", "sha256": "414fa50b87cf72d9e6051524427a8e5831e67019d96fc2d040365685cc2e369d", "role": "vetores golden do digest documental"}
+  ],
+  "frozen_trees_readonly_by_policy": [
+    "src/rust/specs/912-dose-capabilities/",
+    "src/laya_t900_handoff/t901..t912/",
+    "_dataset_builds/unified_candidate_v4*/",
+    "_dataset_builds/unified_candidate_v5/ (incl. a1_curated_v5_1, colab_bundle)",
+    "_dataset_builds/a1_campus_review_web/"
+  ],
+  "active_runtime_before": "src/rust/workers/laya-worker (Python, shadow, checkpoint T900 35813054…)",
+  "active_runtime_after": "nenhum cutover executado; candidato Rust em crates/decision-router (default shadow/offline)",
+  "secrets_in_manifest": false
+}

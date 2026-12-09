@@ -311,7 +311,7 @@ pub mod dds_feeder {
     use futures_util::StreamExt;
     use std::sync::Arc;
     use std::time::Duration;
-    use workflow_engine::capability_catalog::catalog_v1;
+    use workflow_engine::capability_catalog::catalog_for;
 
     /// Sobe o WorkflowSpace no domínio adaptativo e devolve handles.
     pub fn mount(domain: u32) -> anyhow::Result<DdsWorkflowSpace> {
@@ -351,16 +351,15 @@ pub mod dds_feeder {
         capabilities: Vec<String>,
         catalog_revision: u32,
     ) -> anyhow::Result<()> {
-        let catalog = catalog_v1();
+        // Catálogo pela revisão pinada (ADR-03): rev 1 (Q12/A1) ou rev 2
+        // (planejador de fronteira). Revisão desconhecida é erro tipado.
+        let catalog = catalog_for(catalog_revision).ok_or_else(|| {
+            anyhow::anyhow!("revisão de catálogo {catalog_revision} desconhecida")
+        })?;
         let unknown = catalog.unknown(capabilities.iter().map(|s| s.as_str()));
         anyhow::ensure!(
             unknown.is_empty(),
             "capabilities fora do catálogo rev {}: {unknown:?}",
-            catalog.revision
-        );
-        anyhow::ensure!(
-            catalog_revision == catalog.revision,
-            "catálogo pinado {catalog_revision} != ativo {}",
             catalog.revision
         );
         let mut revision: u32 = 0;

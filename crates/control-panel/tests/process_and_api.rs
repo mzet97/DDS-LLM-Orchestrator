@@ -12,6 +12,27 @@ use control_panel::server::{router, AppState};
 use control_panel::supervisor::Supervisor;
 use tower::ServiceExt;
 
+/// Comando dummy do teste: precisa imprimir `control-panel-ok` e ficar vivo.
+/// `sh`/`sleep` não existem no Windows; `ping -n 31` é o sleep portátil.
+fn dummy_command() -> Vec<String> {
+    #[cfg(unix)]
+    {
+        vec![
+            "sh".into(),
+            "-c".into(),
+            "echo control-panel-ok; sleep 30".into(),
+        ]
+    }
+    #[cfg(windows)]
+    {
+        vec![
+            "cmd".into(),
+            "/C".into(),
+            "echo control-panel-ok & ping -n 31 127.0.0.1 > nul".into(),
+        ]
+    }
+}
+
 fn dummy_definition(log_dir_name: &str) -> (ServiceDefinition, std::path::PathBuf) {
     let dir = std::env::temp_dir().join(log_dir_name);
     std::fs::create_dir_all(&dir).expect("tmpdir");
@@ -21,11 +42,7 @@ fn dummy_definition(log_dir_name: &str) -> (ServiceDefinition, std::path::PathBu
             display_name: "Dummy".into(),
             description: "processo de teste".into(),
             category: "core".into(),
-            command: vec![
-                "sh".into(),
-                "-c".into(),
-                "echo control-panel-ok; sleep 30".into(),
-            ],
+            command: dummy_command(),
             cwd: dir.clone(),
             env: BTreeMap::new(),
             auto_restart: false,

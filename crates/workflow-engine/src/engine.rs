@@ -23,6 +23,9 @@ pub struct NodeSpec {
     /// materializados na Task pelo scheduler (vazio = legado, sem fixação).
     pub model_id: String,
     pub target_agent_id: String,
+    /// B3.3: inputs declarados no plano — (nó produtor, nome da saída).
+    /// Resolvidos em artefatos do journal na materialização (B3.4).
+    pub inputs: Vec<(String, String)>,
 }
 
 impl NodeSpec {
@@ -36,6 +39,7 @@ impl NodeSpec {
             priority: c.priority,
             model_id: c.model_id.clone(),
             target_agent_id: c.target_agent_id.clone(),
+            inputs: c.inputs.clone(),
         }
     }
 }
@@ -347,11 +351,48 @@ impl EngineState {
     }
 }
 
+/// Política de aprovação do workflow (B3.10).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ApprovalGate {
+    /// Sem gate: o plano é executado assim que admitido.
+    None,
+    /// `plan_only`: o plano é publicado e NENHUMA Task é materializada até
+    /// aprovação explícita (o workflow fica em espera).
+    PlanOnly,
+}
+
+/// Telemetria da chamada ao planejador (M8).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct PlannerCallInfo {
+    pub planner_id: String,
+    pub planner_revision: String,
+    pub tokens: u64,
+    /// Custo real reportado; `None` = desconhecido (nunca zero).
+    pub cost_microusd: Option<u64>,
+    /// Tempo de planejamento (chamada remota + parsing).
+    pub latency_ms: u64,
+    /// generation id do provedor (correlação com a API).
+    pub generation_id: String,
+}
+
 /// Planner adapter (D7: planner LLM é RUST via inferência existente; a
 /// seam é a trait — implementação LLM real é integrada ao caminho DDS de
 /// inferência no gate de integração; template direto NÃO chama planner).
 pub trait Planner: Send + Sync {
     fn plan(&self, intent_plan_input: &PlanRequest) -> Result<PlanCandidate, String>;
+
+    /// Telemetria da última chamada ao planejador (M8). Default: `None`
+    /// (planners sem telemetria — o runtime registra o que tiver).
+    fn planner_call_info(&self, _workflow_id: &str) -> Option<PlannerCallInfo> {
+        None
+    }
+
+    /// Diretiva de aprovação do workflow (B3.10). Default: sem gate — o
+    /// adaptador informa a diretiva do request canônico e o runtime decide
+    /// se publica Tasks.
+    fn approval_gate(&self, _workflow_id: &str) -> ApprovalGate {
+        ApprovalGate::None
+    }
 }
 
 #[derive(Debug, Clone)]

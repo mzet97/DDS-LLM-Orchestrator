@@ -1,4 +1,4 @@
-#![cfg(feature = "dds")]
+#![cfg(all(feature = "dds", unix))] // precisa de FilesystemTool real (sandbox openat2)
 
 mod common;
 #[path = "common/dds_policy.rs"]

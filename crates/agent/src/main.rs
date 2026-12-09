@@ -53,9 +53,35 @@ struct Args {
     #[arg(long, default_value = "text")]
     specialization: String,
 
-    /// Engine: dds (llama-server via LLM.*), http (llama-server via HTTP), ou mock (teste)
-    #[arg(long, default_value = "dds")]
+    /// Engine: cloud (OpenRouter, default cloud-only), dds/http (inferencia
+    /// local ARQUIVADA, exige --allow-local-inference), ou mock (teste).
+    #[arg(long, default_value = "cloud")]
     engine: String,
+    /// Libera os engines de inferencia local arquivados (dds | http).
+    #[arg(long, default_value_t = false)]
+    allow_local_inference: bool,
+    /// Autoriza chamadas pagas ao OpenRouter (gasto nunca automatico).
+    #[arg(long, default_value_t = false)]
+    allow_paid_api: bool,
+    /// Teto de gasto do agente em micro-USD (0 = zero, nao ilimitado).
+    #[arg(long, default_value_t = 1_000_000)]
+    cloud_budget_microusd: u64,
+    /// Arquivo .env (nunca versionado) com OPENROUTER_API_KEY.
+    #[arg(long, default_value = ".env")]
+    env_file: String,
+    /// Base URL do OpenRouter. Default: o egress único de produção; loopback
+    /// é aceito pelo cliente (usado em smoke/harness com provedor mockado).
+    #[arg(long, default_value = "https://openrouter.ai/api/v1")]
+    openrouter_base_url: String,
+    /// Revisao do catalogo de capacidades anunciada pelo agente.
+    #[arg(long, default_value_t = 2)]
+    catalog_revision: u32,
+
+    /// Anexa a telemetria de cada inferência cloud a um JSONL (uma linha por
+    /// inferência; allowlist de campos, sem chave/prompt/conteúdo). Usado pelo
+    /// coletor do driver: o journal do engine não carrega tokens nem custo.
+    #[arg(long)]
+    telemetry_jsonl: Option<String>,
 
     /// llama-server HTTP URL (for http engine)
     #[arg(long, default_value = "http://localhost:8082")]
@@ -67,8 +93,11 @@ struct Args {
     target_agent_prefix: String,
 
     /// Restrição de provedor publicada em `LLM.InferenceRequest`.
-    #[arg(long, value_enum, default_value = "local-only")]
-    provider_constraint: ProviderConstraint,
+    /// Sem valor explícito, deriva do `--engine`: `cloud` → `cloud-only`,
+    /// demais → `local-only` (A2 do M0: o default fixo `local-only` mentia
+    /// no wire quando o agente fazia egress externo).
+    #[arg(long, value_enum)]
+    provider_constraint: Option<ProviderConstraint>,
 
     /// T-900-M3-02: liga o modo adaptativo (barreira Plan/State/Task para
     /// tasks `laya1-`; tasks legadas seguem as regras clássicas intocadas).
@@ -89,6 +118,23 @@ struct Args {
     /// --agents-stale-after-ms; piso prático = lease DDSI de ownership.
     #[arg(long, default_value_t = 5_000)]
     heartbeat_ms: u64,
+}
+
+/// Restrição de provedor EFETIVA: o default acompanha o engine e a
+/// combinação contraditória falha na largada (fail-closed).
+fn effective_provider_constraint(
+    explicit: Option<ProviderConstraint>,
+    engine: &str,
+) -> Result<ProviderConstraint> {
+    match (explicit, engine) {
+        (Some(ProviderConstraint::LocalOnly), "cloud") => anyhow::bail!(
+            "--engine cloud com --provider-constraint local-only e contraditorio: \
+             o agente publicaria LOCAL_ONLY enquanto faz egress externo"
+        ),
+        (Some(c), _) => Ok(c),
+        (None, "cloud") => Ok(ProviderConstraint::CloudOnly),
+        (None, _) => Ok(ProviderConstraint::LocalOnly),
+    }
 }
 
 fn parse_specialization(s: &str) -> Specialization {
@@ -127,6 +173,8 @@ async fn main() -> Result<()> {
         .init();
     let args = Args::parse();
     let spec = parse_specialization(&args.specialization);
+    let provider_constraint =
+        effective_provider_constraint(args.provider_constraint, &args.engine)?;
 
     if args.dds_secure {
         #[cfg(not(feature = "security"))]
@@ -218,7 +266,7 @@ async fn main() -> Result<()> {
             space,
             args.agent_id.clone(),
             caps,
-            workflow_engine::catalog_v1().revision,
+            args.catalog_revision,
         ));
         // AgentDds não é Clone: recria o runtime base e aplica a barreira.
         let rt = AgentDds::new(adaptive_config.clone())?.with_adaptive(barrier);
@@ -244,23 +292,62 @@ async fn main() -> Result<()> {
             let engine = Arc::new(MockEngine::new("chunk", 5, 50));
             runtime.run(engine).await?;
         }
+        "cloud" => {
+            use agent::engine_cloud::CloudEngine;
+            use openrouter::{Budget, OpenRouterConfig};
+            if !args.allow_paid_api {
+                anyhow::bail!("engine cloud exige --allow-paid-api (gasto nunca automatico)");
+            }
+            if args.cloud_budget_microusd == 0 {
+                anyhow::bail!("--cloud-budget-microusd 0 = orcamento zero, nao ilimitado");
+            }
+            let cfg = OpenRouterConfig {
+                base_url: args.openrouter_base_url.clone(),
+                live_requests_enabled: true,
+                ..OpenRouterConfig::default()
+            };
+            let mut engine = CloudEngine::from_env_or_dotenv(
+                cfg,
+                Budget::new(args.cloud_budget_microusd),
+                std::path::Path::new(&args.env_file),
+            )?;
+            if let Some(path) = &args.telemetry_jsonl {
+                engine = engine.with_telemetry_jsonl(std::path::Path::new(path))?;
+                tracing::info!(path = %path, "telemetria cloud em JSONL");
+            }
+            runtime.run(Arc::new(engine)).await?;
+        }
         "http" => {
             use agent::engine_http::HttpEngine;
-            if args.provider_constraint == ProviderConstraint::CloudOnly {
-                anyhow::bail!("engine http é local-only; use o LLM gateway para cloud");
+            if !args.allow_local_inference {
+                anyhow::bail!(
+                    "engine http e inferencia local ARQUIVADA: use --engine cloud, \
+                     ou --allow-local-inference para reproducao historica"
+                );
+            }
+            if provider_constraint == ProviderConstraint::CloudOnly {
+                anyhow::bail!("engine http é local-only; use o engine cloud");
             }
             let engine = Arc::new(HttpEngine::new(&args.llama_url)?);
             runtime.run(engine).await?;
         }
         "dds" => {
+            if !args.allow_local_inference {
+                anyhow::bail!(
+                    "engine dds e inferencia local ARQUIVADA: use --engine cloud, \
+                     ou --allow-local-inference para reproducao historica"
+                );
+            }
             let engine = Arc::new(DdsEngine::new_with_constraint(
                 args.dds_domain,
                 args.agent_id,
-                args.provider_constraint,
+                provider_constraint,
             )?);
             runtime.run(engine).await?;
         }
-        other => anyhow::bail!("--engine inválido: '{other}' (valores válidos: dds | http | mock)"),
+        other => anyhow::bail!(
+            "--engine inválido: '{other}' (valores válidos: cloud | dds | http | mock)"
+        ),
     }
 
     Ok(())
@@ -274,6 +361,14 @@ async fn main() -> Result<()> {
     tracing_subscriber::fmt::init();
     let args = Args::parse();
     let spec = parse_specialization(&args.specialization);
+    // Mesma regra do caminho DDS: o default acompanha o engine e a
+    // combinacao contraditoria falha na largada.
+    let provider_constraint =
+        effective_provider_constraint(args.provider_constraint, &args.engine)?;
+    tracing::info!(
+        provider_constraint = provider_constraint.as_idl_literal(),
+        "restricao de provedor efetiva (caminho mock sem DDS)"
+    );
 
     let config = AgentConfig {
         agent_id: args.agent_id.clone(),
@@ -307,12 +402,41 @@ mod tests {
     use super::*;
 
     #[test]
-    fn cli_defaults_to_local_only_and_accepts_cloud_only() {
-        let defaults = Args::try_parse_from(["agent"]).unwrap();
-        assert_eq!(defaults.provider_constraint, ProviderConstraint::LocalOnly);
+    fn provider_constraint_follows_the_engine_and_rejects_contradiction() {
+        // sem valor explícito: o default acompanha o engine
+        let cloud = Args::try_parse_from(["agent"]).unwrap();
+        assert_eq!(cloud.provider_constraint, None);
+        assert_eq!(
+            effective_provider_constraint(cloud.provider_constraint, &cloud.engine).unwrap(),
+            ProviderConstraint::CloudOnly
+        );
+        let dds = Args::try_parse_from(["agent", "--engine", "dds"]).unwrap();
+        assert_eq!(
+            effective_provider_constraint(dds.provider_constraint, &dds.engine).unwrap(),
+            ProviderConstraint::LocalOnly
+        );
 
+        // explícito prevalece
         let explicit =
             Args::try_parse_from(["agent", "--provider-constraint", "cloud-only"]).unwrap();
-        assert_eq!(explicit.provider_constraint, ProviderConstraint::CloudOnly);
+        assert_eq!(
+            explicit.provider_constraint,
+            Some(ProviderConstraint::CloudOnly)
+        );
+        assert_eq!(
+            effective_provider_constraint(explicit.provider_constraint, &explicit.engine).unwrap(),
+            ProviderConstraint::CloudOnly
+        );
+
+        // contradição: cloud + local-only falha na largada
+        let bad = Args::try_parse_from([
+            "agent",
+            "--engine",
+            "cloud",
+            "--provider-constraint",
+            "local-only",
+        ])
+        .unwrap();
+        assert!(effective_provider_constraint(bad.provider_constraint, &bad.engine).is_err());
     }
 }

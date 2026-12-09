@@ -1,0 +1,25 @@
+[package]
+name = "openrouter"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Gateway cloud-only OpenRouter: chat completions + SSE, catalogo de modelos versionado, budget com reserva atomica e erros tipados."
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream"] }
+async-trait = "0.1"
+sha2 = "0.10"
+toml = "0.8"
+futures-core = "0.3"
+futures-util = "0.3"
+
+[dev-dependencies]
+tokio = { workspace = true }
+
+[lints]
+workspace = true

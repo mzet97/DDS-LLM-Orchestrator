@@ -87,9 +87,16 @@ impl CatalogAuthority {
             detail: err.to_string(),
         })?;
         line.push('\n');
-        let file = std::fs::OpenOptions::new()
+        // Sem `append`: no Windows um handle so-append NEGA `set_len` (os error
+        // 5) e o rollback fisico do journal falhava em silencio — a mutacao
+        // reportada como falha ficava visivel ao replay. O journal tem
+        // escritor unico (`publish`/`delete` tomam `&mut self`), entao
+        // posicionar no fim e escrever e equivalente ao append.
+        let mut file = std::fs::OpenOptions::new()
             .create(true)
-            .append(true)
+            .truncate(false) // NUNCA truncar: o journal e append-only
+            .read(true)
+            .write(true)
             .open(path)
             .map_err(|err| AuthorityError::Corrupt {
                 path: path.display().to_string(),
@@ -102,6 +109,14 @@ impl CatalogAuthority {
                     path: path.display().to_string(),
                     detail: err.to_string(),
                 })?;
+        {
+            use std::io::{Seek, SeekFrom};
+            file.seek(SeekFrom::End(0))
+                .map_err(|err| AuthorityError::Corrupt {
+                    path: path.display().to_string(),
+                    detail: err.to_string(),
+                })?;
+        }
         Self::write_sync_truncate(&file, old_len, line.as_bytes(), std::fs::File::sync_all).map_err(
             |err| AuthorityError::Corrupt {
                 path: path.display().to_string(),
@@ -122,7 +137,15 @@ impl CatalogAuthority {
     ) -> std::io::Result<()> {
         let mut sink: &std::fs::File = file;
         if let Err(err) = sink.write_all(bytes).and_then(|()| sync(file)) {
-            let _ = file.set_len(old_len);
+            // Rollback fisico: a linha falha nao pode ficar visivel ao replay.
+            // O erro do truncate NAO pode ser engolido — se ele falhar, o
+            // journal fica com uma mutacao que o chamador reportou como falha.
+            if let Err(trunc) = file.set_len(old_len) {
+                return Err(std::io::Error::new(
+                    err.kind(),
+                    format!("{err}; rollback do journal falhou: {trunc}"),
+                ));
+            }
             return Err(err);
         }
         Ok(())

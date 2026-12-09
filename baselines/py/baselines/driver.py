@@ -21,14 +21,20 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from baselines.contracts import WorkflowInput
-from baselines.ports import CallCounterPort, FaultyPort, TimingPort
+from baselines.ports import (CallCounterPort, FaultyPort, OpenRouterPort,
+                             TimingPort)
 from baselines.providers.llama import LlamaClient
+from baselines.providers.openrouter import DEFAULT_BASE_URL, OpenRouterClient
 from baselines.scenarios.concurrency import (run_concurrency_langgraph,
                                              run_concurrency_maf)
 from baselines.scenarios.recovery import run_recovery_langgraph, run_recovery_maf
 from baselines.scenarios.stream import stream_langgraph, stream_maf
 from baselines.systems.dds_rust import (DdsSubmitOne, run_concurrency_dds,
                                         run_forkjoin_dds, run_seq_dds)
+from baselines.systems.dds_active import (ActiveConfig, DdsActiveClient,
+                                          run_concurrency_dds_active,
+                                          run_forkjoin_dds_active,
+                                          run_seq_dds_active)
 from baselines.systems.langgraph.forkjoin import run_forkjoin_langgraph
 from baselines.systems.langgraph.seq import run_seq_langgraph
 from baselines.systems.maf.forkjoin import run_forkjoin_maf
@@ -49,14 +55,82 @@ def load_entry(case_id: str) -> str:
     raise SystemExit(f"case {case_id} não está em fixtures/cases.jsonl")
 
 
+CATALOG_DEFAULT = (Path(__file__).resolve().parents[3] / "config"
+                   / "models.openrouter.toml")
+
+
+def load_catalog(path: Path) -> dict:
+    """Catálogo canônico de modelos (mesmo arquivo do caminho ativo Rust)."""
+    import tomllib
+
+    return tomllib.loads(path.read_text(encoding="utf-8"))
+
+
+def resolve_model(args) -> str:
+    """Modelo pedido: por tier do catálogo, ou --model validado contra a
+    allowlist (nenhum modelo fora do catálogo entra nos baselines)."""
+    if args.provider != "openrouter":
+        return args.model
+    catalog = load_catalog(Path(args.catalog))
+    tiers = catalog.get("tiers", {})
+    if args.tier:
+        entry = tiers.get(args.tier)
+        if not entry:
+            raise SystemExit(f"tier {args.tier} ausente no catálogo {args.catalog}")
+        return entry["model"]
+    allowed = {e["model"] for e in tiers.values()}
+    if args.model not in allowed:
+        raise SystemExit(
+            f"modelo {args.model} fora da allowlist do catálogo: {sorted(allowed)}"
+        )
+    return args.model
+
+
+def _make_llm_port(args, seed: int):
+    """Porta de inferência dos baselines (llama local ou OpenRouter)."""
+    if args.provider == "openrouter":
+        client = OpenRouterClient(
+            resolve_model(args),
+            base_url=args.openrouter_base_url,
+            timeout_s=args.timeout_s,
+            temperature=args.temperature,
+            # Paridade: o CloudEngine Rust NAO envia `seed`; so envia se o
+            # operador pedir explicitamente (diferenca registrada).
+            seed=seed if args.send_seed else None,
+            max_tokens=args.max_tokens,
+            max_retries=args.max_retries,
+            budget_microusd=args.budget_microusd,
+            allow_paid=args.allow_paid_api,
+        )
+        return OpenRouterPort(client)
+    client = LlamaClient(args.llama_url, args.model, temperature=args.temperature,
+                         seed=seed, max_tokens=args.max_tokens,
+                         timeout_s=args.timeout_s)
+    return _Llama(client)
+
+
 def make_port(system: str, args, seed: int):
-    """Porta por sistema; seed por run (Llama) / parâmetros (DDS)."""
+    """Porta por sistema; seed por run (LLM) / parâmetros (DDS)."""
     if system in ("langgraph", "maf"):
-        client = LlamaClient(args.llama_url, args.model, temperature=args.temperature,
-                             seed=seed, max_tokens=args.max_tokens,
-                             timeout_s=args.timeout_s)
-        return TimingPort(_Llama(client))
+        return TimingPort(_make_llm_port(args, seed))
     if system == "dds":
+        if getattr(args, "dds_mode", "legacy") == "active":
+            # Caminho ativo: o ENGINE encadeia o DAG (plano + tasks +
+            # artefatos); o agente e externo (agent --engine cloud no dominio).
+            return DdsActiveClient(ActiveConfig(
+                luna_run_bin=args.luna_run_bin,
+                domain=args.dds_domain,
+                journal_root=str(Path(args.out) / "dds-journals"),
+                catalog=str(args.catalog),
+                tier=args.tier or "medium",
+                planner=args.dds_planner,
+                timeout_s=int(args.dds_timeout_s),
+                max_parallelism=args.dds_max_parallelism,
+                qos_profile=args.dds_qos_profile,
+                extra_env={kv.split("=", 1)[0]: kv.split("=", 1)[1]
+                           for kv in args.dds_env if "=" in kv},
+                agent_telemetry=args.dds_agent_telemetry or None,
+            ))
         return TimingPort(DdsSubmitOne(args.dds_bin, args.dds_domain, args.model,
                                        max_tokens=args.max_tokens,
                                        temperature=args.temperature))
@@ -80,6 +154,7 @@ async def run_one(system: str, scenario: str, args, port, entry: str,
                        workload_id={"serial": "fork_join_serial_v1",
                                     "forkjoin": "fork_join_v1"}.get(scenario,
                                                                     "seq_chain_v1"))
+    active = system == "dds" and getattr(args, "dds_mode", "legacy") == "active"
     t0 = time.monotonic()
     rec: dict = {"run_index": run_idx, "system": system, "scenario": scenario,
                  "case_id": args.case, "workflow_id": wf.workflow_id,
@@ -88,11 +163,11 @@ async def run_one(system: str, scenario: str, args, port, entry: str,
     try:
         if scenario == "seq":
             fn = {"langgraph": run_seq_langgraph, "maf": run_seq_maf,
-                  "dds": run_seq_dds}[system]
+                  "dds": run_seq_dds_active if active else run_seq_dds}[system]
             r = await fn(wf, port, PROMPTS_DIR, entry)
         elif scenario == "forkjoin":
             fn = {"langgraph": run_forkjoin_langgraph, "maf": run_forkjoin_maf,
-                  "dds": run_forkjoin_dds}[system]
+                  "dds": run_forkjoin_dds_active if active else run_forkjoin_dds}[system]
             if system == "langgraph":
                 r = await fn(wf, port, PROMPTS_DIR, entry, limit_p=2)
             elif system == "maf":
@@ -101,7 +176,7 @@ async def run_one(system: str, scenario: str, args, port, entry: str,
                 r = await fn(wf, port, PROMPTS_DIR, entry, serial=False)
         elif scenario == "serial":
             fn = {"langgraph": run_forkjoin_langgraph, "maf": run_forkjoin_maf,
-                  "dds": run_forkjoin_dds}[system]
+                  "dds": run_forkjoin_dds_active if active else run_forkjoin_dds}[system]
             if system == "langgraph":
                 r = await fn(wf, port, PROMPTS_DIR, entry, limit_p=1)
             else:
@@ -116,8 +191,9 @@ async def run_one(system: str, scenario: str, args, port, entry: str,
             r = None
         elif scenario == "concurrency":
             if system == "dds":
-                rep = await run_concurrency_dds(wf, port, PROMPTS_DIR, entry,
-                                                c=args.concurrency)
+                rep = await (run_concurrency_dds_active if active
+                             else run_concurrency_dds)(wf, port, PROMPTS_DIR, entry,
+                                                      c=args.concurrency)
             else:
                 base = {"langgraph": run_concurrency_langgraph,
                         "maf": run_concurrency_maf}[system]
@@ -130,11 +206,7 @@ async def run_one(system: str, scenario: str, args, port, entry: str,
             if system == "dds":
                 raise SystemExit("recovery DDS = protocolo EXP4/880 congelado "
                                  "(reaper/orchestrator); ver REPORT")
-            client = _Llama(LlamaClient(args.llama_url, args.model,
-                                        temperature=args.temperature,
-                                        seed=args.seed_base + run_idx,
-                                        max_tokens=args.max_tokens,
-                                        timeout_s=args.timeout_s))
+            client = _make_llm_port(args, args.seed_base + run_idx)
             counter = CallCounterPort(client)
             port = FaultyPort(counter, fail_on_stage="C", times=1)
             if system == "langgraph":
@@ -167,6 +239,10 @@ async def run_one(system: str, scenario: str, args, port, entry: str,
         rec["t_total_s"] = time.monotonic() - t0
         rec["status"] = "failed"
         rec["error"] = str(e)[:300]
+    last_run = getattr(port, "last_run", None)
+    if last_run is not None:
+        rec["dds_active"] = last_run
+        port.last_run = None
     port_records = getattr(port, "records", None)
     if port_records is not None:
         rec["stage_timings"] = [dict(r) for r in port_records]
@@ -188,7 +264,39 @@ async def main_async(args):
         "max_tokens": args.max_tokens, "seed_base": args.seed_base,
         "concurrency": args.concurrency, "dds_domain": args.dds_domain,
         "python": platform.python_version(), "prompts_dir": PROMPTS_DIR,
+        "provider": args.provider,
     }
+    if args.provider == "openrouter":
+        import hashlib
+
+        manifest.update({
+            "openrouter_base_url": args.openrouter_base_url,
+            "model_requested": resolve_model(args),
+            "tier": args.tier,
+            "catalog": str(args.catalog),
+            "catalog_sha256": hashlib.sha256(
+                Path(args.catalog).read_bytes()).hexdigest(),
+            "budget_microusd": args.budget_microusd,
+            "max_retries": args.max_retries,
+            "allow_paid_api": args.allow_paid_api,
+        })
+    if "dds" in systems and getattr(args, "dds_mode", "legacy") == "active":
+        manifest.update({
+            "dds_mode": "active",
+            "luna_run_bin": args.luna_run_bin,
+            "dds_planner": args.dds_planner,
+            "dds_qos_profile": args.dds_qos_profile,
+            "dds_max_parallelism": args.dds_max_parallelism,
+            "dds_journal_root": str(Path(args.out) / "dds-journals"),
+            "dds_env": list(args.dds_env),
+            "dds_prompt_assembly": (
+                "engine (template do no + secoes de artefato resolvido); "
+                "NAO e build_messages — ver BASELINE_CLOUD_PARITY.md"
+            ),
+            "dds_tokens_source": ("agent telemetry jsonl" if args.dds_agent_telemetry
+                                  else "telemetria do agente (o journal nao carrega tokens/custo)"),
+            "dds_agent_telemetry": args.dds_agent_telemetry,
+        })
     for i in range(args.runs + args.warmup):
         for s in systems:  # round-robin entre sistemas (drift térmico igual)
             port = make_port(s, args, seed=args.seed_base + i)
@@ -219,8 +327,36 @@ def main():
     p.add_argument("--timeout-s", type=float, default=180.0)
     p.add_argument("--seed-base", type=int, default=1000)
     p.add_argument("--concurrency", type=int, default=4)
+    p.add_argument("--provider", choices=("llama", "openrouter"), default="llama",
+                   help="backend de inferência dos baselines (M6)")
+    p.add_argument("--openrouter-base-url", default=DEFAULT_BASE_URL)
+    p.add_argument("--catalog", default=str(CATALOG_DEFAULT))
+    p.add_argument("--tier", choices=("low", "medium", "advanced", "ultra"),
+                   help="resolve o modelo pelo catálogo (paridade com o braço DDS)")
+    p.add_argument("--allow-paid-api", action="store_true",
+                   help="opt-in explícito de gasto (nunca automático)")
+    p.add_argument("--budget-microusd", type=int, default=0)
+    p.add_argument("--max-retries", type=int, default=2)
+    p.add_argument("--send-seed", action="store_true",
+                   help="envia seed ao provedor (o braço DDS nao envia; padrao off)")
     p.add_argument("--dds-bin", default="submit-one")
     p.add_argument("--dds-domain", type=int, default=79)
+    p.add_argument("--dds-mode", choices=("legacy", "active"), default="legacy",
+                   help="legacy = submit-one (historico); active = luna-run + "
+                        "agent --engine cloud (caminho ativo)")
+    p.add_argument("--luna-run-bin", default="luna-run")
+    p.add_argument("--dds-planner", choices=("mock", "luna"), default="mock",
+                   help="mock = sem chamada paga ao planejador; luna = 1 chamada "
+                        "por workflow (modo C do protocolo)")
+    p.add_argument("--dds-qos-profile", default="balanced")
+    p.add_argument("--dds-timeout-s", type=float, default=180.0)
+    p.add_argument("--dds-max-parallelism", type=int, default=1)
+    p.add_argument("--dds-agent-telemetry",
+                   help="JSONL de telemetria do agente (agent --telemetry-jsonl) "
+                        "para tokens, custo e generation id por chamada")
+    p.add_argument("--dds-env", action="append", default=[],
+                   help="KEY=VALUE repassado ao luna-run (repetivel; ex.: "
+                        "LD_LIBRARY_PATH=/opt/cyclonedds/lib)")
     p.add_argument("--out", required=True)
     asyncio.run(main_async(p.parse_args()))
 

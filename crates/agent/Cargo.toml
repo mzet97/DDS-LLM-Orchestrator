@@ -11,6 +11,7 @@ dds-dataspace = { version = "=0.1.0", path = "../dds-dataspace" }
 dds-contract = { version = "=0.1.0", path = "../dds-contract" }
 orch-common = { version = "=0.1.0", path = "../orch-common" }
 workflow-engine = { version = "=0.1.0", path = "../workflow-engine" }
+openrouter = { version = "=0.1.0", path = "../openrouter" }
 sha2 = "0.10"
 cyclonedds = { workspace = true, optional = true }
 tokio = { workspace = true }
@@ -23,7 +24,7 @@ futures-core = "0.3"
 futures-util = "0.3"
 clap = { version = "4", features = ["derive"] }
 hostname = "0.4"
-reqwest = { version = "0.12", features = ["json", "stream"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "rustls-tls"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
 

@@ -10,7 +10,7 @@
 //! planner + Σ node.max_tokens × max_attempts ≤ intent.max_tokens — sem
 //! reduzir tentativas/saídas silenciosamente).
 
-use crate::capability_catalog::catalog_v1;
+use crate::capability_catalog::catalog_for;
 use dds_contract::workflow::dds_llm_workflow_v1::WorkflowIntent;
 use thiserror::Error;
 
@@ -100,7 +100,14 @@ pub fn validate_candidate(
     intent: &WorkflowIntent,
     now_ns: u64,
 ) -> Result<(), DagError> {
-    let catalog = catalog_v1();
+    // Catálogo pela revisão pinada na INTENÇÃO (ADR-03); revisão
+    // desconhecida é rejeição tipada, nunca fallback para outra revisão.
+    let Some(catalog) = catalog_for(intent.capability_catalog_revision) else {
+        return Err(DagError::UnknownCapability(format!(
+            "revisão de catálogo {} desconhecida",
+            intent.capability_catalog_revision
+        )));
+    };
     if cand.nodes.is_empty() {
         return Err(DagError::Empty);
     }

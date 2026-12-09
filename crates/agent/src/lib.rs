@@ -12,6 +12,7 @@
 pub mod adaptive;
 pub mod claim;
 pub mod engine;
+pub mod engine_cloud;
 pub mod engine_http;
 pub mod heartbeat;
 

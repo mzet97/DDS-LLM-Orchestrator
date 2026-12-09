@@ -99,6 +99,31 @@ pub mod workflow_topics {
     pub const WORKFLOW_STATE: &str = "Workflow.State";
 }
 
+/// Tópicos do planejador de fronteira (FD-F1; módulo `dds_llm_workflow_v2`).
+/// Tópicos NOVOS: não substituem nem alteram os 5 da fase 900 nem os 19
+/// canônicos (`topics::ALL` e `workflow_topics::ALL` seguem congelados).
+pub mod workflow_v2_topics {
+    pub const ALL: [&str; 4] = [
+        WORKFLOW_REQUEST,
+        WORKFLOW_PLAN_META,
+        WORKFLOW_APPROVAL,
+        WORKFLOW_RESULT,
+    ];
+    pub const WORKFLOW_REQUEST: &str = "Workflow.Request";
+    pub const WORKFLOW_PLAN_META: &str = "Workflow.PlanMeta";
+    pub const WORKFLOW_APPROVAL: &str = "Workflow.Approval";
+    pub const WORKFLOW_RESULT: &str = "Workflow.Result";
+}
+
+/// Tópicos do overlay de tier/modelo (W4; módulo `dds_llm_workflow_v3`).
+/// Tópicos NOVOS: não substituem nem alteram os 19 canônicos, os 5 da fase
+/// 900 nem os 4 do planejador de fronteira.
+pub mod workflow_v3_topics {
+    pub const ALL: [&str; 2] = [TIER_DIRECTIVE, NODE_TIERS];
+    pub const TIER_DIRECTIVE: &str = "Workflow.TierDirective";
+    pub const NODE_TIERS: &str = "Workflow.NodeTiers";
+}
+
 pub use qos::{
     all_profiles, qos_profile, DurabilityKind, HistoryKind, LivelinessKind, OnlineKnobs,
     OwnershipKind, ReliabilityKind, StructuralQos, UnknownProfile,
@@ -156,6 +181,46 @@ pub mod workflow {
     #[allow(non_camel_case_types, non_snake_case, dead_code)]
     pub mod dds_llm_workflow_v1 {
         include!("workflow_mock.rs");
+    }
+}
+
+/// Tipos do `WorkflowPlanningV2.idl` (Frontier DAG, FD-F1). Com `dds`: gerados
+/// do IDL pelo `cyclonedds-build`. Sem `dds`: mocks campo-a-campo gerados por
+/// `m1_02_mock_gen.py` a partir de `idl/WorkflowPlanningV2.schema.json` (gate
+/// de paridade em `tests/workflow_planning_v2_fixture.rs`).
+#[cfg(feature = "dds")]
+pub mod workflow_v2 {
+    #![allow(unused_imports, dead_code, non_camel_case_types, non_snake_case)]
+    #![allow(clippy::empty_line_after_outer_attr)]
+
+    include!(concat!(env!("OUT_DIR"), "/WorkflowPlanningV2.rs"));
+}
+
+/// Mock do `WorkflowPlanningV2.idl` para build sem `dds` (FD-F1).
+#[cfg(not(feature = "dds"))]
+pub mod workflow_v2 {
+    #[allow(non_camel_case_types, non_snake_case, dead_code)]
+    pub mod dds_llm_workflow_v2 {
+        include!("workflow_mock_v2.rs");
+    }
+}
+
+/// Tipos do `WorkflowPlanningV3.idl` (W4): overlay de tier/modelo. Com `dds`:
+/// gerados do IDL pelo `cyclonedds-build`; sem `dds`: mock campo-a-campo.
+#[cfg(feature = "dds")]
+pub mod workflow_v3 {
+    #![allow(unused_imports, dead_code, non_camel_case_types, non_snake_case)]
+    #![allow(clippy::empty_line_after_outer_attr)]
+
+    include!(concat!(env!("OUT_DIR"), "/WorkflowPlanningV3.rs"));
+}
+
+/// Mock do `WorkflowPlanningV3.idl` para build sem `dds` (W4).
+#[cfg(not(feature = "dds"))]
+pub mod workflow_v3 {
+    #[allow(non_camel_case_types, non_snake_case, dead_code)]
+    pub mod dds_llm_workflow_v3 {
+        include!("workflow_mock_v3.rs");
     }
 }
 
@@ -473,6 +538,14 @@ pub mod typenames {
     pub const AGENT_CAPABILITIES: &str = "dds_llm_workflow_v1::AgentCapabilities";
     pub const WORKFLOW_PLAN: &str = "dds_llm_workflow_v1::WorkflowPlan";
     pub const WORKFLOW_STATE: &str = "dds_llm_workflow_v1::WorkflowState";
+    // Frontier DAG (FD-F1): typenames do WorkflowPlanningV2.idl.
+    pub const WORKFLOW_REQUEST: &str = "dds_llm_workflow_v2::WorkflowRequest";
+    pub const WORKFLOW_PLAN_META: &str = "dds_llm_workflow_v2::WorkflowPlanMeta";
+    pub const WORKFLOW_APPROVAL: &str = "dds_llm_workflow_v2::WorkflowApproval";
+    pub const WORKFLOW_RESULT: &str = "dds_llm_workflow_v2::WorkflowResult";
+    // Overlay de tier/modelo (W4): typenames do WorkflowPlanningV3.idl.
+    pub const TIER_DIRECTIVE: &str = "dds_llm_workflow_v3::TierDirective";
+    pub const NODE_TIERS: &str = "dds_llm_workflow_v3::WorkflowNodeTiers";
 }
 
 #[cfg(test)]

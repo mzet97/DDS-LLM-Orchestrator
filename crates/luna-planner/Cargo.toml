@@ -1,0 +1,39 @@
+[package]
+name = "luna-planner"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Planejador de fronteira (Frontier DAG): parser de tags, WorkflowRequest, gate de politica, projecoes DDS v1/v2 e compilador de plano."
+
+[dependencies]
+dds-contract = { version = "=0.1.0", path = "../dds-contract" }
+frontier-openai = { version = "=0.1.0", path = "../frontier-openai", optional = true }
+openrouter = { version = "=0.1.0", path = "../openrouter" }
+async-trait = "0.1"
+workflow-engine = { version = "=0.1.0", path = "../workflow-engine" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = "0.10"
+tokio = { workspace = true }
+thiserror = { workspace = true }
+cyclonedds = { workspace = true, optional = true }
+
+[dev-dependencies]
+tokio = { workspace = true }
+
+[[bin]]
+name = "luna-probe"
+path = "src/bin/luna_probe.rs"
+required-features = ["research-openai"]
+
+[features]
+default = []
+dds = ["dep:cyclonedds", "dds-contract/dds", "workflow-engine/dds"]
+# Backend OpenAI Luna (Responses API) + bin `luna-probe`: RESEARCH-ONLY.
+# O caminho ativo usa `openrouter` (backend_openrouter / adapter_v2) e nao
+# constroi `frontier-openai`.
+research-openai = ["dep:frontier-openai"]
+
+[lints]
+workspace = true

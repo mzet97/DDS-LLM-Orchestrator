@@ -83,7 +83,7 @@ fn main() -> Result<()> {
                         }
                     }
 
-                    if total_count % 100 == 0 {
+                    if total_count.is_multiple_of(100) {
                         println!("[sub-stream] {total_count} chunks recebidos até agora");
                     }
                 }

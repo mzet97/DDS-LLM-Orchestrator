@@ -24,6 +24,8 @@ pub mod in_memory;
 pub mod qos;
 pub mod shutdown;
 pub mod workflow_space;
+pub mod workflow_space_v2;
+pub mod workflow_space_v3;
 
 use dashmap::DashMap;
 use std::sync::Arc;

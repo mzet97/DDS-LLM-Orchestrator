@@ -20,6 +20,6 @@ pub mod qos_mapper;
 pub mod runtime;
 pub mod task_id;
 
-pub use capability_catalog::{catalog_v1, Catalog};
+pub use capability_catalog::{catalog_for, catalog_v1, Catalog};
 pub use decision::{DecisionPolicy, RejectReason, Verdict};
 pub use eligibility::{is_eligible, validate_announcement, NotEligible};

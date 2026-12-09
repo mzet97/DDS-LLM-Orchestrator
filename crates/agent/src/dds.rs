@@ -622,7 +622,7 @@ impl AgentDds {
                 // expira (~10 s) — o ack do dds_write só cobre transporte,
                 // não arbitragem de ownership. Republicamos até o readback
                 // do MESH mostrar o nosso DONE (bounded ~lease+margem).
-                self.ensure_terminal_visible(&final_task, 3).await;
+                Self::spawn_terminal_republish(Arc::clone(&self.dataspace), final_task.clone(), 3);
                 self.agent.status().record_completion(latency_ms);
                 tracing::info!(task_id, latency_ms, "task concluída");
             }
@@ -639,7 +639,7 @@ impl AgentDds {
                     );
                 }
                 // O-4b: mesma garantia para o FAILED (herança de writer morto).
-                self.ensure_terminal_visible(&final_task, 4).await;
+                Self::spawn_terminal_republish(Arc::clone(&self.dataspace), final_task.clone(), 4);
                 self.agent.status().record_failure();
                 anyhow::bail!(err_msg);
             }
@@ -648,60 +648,52 @@ impl AgentDds {
         Ok(())
     }
 
-    /// O-4b (PARCIAL, default OFF — ver specs/905-otimizacao/o4b/README.md):
-    /// republish idempotente do terminal até o readback do mesh confirmar.
-    /// No cenário real medido (kill -9 + herança pós-lease), o readback do
-    /// PRÓPRIO sobrevivente já aceita o seu DONE (o republisher nunca dispara)
-    /// e o CLIENTE continua sem receber — a perda está adiante (cliente
-    /// condição dupla DONE+chunk, ou interferência do requeue strength-200
-    /// do orchestrator). Ativar experimentalmente com AGENT_ENSURE_TERMINAL=1.
-    async fn ensure_terminal_visible(&self, task: &Task, want_status: i32) {
-        if std::env::var("AGENT_ENSURE_TERMINAL").is_err() {
+    /// O-4b (ver `specs/905-otimizacao/o4b/OBSERVER_2026-12-08.md`):
+    /// republica o terminal por lease + margem, de forma INCONDICIONAL.
+    /// O republisher condicional antigo (default OFF) era no-op: o readback
+    /// do próprio sobrevivente já aceitava o seu DONE, enquanto o cliente
+    /// seguia sem terminal. A republicação só para se OUTRO dono publicar
+    /// terminal. Desligar com `AGENT_ENSURE_TERMINAL=0`.
+    fn spawn_terminal_republish(dataspace: Arc<DataSpace>, task: Task, want_status: i32) {
+        // O-4b (medido em 2026-12-08 com processo real): o terminal pode
+        // perder a arbitragem de Exclusive Ownership para o writer de um
+        // agente MORTO durante o lease, e o readback do PRÓPRIO sobrevivente
+        // aceita o seu write (por isso o republisher condicional era no-op).
+        // Aqui o terminal é republicado de forma INCONDICIONAL por
+        // lease + margem; só para se outro dono publicar terminal.
+        // `AGENT_ENSURE_TERMINAL=0` desliga (default: ligado).
+        if std::env::var("AGENT_ENSURE_TERMINAL").as_deref() == Ok("0") {
             return;
         }
-        let task_id = task.task_id.clone();
-        let deadline = Instant::now() + Duration::from_secs(12);
-        let mut attempts = 0u32;
-        loop {
-            match self.dataspace.read_task_mesh(&task_id) {
-                Ok(Some(current))
-                    if current.status == want_status
-                        && current.assigned_agent == task.assigned_agent =>
-                {
-                    if attempts > 0 {
+        // Em BACKGROUND: nao segura o slot do agente por ~12 s.
+        tokio::spawn(async move {
+            let task_id = task.task_id.clone();
+            let deadline = Instant::now() + Duration::from_secs(12);
+            let mut attempts = 0u32;
+            loop {
+                tokio::time::sleep(Duration::from_secs(2)).await;
+                if Instant::now() >= deadline {
+                    break;
+                }
+                if let Ok(Some(current)) = dataspace.read_task_mesh(&task_id) {
+                    let terminal = current.status == 3 || current.status == 4;
+                    if terminal && current.assigned_agent != task.assigned_agent {
                         tracing::info!(
                             task_id,
-                            attempts,
-                            "terminal confirmado no mesh pós-republish"
+                            status = current.status,
+                            "terminal publicado por outro dono; republish encerrado"
                         );
+                        return;
                     }
-                    return;
                 }
-                Ok(Some(current)) if current.status == 3 || current.status == 4 => {
-                    // terminal por outro dono: recuperação paralela venceu
-                    tracing::info!(
-                        task_id,
-                        status = current.status,
-                        "terminal publicado por outro dono"
-                    );
-                    return;
+                attempts += 1;
+                let _ = want_status;
+                if let Err(e) = dataspace.write_task(task.clone()).await {
+                    tracing::warn!(task_id, error = %e, "republish do terminal falhou");
                 }
-                _ => {}
             }
-            if Instant::now() >= deadline {
-                tracing::warn!(
-                    task_id,
-                    attempts,
-                    "terminal não visível no mesh pós prazo (republisher exausto)"
-                );
-                return;
-            }
-            attempts += 1;
-            tokio::time::sleep(Duration::from_secs(2)).await;
-            if let Err(e) = self.dataspace.write_task(task.clone()).await {
-                tracing::warn!(task_id, error = %e, "republish do terminal falhou");
-            }
-        }
+            tracing::debug!(task_id, attempts, "republish do terminal concluido");
+        });
     }
 
     /// T-820-09: publica FAILED best-effort em caminhos de erro pós-claim.

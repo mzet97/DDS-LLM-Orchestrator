@@ -11,6 +11,7 @@ from typing import Protocol, runtime_checkable
 
 from baselines.providers.deterministic import DeterministicClient
 from baselines.providers.llama import LlamaClient
+from baselines.providers.openrouter import OpenRouterClient
 
 
 @runtime_checkable
@@ -23,6 +24,17 @@ class LlamaPort:
     """Adapta LlamaClient (LLM real) à porta; stage/expects ignorados."""
 
     def __init__(self, client: LlamaClient):
+        self._client = client
+
+    async def acomplete(self, messages: list[dict], stage: str,
+                        expects: tuple[str, ...] = ()) -> tuple[str, dict]:
+        return await self._client.acomplete(messages)
+
+
+class OpenRouterPort:
+    """Adapta OpenRouterClient (M6) à porta; stage/expects ignorados."""
+
+    def __init__(self, client: OpenRouterClient):
         self._client = client
 
     async def acomplete(self, messages: list[dict], stage: str,
@@ -92,6 +104,18 @@ class TimingPort:
         t0 = self._time.monotonic()
         content, usage = await self._inner.acomplete(messages, stage, expects)
         t1 = self._time.monotonic()
-        self.records.append({"stage": stage, "t0_monotonic": t0, "t1_monotonic": t1,
-                             "dur_s": t1 - t0})
+        u = usage if isinstance(usage, dict) else {}
+        self.records.append({
+            "stage": stage,
+            "t0_monotonic": t0,
+            "t1_monotonic": t1,
+            "dur_s": t1 - t0,
+            # tokens e custo por estágio (o braço DDS ativo traz o mesmo via
+            # telemetria do agente); custo ausente = None, nunca zero
+            "tokens_prompt": int(u.get("prompt_tokens", 0) or 0),
+            "tokens_completion": int(u.get("completion_tokens", 0) or 0),
+            "cost_microusd": u.get("cost_microusd"),
+            "generation_id": u.get("generation_id"),
+            "model_resolved": u.get("model_resolved"),
+        })
         return content, usage

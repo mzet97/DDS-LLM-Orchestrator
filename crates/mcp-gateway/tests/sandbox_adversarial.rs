@@ -1,3 +1,5 @@
+#![cfg(unix)] // sandbox por directory fd (openat2) e Unix-only
+
 mod common;
 
 use common::TempDir;

@@ -1,0 +1,47 @@
+// WorkflowPlanningV3.idl
+// Overlay ADITIVO de tier/modelo (W4): o que o contrato v2 não carrega.
+//
+// Módulo IDL: dds_llm_workflow_v3. AUTOCONTIDO (cada IDL é compilado
+// separadamente pelo cyclonedds-build). NENHUM struct, enum ou ordinal de
+// WorkflowPlanning.idl ou WorkflowPlanningV2.idl é alterado — os 5 tópicos da
+// fase 900 e os 4 do planejador de fronteira seguem byte-idênticos.
+//
+// Por que overlay e não um novo envelope: o v2 já é o envelope canônico
+// (Workflow.Request/PlanMeta/Approval/Result). O que falta no wire é apenas
+// (a) o tier do USUÁRIO por request e (b) o tier/modelo por NÓ do plano
+// congelado. Dois tópicos novos, pequenos e correlacionados por chave.
+
+module dds_llm_workflow_v3 {
+
+    // Tier e modelo de um nó do plano (o que o PlanNodeMeta v2 não carrega).
+    @final
+    struct NodeTier {
+        string<64>  node_id;
+        long        difficulty_tier_requested;   // -1 = ausente; 0=low,1=medium,2=advanced,3=ultra
+        long        difficulty_tier_effective;   // -1 = ausente
+        string<256> openrouter_model_requested;  // ID literal do catálogo (pode ser alias móvel)
+        string<256> openrouter_model_resolved;   // modelo concreto resolvido
+    };
+
+    // Tópico Workflow.TierDirective — tier do usuário por request.
+    // IMUTÁVEL para o modelo: o compilador Rust prevalece sobre a proposta.
+    @final
+    struct TierDirective {
+        @key string<64> request_id;
+        long            tier;                    // 0=auto, 1=low, 2=medium, 3=advanced, 4=ultra
+        unsigned long long created_at_ns;
+        string<64>      payload_hash;            // digest (preimage exclui payload_hash)
+    };
+
+    // Tópico Workflow.NodeTiers — tier/modelo por nó do plano congelado.
+    @final
+    struct WorkflowNodeTiers {
+        @key string<64>  workflow_id;
+        @key unsigned long plan_revision;        // 1 no plano confirmado
+        unsigned short   schema_version;         // obrigatório 1 em V1
+        string<64>       plan_hash;              // digest do ExecutionPlan canônico
+        sequence<NodeTier, 32> nodes;
+        unsigned long long created_at_ns;
+    };
+
+};
