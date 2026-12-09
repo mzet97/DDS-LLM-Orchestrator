@@ -93,23 +93,24 @@
     {
       "id": "ER13",
       "criterion": "streaming extenso validado offline",
-      "command": "(pendente)",
-      "evidence": "",
-      "status": "NOT_RUN"
+      "command": "cargo test -p workflow-engine --features dds --test streaming_resilience",
+      "evidence": "9 testes verdes: 1K..64K tokens (128..8192 chunks), 128K (16384 chunks) do vetor bruto, duplicados, fora de ordem, buraco, final ausente, corte por reinicio, streams concorrentes; limite real documentado: >8192 chunks por task despeja os mais antigos e a montagem falha tipada",
+      "status": "PASS"
     },
     {
       "id": "ER14",
       "criterion": "backpressure validado",
-      "command": "(pendente)",
-      "evidence": "",
-      "status": "NOT_RUN"
+      "command": "(inspecao) crates/agent/src/dds.rs + STREAMING_VALIDATION_REPORT.md",
+      "evidence": "fila bounded do claim loop (4x slots, min 16) com backpressure explicita; NAO ha limite de memoria por workflow nem persistencia incremental de artefato",
+      "status": "BLOCKED",
+      "blocked_reason": "limites de memoria por workflow/globais e persistencia incremental nao implementados; coalescencia de deltas no agente depende de decisao do autor"
     },
     {
       "id": "ER15",
       "criterion": "integridade de artefatos",
-      "command": "cargo test -p workflow-engine --features dds",
-      "evidence": "assemble_task_output falha tipada; testes de montagem existem",
-      "status": "NOT_RUN"
+      "command": "cargo test -p workflow-engine --features dds --test streaming_resilience",
+      "evidence": "dedup por seq_num, reordenacao, contiguidade desde 0, exigencia de chunk final e falha tipada (SeqGap/NoFinalChunk) — nenhum artefato parcial e entregue",
+      "status": "PASS"
     },
     {
       "id": "ER16",
@@ -206,9 +207,9 @@
     }
   ],
   "summary": {
-    "pass": 13,
+    "pass": 15,
     "fail": 0,
-    "blocked": 2,
-    "not_run": 13
+    "blocked": 3,
+    "not_run": 10
   }
 }

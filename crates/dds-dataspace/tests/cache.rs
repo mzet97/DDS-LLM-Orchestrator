@@ -197,6 +197,36 @@ fn outputs_limitam_chunks_e_chaves_distintas() {
     assert!(caches.outputs.len() <= 2048);
 }
 
+#[test]
+fn beyond_the_cap_the_oldest_chunks_are_evicted_and_the_stream_becomes_gappy() {
+    // Com os novos perfis de geração (até 131 072 tokens por chamada), um
+    // stream pode passar de 8192 chunks. O cache descarta os MAIS ANTIGOS: o
+    // que sobra começa em seq > 0 e a montagem do artefato falha de forma
+    // tipada (nunca trunca em silêncio). Limitação registrada em
+    // specs/experimental-readiness/STREAMING_VALIDATION_REPORT.md.
+    let caches = TopicCaches::new();
+    for seq in 0..20_000u32 {
+        caches.push_output(dds_contract::generated::dds_llm_orchestrator::TaskOutput {
+            task_id: "stream-longo".into(),
+            seq_num: seq,
+            content: String::new(),
+            is_final: seq + 1 == 20_000,
+            finish_reason: if seq + 1 == 20_000 { 1 } else { 0 },
+            agent_id: "a".into(),
+            token_count: 8,
+            emitted_at_ns: seq as u64,
+        });
+    }
+    let outs = caches.outputs_of("stream-longo");
+    assert_eq!(outs.len(), 8192, "teto por chave");
+    assert_eq!(
+        outs[0].seq_num,
+        20_000 - 8_192,
+        "o chunk mais antigo foi descartado"
+    );
+    assert!(outs[0].seq_num > 0, "o stream montado começa com buraco");
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 16)]
 async fn stress_concorrencia_sem_corrupcao() {
     let caches = Arc::new(TopicCaches::new());

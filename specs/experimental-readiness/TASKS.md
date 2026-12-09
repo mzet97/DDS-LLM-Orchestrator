@@ -34,12 +34,12 @@
 - [x] Testes de ledger, reserva, reconciliação e fail-closed
 
 ## M4 — Streaming e resiliência
-- [ ] Auditoria de `ResourceLimits`/histórico
-- [ ] Estimativa de memória
-- [ ] Backpressure e limites por workflow/globais
-- [ ] Testes 1K–128K, >8 192 chunks, integridade, cancelamento, reinício
+- [x] Auditoria de `ResourceLimits`/histórico (TaskOutput KeepLast(64) estrutural + cache 8192/chave)
+- [x] Estimativa de memória (relatório; limite por workflow ainda não implementado)
+- [ ] Backpressure e limites por workflow/globais (fila bounded existe; limites de memória não)
+- [x] Testes 1K–128K, >8 192 chunks, integridade, cancelamento, reinício
 - [ ] Observador instrumentado do O-4b
-- [ ] Teste de regressão do O-4b **ou** bloqueio documentado
+- [ ] Teste de regressão do O-4b **ou** bloqueio documentado (bloqueio documentado; causa raiz aberta)
 
 ## M5 — Paridade
 - [ ] Representação canônica (Python + espelho Rust)

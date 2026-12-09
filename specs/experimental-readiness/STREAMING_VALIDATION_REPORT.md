@@ -1,0 +1,72 @@
+# STREAMING_VALIDATION_REPORT — M4 (2026-12-09)
+
+## 1. Auditoria de limites (REQ-STREAM-001)
+
+Dois limites independentes protegem o pipeline de `TaskOutput`:
+
+| Camada | Limite | Onde | Mutabilidade |
+|---|---|---|---|
+| DDS (reader) | `KeepLast(64)` por instância, `Reliable(10s)`, `TransientLocal`, `Exclusive` | `crates/dds-dataspace/src/qos.rs:70` | **estrutural** — só muda recriando a entidade |
+| Aplicação (cache) | `MAX_CHUNKS_PER_KEY = 8192` por `task_id`; `MAX_TASKS_IN_CACHE = 2048` | `crates/dds-dataspace/src/cache.rs:44` | constante de código |
+
+Outros tópicos relevantes: `Tasks` = `KeepLast(50)`; `AgentRegistry` = `KeepLast(1)` `Shared`.
+
+**Consequência para os novos perfis de geração:** com até 131 072 tokens por
+chamada e ~8 tokens por chunk, um stream pode chegar a ~16 384 chunks — acima do
+teto do cache (8 192) e muito acima do histórico DDS (64) se o reader atrasar.
+
+## 2. O que foi validado offline (REQ-STREAM-004)
+
+Suíte `crates/workflow-engine/tests/streaming_resilience.rs` (9 testes, feature
+`dds`) e `crates/dds-dataspace/tests/cache.rs` (10 testes). Fixtures
+**sintéticas**: 1 token ≠ 1 chunk (32 bytes ≈ 8 tokens por chunk).
+
+| Cenário | Resultado |
+|---|---|
+| 1K / 4K / 16K / 32K / 64K tokens (128–8 192 chunks) | monta o artefato completo |
+| 128K tokens (16 384 chunks) a partir do vetor bruto | monta (a montagem não tem teto) |
+| janela truncada após despejo do cache | **falha tipada** `SeqGap` — nunca trunca em silêncio |
+| chunks duplicados | deduplicados por `seq_num` (último vence) |
+| chunks fora de ordem | reordenados |
+| buraco na sequência | `SeqGap { expected, got }` |
+| chunk final ausente / stream vazio | `NoFinalChunk` |
+| stream cortado por reinicialização | `NoFinalChunk` — nenhum artefato parcial |
+| streams concorrentes (2 tasks) | montados independentemente |
+| >8 192 chunks no cache | despeja os **mais antigos**; o que sobra começa em `seq > 0` |
+
+## 3. Achado e recomendação
+
+**Achado:** o pipeline **não** suporta hoje streams com mais de 8 192 chunks por
+task — o cache despeja os mais antigos e a montagem falha de forma tipada. O
+comportamento é seguro (não trunca nem descarta em silêncio), mas é um limite
+duro para os perfis `extended-64k` e `stress-128k`.
+
+**Recomendação (decisão do autor):** coalescer deltas no agente — acumular
+conteúdo até um limiar de bytes/tempo e publicar chunks maiores, mantendo
+`seq_num` contíguo. Isso preserva o contrato (chunks são deltas), reduz a
+pressão sobre `KeepLast(64)` e mantém o artefato idêntico. Alternativas:
+elevar `MAX_CHUNKS_PER_KEY` com contabilização de memória, ou persistir o
+artefato incrementalmente no engine em vez de ler o cache no `DONE`.
+
+## 4. Backpressure e memória (REQ-STREAM-002/003)
+
+- **Já existe:** fila bounded no claim loop do agente (`4×slots`, mínimo 16) com
+  backpressure explícita e sem perda silenciosa; falha tipada de stream
+  incompleto; dedup/ordem/contiguidade na montagem; `CacheBudgetExceeded` na
+  admissão do cache.
+- **Não existe ainda:** limite de memória **por workflow** e limite global
+  explícito; persistência incremental de artefato. Fica registrado como
+  pendência de M4 (ER14).
+
+## 5. Relação com O-4b (REQ-O4B-001)
+
+O-4b permanece **não resolvido**: o republisher de estados terminais é no-op e a
+perda está adiante (condição dupla `DONE` + chunk final no cliente; suspeita de
+requeue com `ownership strength 200`). A investigação exige observador
+instrumentado em processo dedicado — o plano está em
+`specs/905-otimizacao/o4b/README.md`. **Não** houve execução nesta etapa.
+
+## 6. Ressalva
+
+Estes testes validam **infraestrutura**. Nenhum deles é resultado científico de
+inferência real; nenhum consumiu crédito.
