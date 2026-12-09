@@ -37,6 +37,21 @@
     },
     {
       "priority": "P0",
+      "item": "G19 (piloto cloud 2026-12-09): o braco DDS nao completa com respostas reais de 121-474 chunks — TaskOutput KeepLast(64) e cache do leitor MAX_CHUNKS_PER_KEY=256; a montagem de artefato falha o no de forma tipada e o luna-run da timeout. Decidir: aumentar os tetos (mudanca de contrato/QoS), coalescer chunks no agente ou acumular no runtime a partir do stream",
+      "blocks": ["G19", "campanha cloud"]
+    },
+    {
+      "priority": "P1",
+      "item": "G19: alinhar max_tokens entre os bracos (Python 512 x DDS 4096) e corrigir o laco de stream do cliente Rust para consumir o usage final (hoje tokens 0 e custo desconhecido no braco DDS)",
+      "blocks": ["G19"]
+    },
+    {
+      "priority": "P1",
+      "item": "G19: tratar content nulo no provider Python (3 de 16 execucoes medidas falharam com 'content nao e string') e reexecutar o piloto apos as correcoes",
+      "blocks": ["G19"]
+    },
+    {
+      "priority": "P0",
       "item": "VM .62 com o disco 100% cheio (48 G, 0 livre): 11 G de alvo de build, 7,2 G de modelos, 4,2 G do repo sincronizado, 3,6 G de /var/log. Builds falham com 'failed to create directory .fingerprint'. Liberar espaco (cargo clean no alvo, journalctl --vacuum-size=500M, modelos antigos) antes da campanha — nada foi apagado pelo agente",
       "blocks": ["builds e gates na VM", "campanha"]
     },

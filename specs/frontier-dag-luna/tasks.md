@@ -274,6 +274,17 @@ Status: `[x]` feito com evidência · `[ ]` pendente · `[~]` parcial
       `task_id`/estado, `plan_hash`, telemetria do planner). Validado na VM .62
       contra o mock: `seq` 2/2, `forkjoin` e `serial` 1/1; evidencia em
       `evidence/DDS_ACTIVE_ARM_*.jsonl`. 6 testes offline novos.
+- [~] **Piloto cloud (G19) — 2026-12-09** — executado com emenda aprovada, chave do
+      `.env` (SFTP 0600 + `source`) e teto imposto de US$ 4,50: LangGraph 7/8 e
+      MAF 6/8 com custo real por chamada; **braco DDS 0/8** (timeout de 180 s).
+      Quatro achados reais em `evidence/CLOUD_PILOT_SUMMARY.md`: (1) capacidade de
+      stream (`TaskOutput` `KeepLast(64)` + cache 256) insuficiente para respostas
+      de 121-474 chunks — a montagem falha o no de forma tipada e o `luna-run`
+      nao conclui; (2) `max_tokens` divergente entre bracos (512 x 4096); (3) o
+      laco de stream do cliente Rust perde o `usage` final (tokens 0, custo
+      desconhecido); (4) `content` nulo no provedor em 3 de 16 execucoes.
+      **Pendente:** decidir capacidade, alinhar `max_tokens`, corrigir o `usage`
+      do stream, tratar `content` nulo e reexecutar o piloto.
       **Tokens/custo por chamada:** resolvido com `agent --telemetry-jsonl` +
       `--dds-agent-telemetry` no driver (correlacao por `task_id`, total por
       workflow); 2 testes offline novos. Validado na VM: 3 nos, 33/21 tokens,
