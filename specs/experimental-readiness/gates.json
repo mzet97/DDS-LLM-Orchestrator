@@ -1,0 +1,213 @@
+{
+  "spec": "experimental-readiness",
+  "generated_at": "2026-12-09",
+  "host": "Windows 10.0.26300 x64, rustc 1.95.0, CYCLONEDDS_STATIC=1",
+  "spend_authorized_micro_usd": 0,
+  "paid_calls_executed": 0,
+  "status_legend": "PASS = evidenciado | FAIL = criterio nao atendido | BLOCKED = depende de autorizacao ou ambiente | NOT_RUN = ainda nao verificado",
+  "gates": [
+    {
+      "id": "ER01",
+      "criterion": "caminho cloud-only preservado",
+      "command": "(inspecao) crates/agent/src/main.rs + README_CLOUD_ONLY.md",
+      "evidence": "--engine cloud e default; nenhum servidor local sobe no caminho ativo",
+      "status": "PASS"
+    },
+    {
+      "id": "ER02",
+      "criterion": "pipeline DDS permanece em Rust",
+      "command": "cargo tree -p agent -p frontier-runtime",
+      "evidence": "nenhum Python no caminho de coordenacao; Python so nos baselines/harness",
+      "status": "PASS"
+    },
+    {
+      "id": "ER03",
+      "criterion": "catalogo validado",
+      "command": "cargo test -p openrouter",
+      "evidence": "testes do catalogo (tiers, alias movel, resolved_model)",
+      "status": "PASS"
+    },
+    {
+      "id": "ER04",
+      "criterion": "descoberta de capacidades implementada",
+      "command": "(pendente)",
+      "evidence": "",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "ER05",
+      "criterion": "lockfile experimental implementado",
+      "command": "(pendente)",
+      "evidence": "",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "ER06",
+      "criterion": "limites de tokens independentes",
+      "command": "(pendente)",
+      "evidence": "",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "ER07",
+      "criterion": "paridade offline de parametros",
+      "command": "(pendente)",
+      "evidence": "",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "ER08",
+      "criterion": "ledger financeiro global",
+      "command": "(pendente)",
+      "evidence": "",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "ER09",
+      "criterion": "reserva atomica",
+      "command": "(pendente)",
+      "evidence": "",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "ER10",
+      "criterion": "reconciliacao de custos",
+      "command": "(pendente)",
+      "evidence": "",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "ER11",
+      "criterion": "bloqueio de chamadas nao autorizadas",
+      "command": "cargo test -p openrouter",
+      "evidence": "recusa sem --allow-paid-api e com live_requests_enabled=false",
+      "status": "PASS"
+    },
+    {
+      "id": "ER12",
+      "criterion": "estimador financeiro",
+      "command": "python specs/frontier-dag-luna/tools/budget_dry_run.py --mode B",
+      "evidence": "estimador atual calcula chamadas x teto; cenarios otimista/esperado/conservador pendentes",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "ER13",
+      "criterion": "streaming extenso validado offline",
+      "command": "(pendente)",
+      "evidence": "",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "ER14",
+      "criterion": "backpressure validado",
+      "command": "(pendente)",
+      "evidence": "",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "ER15",
+      "criterion": "integridade de artefatos",
+      "command": "cargo test -p workflow-engine --features dds",
+      "evidence": "assemble_task_output falha tipada; testes de montagem existem",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "ER16",
+      "criterion": "O-4b corrigido ou bloqueio documentado",
+      "command": "(pendente)",
+      "evidence": "republisher e no-op; perda adiante (README do O-4b)",
+      "status": "BLOCKED",
+      "blocked_reason": "causa raiz ainda nao fechada; investigacao com observador instrumentado pendente"
+    },
+    {
+      "id": "ER17",
+      "criterion": "benchmarks verificados bibliograficamente",
+      "command": "(em andamento)",
+      "evidence": "LITERATURE_VERIFICATION.md",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "ER18",
+      "criterion": "licencas verificadas",
+      "command": "(em andamento)",
+      "evidence": "BENCHMARK_SELECTION.md",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "ER19",
+      "criterion": "adaptadores funcionais offline",
+      "command": "(pendente)",
+      "evidence": "",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "ER20",
+      "criterion": "harness experimental preparado",
+      "command": "(pendente)",
+      "evidence": "",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "ER21",
+      "criterion": "manifestos reproduziveis",
+      "command": "(pendente)",
+      "evidence": "",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "ER22",
+      "criterion": "telemetria padronizada",
+      "command": "(pendente)",
+      "evidence": "",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "ER23",
+      "criterion": "falhas reproduziveis offline",
+      "command": "(pendente)",
+      "evidence": "",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "ER24",
+      "criterion": "infraestrutura estatistica preparada",
+      "command": "(pendente)",
+      "evidence": "analysis.py + scripts TOST existem; parametrizacao pendente",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "ER25",
+      "criterion": "testes de regressao aprovados",
+      "command": "bash tools/ws_test.sh",
+      "evidence": "gate Linux 2026-12-09: 46 secoes, 1505 testes, 0 falhas",
+      "status": "PASS"
+    },
+    {
+      "id": "ER26",
+      "criterion": "runbook da campanha",
+      "command": "(inspecao) specs/experimental-readiness/RUNBOOK.md",
+      "evidence": "comandos offline documentados; comandos pagos marcados como nao executar",
+      "status": "PASS"
+    },
+    {
+      "id": "ER27",
+      "criterion": "nenhuma inferencia paga nao autorizada",
+      "command": "grep live_requests_enabled config/models.openrouter.toml",
+      "evidence": "live_requests_enabled = false; nenhum --allow-paid-api executado nesta etapa",
+      "status": "PASS"
+    },
+    {
+      "id": "ER28",
+      "criterion": "estado final documentado",
+      "command": "(pendente)",
+      "evidence": "",
+      "status": "NOT_RUN"
+    }
+  ],
+  "summary": {
+    "pass": 6,
+    "fail": 0,
+    "blocked": 1,
+    "not_run": 21
+  }
+}
