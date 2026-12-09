@@ -41,6 +41,8 @@ pub enum LedgerError {
     },
     #[error("reserva em estado {0}: liberacao exige evidencia")]
     InvalidState(String),
+    #[error("campanha {0} com incidente financeiro aberto: novas admissoes bloqueadas")]
+    IncidentOpen(String),
     #[error("erro de persistencia: {0}")]
     Sql(String),
 }
@@ -145,6 +147,16 @@ impl Ledger {
                state TEXT NOT NULL,
                created_at_ns INTEGER NOT NULL,
                settled_at_ns INTEGER,
+               evidence TEXT
+             );
+             CREATE TABLE IF NOT EXISTS incidents (
+               incident_id TEXT PRIMARY KEY,
+               campaign_id TEXT NOT NULL REFERENCES campaigns(campaign_id),
+               reservation_id TEXT,
+               kind TEXT NOT NULL,
+               detail TEXT,
+               created_at_ns INTEGER NOT NULL,
+               resolved_at_ns INTEGER,
                evidence TEXT
              );
              CREATE TABLE IF NOT EXISTS calls (
@@ -268,6 +280,20 @@ impl Ledger {
         let authorized =
             authorized.ok_or_else(|| LedgerError::UnknownCampaign(campaign_id.to_string()))?;
 
+        // Incidente financeiro aberto bloqueia novas admissões até reconciliação.
+        let open_incident: Option<i64> = tx
+            .query_row(
+                "SELECT 1 FROM incidents
+                 WHERE campaign_id = ?1 AND resolved_at_ns IS NULL LIMIT 1",
+                params![campaign_id],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(sql)?;
+        if open_incident.is_some() {
+            return Err(LedgerError::IncidentOpen(campaign_id.to_string()));
+        }
+
         // Autorização do perfil é obrigatória: sem ela, nada reserva.
         let granted: Option<i64> = tx
             .query_row(
@@ -348,16 +374,18 @@ impl Ledger {
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(sql)?;
-        let state: Option<String> = tx
+        let row: Option<(String, i64, String)> = tx
             .query_row(
-                "SELECT state FROM reservations WHERE reservation_id = ?1",
+                "SELECT campaign_id, reserved_micro_usd, state FROM reservations
+                 WHERE reservation_id = ?1",
                 params![reservation_id],
-                |r| r.get(0),
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
             )
             .optional()
             .map_err(sql)?;
-        let state =
-            state.ok_or_else(|| LedgerError::UnknownReservation(reservation_id.to_string()))?;
+        let (campaign_id, reserved_i64, state) =
+            row.ok_or_else(|| LedgerError::UnknownReservation(reservation_id.to_string()))?;
+        let reserved_micro_usd = reserved_i64.max(0) as u64;
         if state != "open" && state != "unknown" {
             return Err(LedgerError::InvalidState(state));
         }
@@ -366,6 +394,27 @@ impl Ledger {
             Some(_) => ("reconciled", call.cost_status.clone()),
             None => ("unknown", "unknown".to_string()),
         };
+        // Custo final acima da reserva é INCIDENTE: registra e bloqueia novas
+        // admissões da campanha até reconciliação (não esconde o excedente).
+        if let Some(cost) = cost_micro_usd {
+            let reserved = reserved_micro_usd;
+            if cost > reserved {
+                tx.execute(
+                    "INSERT INTO incidents(incident_id, campaign_id, reservation_id, kind,
+                         detail, created_at_ns)
+                     VALUES (?1, ?2, ?3, 'cost_exceeds_reservation', ?4, ?5)",
+                    params![
+                        format!("inc-{reservation_id}"),
+                        campaign_id,
+                        reservation_id,
+                        format!("custo {cost} > reserva {reserved}"),
+                        i64::try_from(Self::now_ns()).map_err(sql)?
+                    ],
+                )
+                .map_err(sql)?;
+            }
+        }
+
         tx.execute(
             "UPDATE reservations SET state = ?2, settled_at_ns = ?3
              WHERE reservation_id = ?1",
@@ -407,6 +456,48 @@ impl Ledger {
         .map_err(sql)?;
         tx.commit().map_err(sql)?;
         Ok(())
+    }
+
+    /// Resolve um incidente financeiro aberto, com evidência. Sem isso, a
+    /// campanha continua bloqueada para novas admissões (fail-closed).
+    pub fn resolve_incident(
+        &mut self,
+        campaign_id: &str,
+        evidence: &str,
+    ) -> Result<usize, LedgerError> {
+        if evidence.trim().is_empty() {
+            return Err(LedgerError::InvalidState("sem evidencia".to_string()));
+        }
+        let rows = self
+            .conn
+            .execute(
+                "UPDATE incidents SET resolved_at_ns = ?2, evidence = ?3
+                 WHERE campaign_id = ?1 AND resolved_at_ns IS NULL",
+                params![
+                    campaign_id,
+                    i64::try_from(Self::now_ns()).map_err(sql)?,
+                    evidence
+                ],
+            )
+            .map_err(sql)?;
+        Ok(rows)
+    }
+
+    /// Incidentes abertos da campanha (diagnóstico).
+    pub fn open_incidents(&self, campaign_id: &str) -> Result<Vec<String>, LedgerError> {
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT kind || ': ' || COALESCE(detail, '') FROM incidents
+                 WHERE campaign_id = ?1 AND resolved_at_ns IS NULL",
+            )
+            .map_err(sql)?;
+        let rows = stmt
+            .query_map(params![campaign_id], |r| r.get::<_, String>(0))
+            .map_err(sql)?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(sql)?;
+        Ok(rows)
     }
 
     /// Libera uma reserva **com evidência** (só a partir de `open`).
@@ -627,6 +718,44 @@ mod tests {
         assert_eq!(total, 100);
         assert_eq!(st.outstanding_micro_usd, 10_000);
         assert!(st.confirmed_micro_usd + st.outstanding_micro_usd <= st.authorized_micro_usd);
+    }
+
+    #[test]
+    fn cost_above_the_reservation_opens_an_incident_and_blocks_new_admissions() {
+        let (mut l, _) = ledger();
+        l.create_campaign("c1", 1_000).unwrap();
+        l.authorize("c1", "development", 1_000, "autor").unwrap();
+        let r = l.reserve("c1", "development", "p1", "agente", 100).unwrap();
+        // custo real acima da reserva: incidente registrado
+        l.reconcile(&r, Some(400), &call("dds")).unwrap();
+        assert_eq!(l.open_incidents("c1").unwrap().len(), 1);
+        // novas admissões bloqueadas até reconciliação
+        assert!(matches!(
+            l.reserve("c1", "development", "p1", "agente", 10),
+            Err(LedgerError::IncidentOpen(_))
+        ));
+        // resolver com evidência libera novas admissões
+        assert!(
+            l.resolve_incident("c1", "cobranca confirmada no extrato")
+                .unwrap()
+                >= 1
+        );
+        assert!(l.open_incidents("c1").unwrap().is_empty());
+        // o excedente continua registrado como gasto confirmado
+        assert_eq!(l.status("c1").unwrap().confirmed_micro_usd, 400);
+    }
+
+    #[test]
+    fn incident_resolution_requires_evidence() {
+        let (mut l, _) = ledger();
+        l.create_campaign("c1", 1_000).unwrap();
+        l.authorize("c1", "development", 1_000, "autor").unwrap();
+        let r = l.reserve("c1", "development", "p1", "agente", 100).unwrap();
+        l.reconcile(&r, Some(400), &call("dds")).unwrap();
+        assert!(matches!(
+            l.resolve_incident("c1", "   "),
+            Err(LedgerError::InvalidState(_))
+        ));
     }
 
     #[test]

@@ -107,6 +107,13 @@ pub struct FrontierRunConfig {
     /// `extended-64k`, `stress-128k`, `model-max`. Define o teto por nó
     /// quando `node_max_tokens` não é informado.
     pub generation_profile: Option<String>,
+    /// Ledger financeiro da campanha (M1). Quando presente, a reserva do
+    /// planner é autoritativa e fail-closed.
+    pub ledger_path: Option<PathBuf>,
+    /// Identificador da campanha no ledger.
+    pub campaign_id: String,
+    /// Perfil financeiro no ledger.
+    pub ledger_profile: String,
 }
 
 impl Default for FrontierRunConfig {
@@ -133,6 +140,9 @@ impl Default for FrontierRunConfig {
             max_tokens: None,
             node_max_tokens: None,
             generation_profile: None,
+            ledger_path: None,
+            campaign_id: "default".to_string(),
+            ledger_profile: "development".to_string(),
         }
     }
 }
@@ -182,7 +192,34 @@ pub fn build_backend_v2(
                 live_requests_enabled: true,
                 ..OpenRouterConfig::default()
             };
-            let budget = Budget::new(cfg.budget_micro_usd);
+            // M1: ledger autoritativo quando configurado (fail-closed).
+            // TESE_REQUIRE_LEDGER=1 torna o ledger OBRIGATÓRIO (campanha).
+            if cfg.ledger_path.is_none() && std::env::var("TESE_REQUIRE_LEDGER").is_ok() {
+                anyhow::bail!(
+                    "TESE_REQUIRE_LEDGER=1: o planner Luna exige --ledger (nenhuma chamada \
+                     paga pode contornar a autorizacao financeira)"
+                );
+            }
+            let budget = match &cfg.ledger_path {
+                Some(path) => Budget::with_ledger(
+                    cfg.budget_micro_usd,
+                    openrouter::LedgerConfig {
+                        path: path.clone(),
+                        campaign_id: cfg.campaign_id.clone(),
+                        profile: cfg.ledger_profile.clone(),
+                        process_id: format!("luna-run-{}", std::process::id()),
+                        holder: "luna-run".to_string(),
+                        framework: "planner".to_string(),
+                    },
+                )
+                .map_err(|e| anyhow::anyhow!("ledger: {e}"))?,
+                None => {
+                    tracing::warn!(
+                        "planner Luna SEM ledger: protecao financeira limitada ao processo"
+                    );
+                    Budget::new(cfg.budget_micro_usd)
+                }
+            };
             let backend =
                 OpenRouterLunaBackend::from_env_or_dotenv(or_cfg, budget, &cfg.env_file, catalog)
                     .map_err(|e| anyhow::anyhow!("openrouter: {e}"))?;

@@ -158,6 +158,10 @@ async fn main() -> Result<()> {
             "--generation-profile" => {
                 cfg.generation_profile = Some(next_arg(&mut args, "--generation-profile"))
             }
+            // M1: ledger financeiro da campanha (autoritativo e fail-closed).
+            "--ledger" => cfg.ledger_path = Some(PathBuf::from(next_arg(&mut args, "--ledger"))),
+            "--campaign-id" => cfg.campaign_id = next_arg(&mut args, "--campaign-id"),
+            "--ledger-profile" => cfg.ledger_profile = next_arg(&mut args, "--ledger-profile"),
             other => anyhow::bail!("argumento desconhecido: {other}"),
         }
     }

@@ -2,6 +2,9 @@
 **/*.rs.bk
 *.log
 
+# Rascunhos de teste do autor (nunca versionar por engano)
+*.append
+
 # Segredos locais (chave da API do planejador): NUNCA versionados.
 .env
 .env.*

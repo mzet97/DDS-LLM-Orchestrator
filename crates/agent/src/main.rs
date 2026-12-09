@@ -123,6 +123,18 @@ struct Args {
     /// --agents-stale-after-ms; piso prático = lease DDSI de ownership.
     #[arg(long, default_value_t = 5_000)]
     heartbeat_ms: u64,
+
+    /// Ledger financeiro da campanha (SQLite). Quando presente, a reserva no
+    /// ledger é AUTORITATIVA e fail-closed: sem autorização, sem preço ou com
+    /// incidente aberto, a chamada não acontece.
+    #[arg(long)]
+    ledger: Option<String>,
+    /// Identificador da campanha no ledger.
+    #[arg(long, default_value = "default")]
+    campaign_id: String,
+    /// Perfil financeiro no ledger (development | smoke | pilot | confirmatory).
+    #[arg(long, default_value = "development")]
+    ledger_profile: String,
 }
 
 /// Restrição de provedor EFETIVA: o default acompanha o engine e a
@@ -314,11 +326,40 @@ async fn main() -> Result<()> {
             if let Some(r) = args.max_retries {
                 cfg.max_retries = r;
             }
-            let mut engine = CloudEngine::from_env_or_dotenv(
-                cfg,
-                Budget::new(args.cloud_budget_microusd),
-                std::path::Path::new(&args.env_file),
-            )?;
+            // M1: o ledger é a autoridade financeira quando configurado.
+            // Fail-closed: se o ledger não abrir, o agente NÃO sobe.
+            // TESE_REQUIRE_LEDGER=1 torna o ledger OBRIGATÓRIO (campanha).
+            if args.ledger.is_none() && std::env::var("TESE_REQUIRE_LEDGER").is_ok() {
+                anyhow::bail!(
+                    "TESE_REQUIRE_LEDGER=1: o engine cloud exige --ledger (nenhuma chamada \
+                     paga pode contornar a autorizacao financeira)"
+                );
+            }
+            let budget = match &args.ledger {
+                Some(path) => {
+                    use openrouter::LedgerConfig;
+                    Budget::with_ledger(
+                        args.cloud_budget_microusd,
+                        LedgerConfig {
+                            path: std::path::PathBuf::from(path),
+                            campaign_id: args.campaign_id.clone(),
+                            profile: args.ledger_profile.clone(),
+                            process_id: format!("agent-{}-{}", args.agent_id, std::process::id()),
+                            holder: args.agent_id.clone(),
+                            framework: "dds".into(),
+                        },
+                    )
+                    .map_err(|e| anyhow::anyhow!("ledger: {e}"))?
+                }
+                None => {
+                    tracing::warn!(
+                        "engine cloud SEM ledger: a protecao financeira fica limitada ao                          processo; campanhas devem usar --ledger"
+                    );
+                    Budget::new(args.cloud_budget_microusd)
+                }
+            };
+            let mut engine =
+                CloudEngine::from_env_or_dotenv(cfg, budget, std::path::Path::new(&args.env_file))?;
             if let Some(path) = &args.telemetry_jsonl {
                 engine = engine.with_telemetry_jsonl(std::path::Path::new(path))?;
                 tracing::info!(path = %path, "telemetria cloud em JSONL");

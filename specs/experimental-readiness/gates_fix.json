@@ -1,0 +1,73 @@
+{
+  "spec": "remediation-fixes",
+  "generated_at": "2026-12-09",
+  "status_legend": "PASS = evidenciado | FAIL = criterio nao atendido | BLOCKED = depende de autorizacao, licenca ou ambiente | NOT_RUN = ainda nao verificado",
+  "gates": [
+    {
+      "gate_id": "FIX01",
+      "requirement": "caminho cloud-only preservado",
+      "command": "(inspecao) crates/agent/src/main.rs + README_CLOUD_ONLY.md",
+      "expected_result": "nenhum modelo local no caminho ativo",
+      "actual_result": "--engine cloud e default; engines locais exigem --allow-local-inference",
+      "timestamp": "2026-12-09",
+      "evidence_path": "specs/experimental-readiness/PROBLEMAS_REAIS_ATUALIZADO.md",
+      "git_commit": "b9afbac",
+      "status": "PASS",
+      "limitations": "engines locais continuam no codigo como caminho arquivado"
+    },
+    {
+      "gate_id": "FIX02",
+      "requirement": "coordenacao Rust preservada",
+      "command": "cargo tree -p agent -p frontier-runtime",
+      "expected_result": "nenhum Python na coordenacao do braco DDS",
+      "actual_result": "Python apenas em baselines/harness/coleta/analise",
+      "timestamp": "2026-12-09",
+      "evidence_path": "specs/experimental-readiness/ARCHITECTURE_UPDATED.md",
+      "git_commit": "b9afbac",
+      "status": "PASS",
+      "limitations": ""
+    },
+    {
+      "gate_id": "FIX03",
+      "requirement": "ledger conectado aos caminhos ativos",
+      "command": "cargo clippy -p agent -p frontier-runtime --features dds -- -D warnings",
+      "expected_result": "agente e luna-run usam Budget::with_ledger quando --ledger e informado",
+      "actual_result": "flags --ledger/--campaign-id/--ledger-profile no agente e no luna-run; fail-closed se o ledger nao abrir; TESE_REQUIRE_LEDGER=1 torna obrigatorio",
+      "timestamp": "2026-12-09",
+      "evidence_path": "crates/agent/src/main.rs, crates/frontier-runtime/src/lib.rs",
+      "git_commit": "pendente",
+      "status": "PASS",
+      "limitations": "os binarios ainda sobem sem ledger quando a variavel nao esta definida (modo de desenvolvimento)"
+    },
+    {
+      "gate_id": "FIX04",
+      "requirement": "reserva financeira entre processos",
+      "command": "cargo test -p openrouter --test ledger_process -- --test-threads=1",
+      "expected_result": "invariante mantido com multiplos processos",
+      "actual_result": "4 processos x 25 tentativas reservaram exatamente 100 x 100 de um teto de 10 000",
+      "timestamp": "2026-12-09",
+      "evidence_path": "crates/openrouter/tests/ledger_process.rs",
+      "git_commit": "pendente",
+      "status": "PASS",
+      "limitations": "mesmo host; multiplos hosts exigem reservas hierarquicas"
+    },
+    {
+      "gate_id": "FIX05",
+      "requirement": "bloqueio de chamadas nao autorizadas",
+      "command": "cargo test -p openrouter",
+      "expected_result": "sem autorizacao, sem preco, com incidente aberto ou ledger indisponivel, a chamada nao acontece",
+      "actual_result": "MissingAuthorization, IncidentOpen, BudgetExceeded e ledger indisponivel bloqueiam; retries passam pelo mesmo Budget (cada attempt reserva)",
+      "timestamp": "2026-12-09",
+      "evidence_path": "crates/openrouter/tests/ledger_budget.rs, crates/openrouter/src/ledger.rs",
+      "git_commit": "pendente",
+      "status": "PASS",
+      "limitations": "o bypass so e possivel subiendo o processo sem --ledger e sem TESE_REQUIRE_LEDGER"
+    }
+  ],
+  "summary": {
+    "pass": 5,
+    "fail": 0,
+    "blocked": 0,
+    "not_run": 30
+  }
+}
