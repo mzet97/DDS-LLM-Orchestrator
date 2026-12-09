@@ -86,9 +86,9 @@
     {
       "id": "ER12",
       "criterion": "estimador financeiro",
-      "command": "python specs/frontier-dag-luna/tools/budget_dry_run.py --mode B",
-      "evidence": "estimador atual calcula chamadas x teto; cenarios otimista/esperado/conservador pendentes",
-      "status": "NOT_RUN"
+      "command": "python -m baselines.cli estimate --profile development --lockfile <lock.json>",
+      "evidence": "cenarios otimista/esperado/conservador com premissas explicitas; preco lido do lockfile experimental (tier.medium); sem preco o custo e None (desconhecido), nunca zero; nao executa inferencia",
+      "status": "PASS"
     },
     {
       "id": "ER13",
@@ -207,9 +207,9 @@
     }
   ],
   "summary": {
-    "pass": 18,
+    "pass": 20,
     "fail": 0,
     "blocked": 3,
-    "not_run": 7
+    "not_run": 5
   }
 }

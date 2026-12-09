@@ -1,0 +1,66 @@
+# CONFIRMATORY_CAMPAIGN_RUNBOOK — **NÃO EXECUTAR NESTA ETAPA**
+
+Este runbook documenta os comandos da campanha futura. **Nenhum deles pode ser
+executado agora**: as fases B, C e D não estão autorizadas e as chamadas pagas
+permanecem desabilitadas.
+
+## 1. Pré-condições (todas obrigatórias)
+
+1. Aprovação formal do orientador (emenda experimental) — hoje **pendente**.
+2. Margens TOST pré-registradas para os modos com inferência real — hoje **vazias**.
+3. Autorização explícita do autor para gasto, com teto por perfil.
+4. `live_requests_enabled = true` no catálogo — hoje **false**; mudar exige
+   autorização explícita.
+5. Ledger da campanha criado e autorizado (`openrouter::ledger`).
+6. Lockfile experimental com endpoint fixado por modelo.
+7. G19 e G20 com os subgates correspondentes fechados.
+
+## 2. Preparação (offline, pode rodar hoje)
+
+```bash
+cd src/rust/baselines/py
+python -m baselines.cli plan     --profile development --out <dir>
+python -m baselines.cli validate --profile development
+python -m baselines.cli dry-run  --profile development
+python -m baselines.cli estimate --profile confirmatory --lockfile <lock.json>
+```
+
+## 3. Fase B — smoke real (requer autorização)
+
+```bash
+# 1) autorizar o perfil no ledger (teto explícito)
+# 2) habilitar live_requests_enabled = true no catálogo (autorização)
+# 3) criar a campanha e a autorização
+python -m baselines.cli run --profile smoke --allow-paid-api \
+  --campaign-id <id> --budget-micro-usd <teto>
+```
+
+## 4. Fase C — piloto científico (requer autorização + estimativa aprovada)
+
+```bash
+python -m baselines.cli run --profile pilot --allow-paid-api --campaign-id <id>
+python -m baselines.cli report --campaign-id <id> <dir>
+```
+
+## 5. Fase D — confirmatória (requer orientador + margens + orçamento)
+
+```bash
+python -m baselines.cli run --profile confirmatory --allow-paid-api --campaign-id <id>
+python -m baselines.cli report --campaign-id <id> <dir>
+```
+
+## 6. Salvaguardas
+
+- O harness **recusa** `--allow-paid-api` no `run-offline` e recusa perfis não
+  autorizados.
+- O ledger é fail-closed: sem autorização, sem preço ou sem reserva, a chamada
+  não acontece.
+- Custo desconhecido nunca vira zero; a reserva permanece em `unknown`.
+- Relatórios de campanha registram `paid_calls`.
+
+## 7. O que fazer se algo falhar
+
+1. Parar a execução (o ledger bloqueia novas chamadas ao atingir o teto).
+2. Registrar o erro tipado e o estado das reservas.
+3. Não liberar reservas sem evidência.
+4. Reportar ao autor antes de qualquer nova execução.
