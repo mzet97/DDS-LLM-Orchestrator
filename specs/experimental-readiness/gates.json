@@ -201,15 +201,15 @@
     {
       "id": "ER28",
       "criterion": "estado final documentado",
-      "command": "(pendente)",
-      "evidence": "",
-      "status": "NOT_RUN"
+      "command": "(inspecao) specs/experimental-readiness/EXPERIMENTAL_READINESS_REPORT.md + REMAINING_BLOCKERS.md",
+      "evidence": "relatorio de prontidao, bloqueios, orcamento, tokens, paridade, resiliencia, streaming, runbook e arquitetura atualizada publicados; gates consolidados em gates.json",
+      "status": "PASS"
     }
   ],
   "summary": {
-    "pass": 20,
+    "pass": 21,
     "fail": 0,
     "blocked": 3,
-    "not_run": 5
+    "not_run": 4
   }
 }

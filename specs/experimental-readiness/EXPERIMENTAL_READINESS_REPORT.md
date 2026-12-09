@@ -16,7 +16,7 @@ apenas registrada (não testada).
 | Gasto autorizado / realizado | **US$ 0 / US$ 0**; nenhuma chamada paga |
 | Inferência paga | desabilitada (`live_requests_enabled = false`) |
 | Campanha confirmatória | **não iniciada** |
-| Gates ER01–ER28 | **20 PASS, 0 FAIL, 3 BLOCKED, 5 NOT_RUN** |
+| Gates ER01–ER28 | **21 PASS, 0 FAIL, 3 BLOCKED, 4 NOT_RUN** |
 | G19 / G20 | permanecem **BLOCKED** (subgates offline fechados) |
 | Marcos | M0, M1, M2, M3, M5, M6 (parcial), M7 concluídos; M4 parcial; M8 em fechamento |
 

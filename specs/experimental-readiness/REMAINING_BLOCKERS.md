@@ -37,5 +37,6 @@
 
 ## 4. Gates
 
-Ver `gates.json` (ER01–ER28). Estado nesta etapa: **18 PASS, 0 FAIL,
-3 BLOCKED (ER14, ER16, ER18), 7 NOT_RUN**. G19 e G20 permanecem BLOCKED.
+Ver `gates.json` (ER01–ER28). Estado nesta etapa: **21 PASS, 0 FAIL,
+3 BLOCKED (ER14, ER16, ER18), 4 NOT_RUN** (ER19, ER22, ER23, ER24). G19 e G20
+permanecem BLOCKED.
