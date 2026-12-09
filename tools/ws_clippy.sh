@@ -16,7 +16,7 @@ cd "$(dirname "$0")/.."
 # Classificacao: falha de LINT/COMPILACAO (codigo) x bloqueio de AMBIENTE
 # (aws-lc-sys/NASM, disco cheio, linker ausente). Saida: 1 = falha real,
 # 2 = bloqueio de ambiente, 0 = tudo verde.
-ENV_RE='aws-lc-sys|NASM command not found|failed to create directory|failed to run custom build command|linker .* not found'
+ENV_RE='aws-lc-sys|NASM command not found|failed to create directory|failed to run custom build command|linker .* not found|No space left on device|os error 28'
 fail=0
 env_blocked=0
 for dir in crates/*/; do

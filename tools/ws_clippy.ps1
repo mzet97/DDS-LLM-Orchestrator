@@ -17,7 +17,7 @@ Set-Location (Join-Path $PSScriptRoot '..')
 # SMB/CIFS nao suporta symlink: o CycloneDDS tem de ser estatico.
 $env:CYCLONEDDS_STATIC = '1'
 
-$envRe = 'aws-lc-sys|NASM command not found|failed to create directory|failed to run custom build command|linker .* not found'
+$envRe = 'aws-lc-sys|NASM command not found|failed to create directory|failed to run custom build command|linker .* not found|No space left on device|os error 28'
 $fail = 0
 $envBlocked = 0
 

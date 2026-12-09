@@ -15,7 +15,7 @@ $ErrorActionPreference = 'Continue'
 if (-not $env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR = "$env:USERPROFILE\.cache\tese-rust-target" }
 Set-Location (Join-Path $PSScriptRoot '..')
 
-$envRe = 'aws-lc-sys|NASM command not found|failed to create directory|failed to run custom build command|linker .* not found'
+$envRe = 'aws-lc-sys|NASM command not found|failed to create directory|failed to run custom build command|linker .* not found|No space left on device|os error 28'
 $fail = 0
 $envBlocked = 0
 
