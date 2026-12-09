@@ -3,12 +3,12 @@
   "generated_at": "2026-12-08",
   "promotion_state": "BLOCKED_WITH_IMPLEMENTATION",
   "ready_for_author_review": false,
-  "reason": "gates nao verdes: 0 FAIL e 3 BLOCKED — G19 (a comparacao cloud existe e os tres bracos completam 8/8 no piloto 4, mas ha ressalvas de comparabilidade: teto de tokens por no 526 x 512 e montagem de prompt diferente; e nao e campanha confirmatoria), G20 (aprovacao do orientador e margens TOST) e G24 (higiene do workspace, fora do caminho ativo; rodando na VM .63)",
+  "reason": "gates nao verdes: 0 FAIL e 2 BLOCKED — G19 (a comparacao cloud existe e os tres bracos completam 8/8 no piloto 4, mas ha ressalvas de comparabilidade: teto de tokens por no 526 x 512 e montagem de prompt diferente; e nao e campanha confirmatoria) e G20 (aprovacao do orientador e margens TOST). G24 PASSOU no Linux em 2026-12-09 (WS_TEST_FAIL=0 e WS_TEST_ENV_BLOCKED=0)",
   "gates_summary": {
     "source": "specs/frontier-dag-luna/CLOUD_MIGRATION_GATES.json",
-    "pass": 21,
+    "pass": 22,
     "fail": 0,
-    "blocked": 3
+    "blocked": 2
   },
   "delivered": [
     "correcao da admissao do workflow no braco DDS: a semente (pedido v2 + diretiva de tier + intencao + decisao) e republicada DENTRO do laco principal, a cada 200 ms, ate o journal registrar a chamada ao planner; teste seed_republish.rs (espaco v1 que descarta as primeiras escritas) com controle negativo verificado; 5/5 completas na VM (evidence/DDS_ADMISSION_FIX.md)",
@@ -99,7 +99,7 @@
     },
     {
       "priority": "P2",
-      "item": "G24 RODADO no Linux (VM .63, 2026-12-09): WS_TEST_FAIL=0 e WS_TEST_ENV_BLOCKED=7 — os 7 bloqueios sao openssl-sys (benchmarks, client, control-panel dds, orchestrator-studio). Fechar o gate exige instalar libssl-dev na VM (autorizacao do autor) ou rodar numa VM que ja tenha OpenSSL; no Windows restam 3 bloqueios por aws-lc-sys/NASM",
+      "item": "G24 PASS no Linux (VM .63, 2026-12-09): 46 secoes, 301 blocos 'test result: ok', WS_TEST_FAIL=0 e WS_TEST_ENV_BLOCKED=0, com libssl-dev instalado na VM. No Windows restam 3 bloqueios por aws-lc-sys/NASM (orchestrator-studio default/dds e studio-ssh) — decisao do autor, fora do caminho ativo",
       "blocks": []
     },
     {
