@@ -176,10 +176,20 @@ fn outputs_limitam_chunks_e_chaves_distintas() {
             emitted_at_ns: seq_num as u64,
         };
 
-    for seq_num in 0..300 {
+    // Teto por chave: `MAX_CHUNKS_PER_KEY` (8192 desde 2026-12-09; era 256,
+    // que falhava todo stream real com mais de 256 chunks). A constante é
+    // `pub(crate)` e o valor é espelhado aqui de propósito: mudou o teto,
+    // este teste tem de mudar junto.
+    const MAX_CHUNKS_PER_KEY: usize = 8192;
+    let total = MAX_CHUNKS_PER_KEY as u32 + 100;
+    for seq_num in 0..total {
         caches.push_output(output("uma-task".into(), seq_num));
     }
-    assert_eq!(caches.outputs_of("uma-task").len(), 256);
+    let outs = caches.outputs_of("uma-task");
+    assert_eq!(outs.len(), MAX_CHUNKS_PER_KEY);
+    // A política descarta o chunk MAIS ANTIGO (o final do stream fica intacto).
+    assert_eq!(outs[0].seq_num, 100, "o chunk mais antigo foi descartado");
+    assert_eq!(outs[MAX_CHUNKS_PER_KEY - 1].seq_num, total - 1);
 
     for task_num in 0..2050 {
         caches.push_output(output(format!("task-{task_num}"), 0));
