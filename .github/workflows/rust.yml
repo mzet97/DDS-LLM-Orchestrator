@@ -13,7 +13,7 @@ env:
 
 jobs:
   rust:
-    name: fmt, clippy por crate e testes (por crate)
+    name: "fmt, clippy por crate e testes (por crate)"
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -23,7 +23,7 @@ jobs:
         with:
           components: fmt, clippy
 
-      - name: Dependencias de build (CycloneDDS estatico, sem GPU)
+      - name: "Dependencias de build (CycloneDDS estatico, sem GPU)"
         run: |
           sudo apt-get update
           sudo apt-get install -y cmake g++ libssl-dev
@@ -31,13 +31,13 @@ jobs:
       - name: fmt (workspace)
         run: cargo fmt --all -- --check
 
-      - name: clippy do workspace (por crate: default, dds e research-openai)
+      - name: "clippy do workspace (por crate: default, dds e research-openai)"
         run: bash tools/ws_clippy.sh
 
       - name: testes (sem DDS)
         run: cargo test -p openrouter -p luna-planner -p workflow-engine
 
-      - name: testes (caminho research-only: luna-planner/research-openai)
+      - name: "testes (caminho research-only: luna-planner/research-openai)"
         run: cargo test -p luna-planner --features research-openai
 
       - name: testes (DDS real, serializado, dominio isolado)
