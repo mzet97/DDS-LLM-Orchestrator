@@ -58,29 +58,29 @@
     {
       "id": "ER08",
       "criterion": "ledger financeiro global",
-      "command": "(pendente)",
-      "evidence": "",
-      "status": "NOT_RUN"
+      "command": "cargo test -p openrouter",
+      "evidence": "openrouter::ledger (SQLite transacional, micro-USD inteiros, WAL + BEGIN IMMEDIATE): campanhas, autorizacoes por perfil, reservas, chamadas; sobrevive a reabertura; Budget::with_ledger torna a reserva no ledger autoritativa",
+      "status": "PASS"
     },
     {
       "id": "ER09",
       "criterion": "reserva atomica",
-      "command": "(pendente)",
-      "evidence": "",
-      "status": "NOT_RUN"
+      "command": "cargo test -p openrouter --lib ledger",
+      "evidence": "invariante confirmado+reservado<=autorizado verificado dentro da transacao; teste com 8 threads abrindo conexoes proprias no mesmo arquivo reservou exatamente 100x100 de um teto de 10 000",
+      "status": "PASS"
     },
     {
       "id": "ER10",
       "criterion": "reconciliacao de custos",
-      "command": "(pendente)",
-      "evidence": "",
-      "status": "NOT_RUN"
+      "command": "cargo test -p openrouter",
+      "evidence": "custo conhecido reconcilia e reduz o outstanding; custo desconhecido mantem a reserva em estado unknown (nunca vira zero) e nao pode ser liberada sem evidencia",
+      "status": "PASS"
     },
     {
       "id": "ER11",
       "criterion": "bloqueio de chamadas nao autorizadas",
       "command": "cargo test -p openrouter",
-      "evidence": "recusa sem --allow-paid-api e com live_requests_enabled=false",
+      "evidence": "recusa sem --allow-paid-api e com live_requests_enabled=false; ledger fail-closed: Budget::with_ledger falha quando o ledger nao abre, reserva acima do teto da campanha e recusada (RC_LEDGER) e perfil sem autorizacao nao reserva",
       "status": "PASS"
     },
     {
@@ -122,16 +122,17 @@
     {
       "id": "ER17",
       "criterion": "benchmarks verificados bibliograficamente",
-      "command": "(em andamento)",
-      "evidence": "LITERATURE_VERIFICATION.md",
-      "status": "NOT_RUN"
+      "command": "(inspecao) specs/experimental-readiness/LITERATURE_VERIFICATION.md",
+      "evidence": "8 candidatos verificados em fonte primaria (editor, Crossref, OpenAlex, GitHub API) com estrategia de busca e criterios de inclusao/exclusao; limitacoes registradas: duas obras DDS com texto integral nao aberto, R do ProtocolBench desconhecido, sem IC/variancia nas tabelas do artigo",
+      "status": "PASS"
     },
     {
       "id": "ER18",
       "criterion": "licencas verificadas",
-      "command": "(em andamento)",
-      "evidence": "BENCHMARK_SELECTION.md",
-      "status": "NOT_RUN"
+      "command": "(inspecao) specs/experimental-readiness/BENCHMARK_SELECTION.md",
+      "evidence": "licencas dos repositorios verificadas (MIT onde declarado), mas o repositorio do REALM-Bench NAO declara licenca e a licenca do artigo do ProtocolBench nao foi confirmada pelo editor",
+      "status": "BLOCKED",
+      "blocked_reason": "incorporar codigo derivado do REALM-Bench depende de autorizacao dos autores; licenca do artigo do ProtocolBench nao confirmada"
     },
     {
       "id": "ER19",
@@ -205,9 +206,9 @@
     }
   ],
   "summary": {
-    "pass": 9,
+    "pass": 13,
     "fail": 0,
-    "blocked": 1,
-    "not_run": 18
+    "blocked": 2,
+    "not_run": 13
   }
 }

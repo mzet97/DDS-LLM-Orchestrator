@@ -24,14 +24,14 @@
 - [x] Testes de política, compilador e perfis
 
 ## M3 — Controle financeiro
-- [ ] Ledger SQLite (esquema, migração, abertura)
-- [ ] Reserva atômica + invariante
-- [ ] Reconciliação e custos desconhecidos
-- [ ] Fail-closed
-- [ ] Perfis `development/smoke/pilot/confirmatory`
-- [ ] Sub-reservas para planner e agente
+- [x] Ledger SQLite (esquema, migração, abertura)
+- [x] Reserva atômica + invariante
+- [x] Reconciliação e custos desconhecidos
+- [x] Fail-closed
+- [x] Perfis `development/smoke/pilot/confirmatory` (autorização por perfil no ledger; sem autorização o perfil não reserva)
+- [~] Sub-reservas para planner e agente (ponte `Budget::with_ledger` pronta; falta ligar ao CLI do agente e do `luna-run`)
 - [ ] Estimador com cenários
-- [ ] Testes de ledger, reserva, reconciliação e fail-closed
+- [x] Testes de ledger, reserva, reconciliação e fail-closed
 
 ## M4 — Streaming e resiliência
 - [ ] Auditoria de `ResourceLimits`/histórico
@@ -48,9 +48,9 @@
 - [ ] Subgates G19.a e G19.b
 
 ## M6 — Benchmarks
-- [ ] Verificação bibliográfica dos 8 candidatos
-- [ ] Auditoria técnica e proveniência
-- [ ] Seleção e adaptadores com dry-run offline
+- [x] Verificação bibliográfica dos 8 candidatos
+- [x] Auditoria técnica e proveniência
+- [ ] Seleção e adaptadores com dry-run offline (seleção recomendada documentada; adaptadores não implementados; licenças pendentes — ER18 BLOCKED)
 
 ## M7 — Harness
 - [ ] Perfis e manifestos

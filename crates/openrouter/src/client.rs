@@ -144,6 +144,9 @@ pub enum OpenRouterError {
     FallbackForbidden { requested: String, resolved: String },
     #[error("chamadas pagas desabilitadas (live_requests_enabled=false)")]
     LiveDisabled,
+    /// Ledger financeiro indisponível ou recusou a reserva (fail-closed).
+    #[error("ledger financeiro: {0}")]
+    Ledger(String),
 }
 
 impl OpenRouterError {
@@ -168,6 +171,7 @@ impl OpenRouterError {
             OpenRouterError::SchemaUnsupported(_) => "RC_SCHEMA_UNSUPPORTED",
             OpenRouterError::FallbackForbidden { .. } => "RC_FALLBACK_FORBIDDEN",
             OpenRouterError::LiveDisabled => "RC_LIVE_DISABLED",
+            OpenRouterError::Ledger(_) => "RC_LEDGER",
         }
     }
 
@@ -192,12 +196,33 @@ impl OpenRouterError {
     }
 }
 
+/// Configuracao do ledger da campanha (REQ-FINOPS-001).
+#[derive(Debug, Clone)]
+pub struct LedgerConfig {
+    pub path: std::path::PathBuf,
+    pub campaign_id: String,
+    pub profile: String,
+    pub process_id: String,
+    pub holder: String,
+    /// Braço que está gastando (`dds`, `maf`, `langgraph`, `planner`).
+    pub framework: String,
+}
+
 /// Orcamento com reserva atomica (nós paralelos nao estouram o teto).
+///
+/// Quando ligado a um ledger (`with_ledger`), a reserva no ledger é
+/// **autoritativa** e fail-closed: se o ledger recusar ou estiver indisponível,
+/// a chamada não acontece (REQ-FINOPS-002/004). O controle local continua
+/// valendo como teto do processo.
 #[derive(Debug)]
 pub struct Budget {
     limit_micro: u64,
     spent: AtomicU64,
     reserved: AtomicU64,
+    ledger: Option<std::sync::Mutex<crate::ledger::Ledger>>,
+    ledger_cfg: Option<LedgerConfig>,
+    /// (reservado, reservation_id) na ordem das reservas.
+    pending: std::sync::Mutex<Vec<(u64, String)>>,
 }
 
 impl Budget {
@@ -206,15 +231,57 @@ impl Budget {
             limit_micro,
             spent: AtomicU64::new(0),
             reserved: AtomicU64::new(0),
+            ledger: None,
+            ledger_cfg: None,
+            pending: std::sync::Mutex::new(Vec::new()),
         }
+    }
+
+    /// Budget ligado ao ledger da campanha. Falha (fail-closed) se o ledger não
+    /// puder ser aberto.
+    pub fn with_ledger(limit_micro: u64, cfg: LedgerConfig) -> Result<Self> {
+        let ledger = crate::ledger::Ledger::open(&cfg.path)
+            .map_err(|e| OpenRouterError::Ledger(e.to_string()))?;
+        Ok(Self {
+            limit_micro,
+            spent: AtomicU64::new(0),
+            reserved: AtomicU64::new(0),
+            ledger: Some(std::sync::Mutex::new(ledger)),
+            ledger_cfg: Some(cfg),
+            pending: std::sync::Mutex::new(Vec::new()),
+        })
     }
 
     /// Reserva atomica: falha se gasto + reservado + pedido ultrapassar o teto.
     pub fn try_reserve(&self, micro: u64) -> Result<()> {
+        // 1) ledger autoritativo (quando presente)
+        let mut reservation_id = None;
+        if let (Some(ledger), Some(cfg)) = (&self.ledger, &self.ledger_cfg) {
+            let mut guard = ledger
+                .lock()
+                .map_err(|_| OpenRouterError::Ledger("lock do ledger envenenado".into()))?;
+            let id = guard
+                .reserve(
+                    &cfg.campaign_id,
+                    &cfg.profile,
+                    &cfg.process_id,
+                    &cfg.holder,
+                    micro,
+                )
+                .map_err(|e| OpenRouterError::Ledger(e.to_string()))?;
+            reservation_id = Some(id);
+        }
+
+        // 2) teto local do processo
         loop {
             let reserved = self.reserved.load(Ordering::SeqCst);
             let spent = self.spent.load(Ordering::SeqCst);
             if spent + reserved + micro > self.limit_micro {
+                if let (Some(ledger), Some(id)) = (&self.ledger, reservation_id.as_deref()) {
+                    if let Ok(mut guard) = ledger.lock() {
+                        let _ = guard.release(id, "teto local do processo atingido");
+                    }
+                }
                 return Err(OpenRouterError::BudgetExceeded);
             }
             if self
@@ -227,16 +294,50 @@ impl Budget {
                 )
                 .is_ok()
             {
-                return Ok(());
+                break;
             }
         }
+
+        if let Some(id) = reservation_id {
+            if let Ok(mut pending) = self.pending.lock() {
+                pending.push((micro, id));
+            }
+        }
+        Ok(())
     }
 
     /// Fecha a reserva com o custo real (None = incerto: cobra a reserva).
+    ///
+    /// No ledger, `None` é custo **desconhecido**: a reserva permanece em
+    /// estado `unknown` e continua contando como outstanding (REQ-FINOPS-003).
     pub fn settle(&self, reserved_micro: u64, actual_micro: Option<u64>) {
         self.reserved.fetch_sub(reserved_micro, Ordering::SeqCst);
         let charged = actual_micro.unwrap_or(reserved_micro);
         self.spent.fetch_add(charged, Ordering::SeqCst);
+
+        if let (Some(ledger), Some(cfg)) = (&self.ledger, &self.ledger_cfg) {
+            let entry = self.pending.lock().ok().and_then(|mut pending| {
+                let idx = pending
+                    .iter()
+                    .position(|(amount, _)| *amount == reserved_micro)?;
+                Some(pending.remove(idx))
+            });
+            if let Some((_, id)) = entry {
+                let call = crate::ledger::CallRecord {
+                    framework: cfg.framework.clone(),
+                    cost_status: if actual_micro.is_some() {
+                        "known"
+                    } else {
+                        "unknown"
+                    }
+                    .to_string(),
+                    ..Default::default()
+                };
+                if let Ok(mut guard) = ledger.lock() {
+                    let _ = guard.reconcile(&id, actual_micro, &call);
+                }
+            }
+        }
     }
 
     pub fn spent_micro(&self) -> u64 {
@@ -249,6 +350,16 @@ impl Budget {
 
     pub fn limit_micro(&self) -> u64 {
         self.limit_micro
+    }
+
+    /// Estado do ledger da campanha (quando ligado).
+    pub fn ledger_status(
+        &self,
+    ) -> Option<std::result::Result<crate::ledger::LedgerStatus, String>> {
+        let ledger = self.ledger.as_ref()?;
+        let cfg = self.ledger_cfg.as_ref()?;
+        let guard = ledger.lock().ok()?;
+        Some(guard.status(&cfg.campaign_id).map_err(|e| e.to_string()))
     }
 }
 

@@ -262,9 +262,11 @@ fn run_with_policy(
 #[test]
 fn explicit_node_limit_replaces_the_legacy_derivation() {
     let p = proposal("advanced", "low");
-    let mut policy = AdminPolicy::default();
-    policy.executor_max_tokens = 1_600;
-    policy.max_output_tokens_per_node = Some(512);
+    let policy = AdminPolicy {
+        executor_max_tokens: 1_600,
+        max_output_tokens_per_node: Some(512),
+        ..AdminPolicy::default()
+    };
     let plan = run_with_policy(&p, &policy).expect("compila");
     // 512 explícito — não a derivação legada (1600 - 100) / 2 = 750.
     for node in &plan.candidate.nodes {
@@ -275,9 +277,11 @@ fn explicit_node_limit_replaces_the_legacy_derivation() {
 #[test]
 fn explicit_node_limit_above_the_aggregate_is_rejected_not_clamped() {
     let p = proposal("advanced", "low");
-    let mut policy = AdminPolicy::default();
-    policy.executor_max_tokens = 1_600;
-    policy.max_output_tokens_per_node = Some(32_768);
+    let policy = AdminPolicy {
+        executor_max_tokens: 1_600,
+        max_output_tokens_per_node: Some(32_768),
+        ..AdminPolicy::default()
+    };
     assert!(matches!(
         run_with_policy(&p, &policy),
         Err(CompileV2Error::TokenPolicyExceeded {
@@ -290,8 +294,10 @@ fn explicit_node_limit_above_the_aggregate_is_rejected_not_clamped() {
 #[test]
 fn legacy_derivation_still_applies_without_an_explicit_limit() {
     let p = proposal("advanced", "low");
-    let mut policy = AdminPolicy::default();
-    policy.executor_max_tokens = 1_600;
+    let policy = AdminPolicy {
+        executor_max_tokens: 1_600,
+        ..AdminPolicy::default()
+    };
     let plan = run_with_policy(&p, &policy).expect("compila");
     assert_eq!(plan.candidate.nodes[0].max_tokens, 750);
 }
