@@ -194,6 +194,9 @@ pub struct EngineRuntime<DS: DataSpaceApi, WS: WorkflowSpaceApi> {
     /// Tasks DONE cujos outputs ainda não chegaram ao cache (tópico
     /// diferente do `Tasks`): contagem de ticks observados sem output.
     empty_outputs: HashMap<String, u32>,
+    /// Maior `retry_count` já observado por `task_id` (O-4b): um DONE com
+    /// `retry_count` menor é resultado de tentativa obsoleta.
+    seen_retry: HashMap<String, u32>,
 }
 
 impl<DS: DataSpaceApi, WS: WorkflowSpaceApi> EngineRuntime<DS, WS> {
@@ -214,6 +217,7 @@ impl<DS: DataSpaceApi, WS: WorkflowSpaceApi> EngineRuntime<DS, WS> {
             task_index: HashMap::new(),
             in_doubt_marked: HashSet::new(),
             empty_outputs: HashMap::new(),
+            seen_retry: HashMap::new(),
         }
     }
 
@@ -739,7 +743,40 @@ impl<DS: DataSpaceApi, WS: WorkflowSpaceApi> EngineRuntime<DS, WS> {
             }
             match task.status {
                 TS_DONE => {
+                    // O-4b: resultado de tentativa OBSOLETA não pode ser aceito.
+                    let seen = self.seen_retry.get(&task_id).copied().unwrap_or(0);
+                    if is_obsolete_retry(seen, task.retry_count) {
+                        tracing::warn!(
+                            task_id,
+                            seen_retry = seen,
+                            incoming_retry = task.retry_count,
+                            "DONE obsoleto (tentativa anterior): ignorado"
+                        );
+                        continue;
+                    }
+                    self.seen_retry.insert(task_id.clone(), task.retry_count);
+
                     let outputs = self.dataspace.read_task_outputs(&task_id).await?;
+                    // O-4b: chunks de outra tentativa (outro agente) invalidam
+                    // o resultado — falha tipada IMEDIATA (esperar não resolve).
+                    if let Err(why) =
+                        validate_attempt_outputs(&outputs, task.assigned_agent.to_string().as_str())
+                    {
+                        tracing::error!(
+                            task_id,
+                            reason = ?why,
+                            "resultado de tentativa misturada; o no falha em vez de aceitar artefato contaminado"
+                        );
+                        let wfr = self.workflows.get_mut(&wf).expect("wf");
+                        if let Some(pr) = wfr.state.nodes.get_mut(&node) {
+                            pr.failed = true;
+                        }
+                        wfr.terminal = true;
+                        wfr.failed_reason =
+                            Some(format!("tentativa misturada na task {task_id}: {why:?}"));
+                        self.publish_state(&wf, 5).await?;
+                        continue;
+                    }
                     // `TaskOutput` é outro tópico: o DONE pode chegar antes dos
                     // chunks, e o cache pode entregá-los fora de ordem. Sem
                     // nova tentativa o artefato ficaria VAZIO ou TRUNCADO.
@@ -1300,6 +1337,46 @@ pub enum OutputIncomplete {
     NoFinalChunk,
     /// Buraco na sequência (T-820-11): chunk intermediário perdido.
     SeqGap { expected: u32, got: u32 },
+    /// Chunks de OUTRA tentativa (outro agente) no mesmo `task_id`: o
+    /// resultado não pertence à tentativa válida e NÃO pode ser aceito
+    /// (O-4b: requeue com o mesmo `task_id` mistura execuções).
+    MixedAttempts {
+        expected_agent: String,
+        foreign_chunks: usize,
+    },
+}
+
+/// Valida que todos os chunks pertencem à tentativa válida.
+///
+/// `assigned_agent` é o agente dono do estado terminal. Vazio = informação
+/// ausente (caminho legado): a validação é pulada, sem inventar identidade.
+/// Chunks de outro agente são de tentativa obsoleta: aceitar produz artefato
+/// contaminado (medido no observador do O-4b: A publica `seq=0`, B publica
+/// `seq=1,2` no mesmo `task_id`).
+pub fn validate_attempt_outputs(
+    outputs: &[Arc<TaskOutput>],
+    assigned_agent: &str,
+) -> Result<(), OutputIncomplete> {
+    if assigned_agent.is_empty() {
+        return Ok(());
+    }
+    let foreign = outputs
+        .iter()
+        .filter(|o| o.agent_id != assigned_agent)
+        .count();
+    if foreign > 0 {
+        return Err(OutputIncomplete::MixedAttempts {
+            expected_agent: assigned_agent.to_string(),
+            foreign_chunks: foreign,
+        });
+    }
+    Ok(())
+}
+
+/// Um `DONE` com `retry_count` MENOR que o já observado para o mesmo
+/// `task_id` é resultado de tentativa obsoleta.
+pub fn is_obsolete_retry(seen_retry: u32, incoming_retry: u32) -> bool {
+    incoming_retry < seen_retry
 }
 
 /// Monta o conteúdo do artefato de uma task terminal a partir dos chunks de
@@ -1406,5 +1483,64 @@ mod tests {
     fn duplicated_seq_num_is_deduplicated() {
         let chunks = vec![out(0, "A", false), out(0, "A", false), out(1, "B", true)];
         assert_eq!(assemble_task_output(&chunks).expect("completo"), "AB");
+    }
+
+    fn out_from(seq: u32, content: &str, is_final: bool, agent: &str) -> Arc<TaskOutput> {
+        Arc::new(TaskOutput {
+            task_id: "laya1-t".into(),
+            seq_num: seq,
+            content: content.into(),
+            is_final,
+            finish_reason: if is_final { 1 } else { 0 },
+            agent_id: agent.into(),
+            token_count: 1,
+            emitted_at_ns: 0,
+        })
+    }
+
+    /// O-4b: o observador mediu A publicando `seq=0` e B publicando
+    /// `seq=1,2` no MESMO `task_id` após requeue. Aceitar isso produziria
+    /// artefato contaminado por duas execuções.
+    #[test]
+    fn chunks_from_another_attempt_are_rejected() {
+        let chunks = vec![
+            out_from(0, "A0", false, "o4b-a"),
+            out_from(1, "B1", false, "o4b-b"),
+            out_from(2, "B2", true, "o4b-b"),
+        ];
+        assert_eq!(
+            validate_attempt_outputs(&chunks, "o4b-b"),
+            Err(OutputIncomplete::MixedAttempts {
+                expected_agent: "o4b-b".to_string(),
+                foreign_chunks: 1,
+            })
+        );
+    }
+
+    #[test]
+    fn single_attempt_outputs_are_accepted() {
+        let chunks = vec![
+            out_from(0, "B0", false, "o4b-b"),
+            out_from(1, "B1", true, "o4b-b"),
+        ];
+        assert!(validate_attempt_outputs(&chunks, "o4b-b").is_ok());
+    }
+
+    /// Caminho legado sem `assigned_agent`: a validação é pulada, sem inventar
+    /// identidade (compatibilidade).
+    #[test]
+    fn empty_assigned_agent_keeps_legacy_behaviour() {
+        let chunks = vec![
+            out_from(0, "A0", false, "o4b-a"),
+            out_from(1, "B1", true, "o4b-b"),
+        ];
+        assert!(validate_attempt_outputs(&chunks, "").is_ok());
+    }
+
+    #[test]
+    fn obsolete_retry_is_detected() {
+        assert!(is_obsolete_retry(2, 1));
+        assert!(!is_obsolete_retry(1, 1));
+        assert!(!is_obsolete_retry(1, 2));
     }
 }

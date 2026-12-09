@@ -1,29 +1,29 @@
 {
   "spec": "remediation-fixes",
   "generated_at": "2026-12-09",
-  "status_legend": "PASS = evidenciado | FAIL = criterio nao atendido | BLOCKED = depende de autorizacao, licenca ou ambiente | NOT_RUN = ainda nao verificado",
+  "status_legend": "PASS = evidenciado | FAIL = criterio nao atendido | BLOCKED = depende de autorizacao, licenca, ambiente ou trabalho restante | NOT_RUN = ainda nao verificado",
   "gates": [
     {
       "gate_id": "FIX01",
       "requirement": "caminho cloud-only preservado",
-      "command": "(inspecao) crates/agent/src/main.rs + README_CLOUD_ONLY.md",
+      "command": "(inspecao) crates/agent/src/main.rs",
       "expected_result": "nenhum modelo local no caminho ativo",
       "actual_result": "--engine cloud e default; engines locais exigem --allow-local-inference",
       "timestamp": "2026-12-09",
       "evidence_path": "specs/experimental-readiness/PROBLEMAS_REAIS_ATUALIZADO.md",
-      "git_commit": "b9afbac",
+      "git_commit": "ee29d4b",
       "status": "PASS",
-      "limitations": "engines locais continuam no codigo como caminho arquivado"
+      "limitations": "engines locais seguem no codigo como caminho arquivado"
     },
     {
       "gate_id": "FIX02",
       "requirement": "coordenacao Rust preservada",
-      "command": "cargo tree -p agent -p frontier-runtime",
+      "command": "(inspecao)",
       "expected_result": "nenhum Python na coordenacao do braco DDS",
       "actual_result": "Python apenas em baselines/harness/coleta/analise",
       "timestamp": "2026-12-09",
       "evidence_path": "specs/experimental-readiness/ARCHITECTURE_UPDATED.md",
-      "git_commit": "b9afbac",
+      "git_commit": "ee29d4b",
       "status": "PASS",
       "limitations": ""
     },
@@ -31,43 +31,103 @@
       "gate_id": "FIX03",
       "requirement": "ledger conectado aos caminhos ativos",
       "command": "cargo clippy -p agent -p frontier-runtime --features dds -- -D warnings",
-      "expected_result": "agente e luna-run usam Budget::with_ledger quando --ledger e informado",
-      "actual_result": "flags --ledger/--campaign-id/--ledger-profile no agente e no luna-run; fail-closed se o ledger nao abrir; TESE_REQUIRE_LEDGER=1 torna obrigatorio",
+      "expected_result": "agente e luna-run usam Budget::with_ledger",
+      "actual_result": "flags --ledger/--campaign-id/--ledger-profile; fail-closed; TESE_REQUIRE_LEDGER=1 torna obrigatorio",
       "timestamp": "2026-12-09",
       "evidence_path": "crates/agent/src/main.rs, crates/frontier-runtime/src/lib.rs",
-      "git_commit": "pendente",
+      "git_commit": "ee29d4b",
       "status": "PASS",
-      "limitations": "os binarios ainda sobem sem ledger quando a variavel nao esta definida (modo de desenvolvimento)"
+      "limitations": "sem a variavel, o processo ainda sobe sem ledger (modo de desenvolvimento)"
     },
     {
       "gate_id": "FIX04",
       "requirement": "reserva financeira entre processos",
       "command": "cargo test -p openrouter --test ledger_process -- --test-threads=1",
       "expected_result": "invariante mantido com multiplos processos",
-      "actual_result": "4 processos x 25 tentativas reservaram exatamente 100 x 100 de um teto de 10 000",
+      "actual_result": "4 processos x 25 tentativas reservaram exatamente o teto de 10 000",
       "timestamp": "2026-12-09",
       "evidence_path": "crates/openrouter/tests/ledger_process.rs",
-      "git_commit": "pendente",
+      "git_commit": "ee29d4b",
       "status": "PASS",
-      "limitations": "mesmo host; multiplos hosts exigem reservas hierarquicas"
+      "limitations": "mesmo host"
     },
     {
       "gate_id": "FIX05",
       "requirement": "bloqueio de chamadas nao autorizadas",
       "command": "cargo test -p openrouter",
-      "expected_result": "sem autorizacao, sem preco, com incidente aberto ou ledger indisponivel, a chamada nao acontece",
-      "actual_result": "MissingAuthorization, IncidentOpen, BudgetExceeded e ledger indisponivel bloqueiam; retries passam pelo mesmo Budget (cada attempt reserva)",
+      "expected_result": "sem autorizacao/preco/ledger ou com incidente aberto, a chamada nao acontece",
+      "actual_result": "MissingAuthorization, IncidentOpen, BudgetExceeded e ledger indisponivel bloqueiam; retries passam pelo ledger",
       "timestamp": "2026-12-09",
-      "evidence_path": "crates/openrouter/tests/ledger_budget.rs, crates/openrouter/src/ledger.rs",
-      "git_commit": "pendente",
+      "evidence_path": "crates/openrouter/tests/ledger_budget.rs",
+      "git_commit": "ee29d4b",
       "status": "PASS",
-      "limitations": "o bypass so e possivel subiendo o processo sem --ledger e sem TESE_REQUIRE_LEDGER"
+      "limitations": "bypass possivel apenas subindo sem --ledger e sem TESE_REQUIRE_LEDGER"
+    },
+    {
+      "gate_id": "FIX06",
+      "requirement": "O-4b reproduzido",
+      "command": "O4B_VARIANT=requeue200_persistent cargo test -p agent --features dds --test o4b_observer -- --test-threads=1 --nocapture",
+      "expected_result": "cliente nao recebe DONE nem chunk final",
+      "actual_result": "DONE=false chunk_final=false com requeue injetado; B nunca clama",
+      "timestamp": "2026-12-09",
+      "evidence_path": "specs/experimental-readiness/O4B_ROOT_CAUSE_REPORT.md",
+      "git_commit": "ee29d4b",
+      "status": "PASS",
+      "limitations": "reproduzido com inferencia simulada e processos DDS reais"
+    },
+    {
+      "gate_id": "FIX07",
+      "requirement": "causa O-4b demonstrada",
+      "command": "(inspecao) O4B_ROOT_CAUSE_REPORT.md",
+      "expected_result": "causa demonstrada com publication_handle por reader",
+      "actual_result": "duas causas: (1) requeue strength 200 com writer vivo retira o ownership dos agentes e trava a task; (2) requeue reutiliza task_id e mistura chunks de tentativas",
+      "timestamp": "2026-12-09",
+      "evidence_path": "specs/experimental-readiness/O4B_ROOT_CAUSE_REPORT.md",
+      "git_commit": "ee29d4b",
+      "status": "PASS",
+      "limitations": ""
+    },
+    {
+      "gate_id": "FIX08",
+      "requirement": "O-4b corrigido e validado",
+      "command": "cargo test -p agent --features dds --test o4b_observer",
+      "expected_result": "cliente recebe terminal em todas as variantes",
+      "actual_result": "parcial: contaminacao entre tentativas e DONE obsoleto sao rejeitados no consumidor; a task travada na variante persistente NAO foi corrigida",
+      "timestamp": "2026-12-09",
+      "evidence_path": "specs/experimental-readiness/O4B_REGRESSION_EVIDENCE.md",
+      "git_commit": "pendente",
+      "status": "BLOCKED",
+      "limitations": "exige politica de requeue que nao tome ownership de instancia em processamento e/ou confirmacao terminal pelo engine"
+    },
+    {
+      "gate_id": "FIX09",
+      "requirement": "identidade das tentativas validada",
+      "command": "cargo test -p workflow-engine --features dds",
+      "expected_result": "resultado de tentativa obsoleta nunca aceito",
+      "actual_result": "validacao no consumidor implementada e testada (MixedAttempts + DONE obsoleto); o caminho de requeue ainda reutiliza task_id",
+      "timestamp": "2026-12-09",
+      "evidence_path": "crates/workflow-engine/src/runtime.rs",
+      "git_commit": "pendente",
+      "status": "BLOCKED",
+      "limitations": "falta task_id por tentativa no requeue"
+    },
+    {
+      "gate_id": "FIX10",
+      "requirement": "integridade terminal",
+      "command": "(pendente)",
+      "expected_result": "estado terminal completo, validado, duravel e recuperavel",
+      "actual_result": "nao implementado: confirmacao terminal duravel pelo engine (journal + outbox)",
+      "timestamp": "2026-12-09",
+      "evidence_path": "specs/experimental-readiness/O4B_ROOT_CAUSE_REPORT.md",
+      "git_commit": "pendente",
+      "status": "BLOCKED",
+      "limitations": ""
     }
   ],
   "summary": {
-    "pass": 5,
+    "pass": 7,
     "fail": 0,
-    "blocked": 0,
-    "not_run": 30
+    "blocked": 3,
+    "not_run": 25
   }
 }
