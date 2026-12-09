@@ -361,8 +361,12 @@ Status: `[x]` feito com evidência · `[ ]` pendente · `[~]` parcial
 
 ## F7 — Matriz de aceitação (M6)
 - [x] Matriz offline completa com status real (`CLOUD_MIGRATION_GATES.json`, 23 gates)
-- [~] CI Rust por crate sem regressão (job `rust` + `tools/ws_clippy.sh`;
-      **nunca executado em CI** — G23 BLOCKED)
+- [~] CI Rust por crate sem regressão: `src/rust/.github/workflows/rust.yml`
+      (fmt, `ws_clippy.sh`, testes das crates ativas, `research-openai`,
+      `ws_test.sh`) **executou verde no GitHub Actions** em `f06de83` e
+      `1f67ffd` (2026-12-09). O `security.yml` (cargo-audit/cargo-deny com
+      `--workspace --all-features`) **falha** — decisão do autor pendente
+      (ajuste do `ci.yml` do Gitea e do cargo-audit)
 - [ ] Campanha live: **não executada** sem teto confirmado (decisão #1)
 
 ## F8 — Entrega (M7)

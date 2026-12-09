@@ -3,14 +3,16 @@
   "generated_at": "2026-12-08",
   "promotion_state": "BLOCKED_WITH_IMPLEMENTATION",
   "ready_for_author_review": false,
-  "reason": "gates nao verdes: 0 FAIL e 4 BLOCKED (comparacao cloud da paridade, emenda aprovada, primeira execucao do CI, e G24 bloqueado por ambiente — aws-lc-sys/NASM no Windows e disco cheio na VM)",
+  "reason": "gates nao verdes: 0 FAIL e 3 BLOCKED — G19 (a comparacao cloud existe e os tres bracos completam 8/8 no piloto 4, mas ha ressalvas de comparabilidade: teto de tokens por no 526 x 512 e montagem de prompt diferente; e nao e campanha confirmatoria), G20 (aprovacao do orientador e margens TOST) e G24 (higiene do workspace, fora do caminho ativo; rodando na VM .63)",
   "gates_summary": {
     "source": "specs/frontier-dag-luna/CLOUD_MIGRATION_GATES.json",
-    "pass": 20,
+    "pass": 21,
     "fail": 0,
-    "blocked": 4
+    "blocked": 3
   },
   "delivered": [
+    "correcao da admissao do workflow no braco DDS: a semente (pedido v2 + diretiva de tier + intencao + decisao) e republicada DENTRO do laco principal, a cada 200 ms, ate o journal registrar a chamada ao planner; teste seed_republish.rs (espaco v1 que descarta as primeiras escritas) com controle negativo verificado; 5/5 completas na VM (evidence/DDS_ADMISSION_FIX.md)",
+    "piloto cloud 4 (2026-12-09, dominio 104, 8 runs + 2 warmup por braco): os TRES bracos completam 8/8 — LangGraph 20,49 s (DP 15,14), MAF 15,36 s (DP 1,56), DDS 17,97 s (DP 2,73); 30 inferencias do agente com 0 falhas e custo real; gasto medido US$ 0,050 (evidence/CLOUD_PILOT4_SUMMARY.md)",
     "caminho ativo cloud-only: openrouter (catalogo, budget, SSE, erros tipados) + luna-planner v2 + frontier-runtime (luna-run) + agent --engine cloud",
     "engine: recovery por plano persistido, revisao de estado duravel, artefatos + input_refs, conversao checada, teto de prompt, plan_only com zero Tasks, planner_calls com reserva, telemetria de estado",
     "W4 parcial: Workflow.PlanMeta publicado e consumidor de Workflow.Approval",
@@ -57,7 +59,7 @@
     },
     {
       "priority": "P0",
-      "item": "Aprovacao da emenda experimental pelo orientador (nenhuma coleta nova antes disso)",
+      "item": "Aprovacao formal da emenda experimental pelo orientador (o autor liberou a coleta cloud em 2026-12-09 e os pilotos 1-4 foram executados; nenhuma coleta CONFIRMATORIA antes da aprovacao)",
       "blocks": ["toda a campanha cloud"]
     },
     {
@@ -67,7 +69,7 @@
     },
     {
       "priority": "P1",
-      "item": "Executar a comparacao CLOUD dos baselines (com chave, teto e decisao de campanha); a equivalencia offline ja foi executada nos tres bracos",
+      "item": "Comparacao CLOUD executada no piloto 4 (2026-12-09): os tres bracos completam 8/8, com custo e tokens por chamada. Para fechar o G19 faltam: (a) teto de tokens por no explicito na politica (hoje o compilador deriva 526 do agregado, contra 512 por chamada nos bracos Python); (b) a campanha confirmatoria com repeticao independente",
       "blocks": ["G19"]
     },
     {
@@ -82,8 +84,8 @@
     },
     {
       "priority": "P2",
-      "item": "Primeira execucao do job rust no CI (G23); o clippy do workspace (G03) ja foi reexecutado na VM com a terceira configuracao (research-openai)",
-      "blocks": ["G23"]
+      "item": "G23 PASS: o rust.yml rodou verde no GitHub Actions (f06de83, 1f67ffd). Pendencia: o security.yml (cargo-audit/cargo-deny com --workspace --all-features) falha em todos os runs — ajustar o ci.yml do Gitea e o cargo-audit",
+      "blocks": []
     },
     {
       "priority": "P2",
@@ -97,7 +99,7 @@
     },
     {
       "priority": "P2",
-      "item": "Rodar o gate de testes do workspace (G24) na VM Linux depois de liberar espaco em disco",
+      "item": "Rodar o gate de testes do workspace (G24) na VM Linux: em execucao na VM .63 (24 G livres, CARGO_INCREMENTAL=0); a VM .62 segue sem espaco",
       "blocks": []
     },
     {
@@ -110,5 +112,5 @@
     "remover src/rust/crates/frontier-runtime/tests/frontier_path.rs.append",
     "rotacionar a chave OpenRouter que apareceu no chat"
   ],
-  "destructive_actions": "nenhuma: nada apagado, movido ou regravado; sem commit"
+  "destructive_actions": "nenhuma: nada apagado, movido ou regravado. Commits e push apenas na branch candidate/cloud-only-2026-12 (f06de83..2eb2060); nenhuma tag, nenhum merge em main, nenhum force-push"
 }

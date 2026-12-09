@@ -1,6 +1,6 @@
 {
   "milestone": "M9 — hardening e gates",
-  "generated_at": "2026-12-08",
+  "generated_at": "2026-12-09",
   "host": "Windows 10.0.26300 x64, rustc 1.95.0, CYCLONEDDS_STATIC=1",
   "status_legend": "PASS = verificado nesta rodada | FAIL = criterio nao atendido | BLOCKED = depende de trabalho ou ambiente ainda nao disponivel",
   "gates": [
@@ -137,7 +137,7 @@
       "id": "G19",
       "criterion": "paridade de framework (DDS, MAF e LangGraph com mesmos modelos + DAGs + prompts)",
       "command": "cd src/rust/baselines/py && python -m unittest tests.test_openrouter_provider",
-      "evidence": "EXECUTADA a equivalencia funcional sobre respostas fixas contra o mock deterministico, com o MESMO modelo nos tres bracos (z-ai/glm-5.3, tier medium), na VM .62: LangGraph x MAF byte-identicos nas tres etapas (evidence/PARITY_OFFLINE.json) e braco DDS (luna-run + agent --engine cloud) com 3 artefatos = replies completos (evidence/PARITY_DDS_ARM.json). Comparacao cruzada em evidence/PARITY_CROSS_ARM.json: same_model_per_stage=true, dds_artifacts_match_mock_reply=true, dds_versus_python_byte_identical=false (diferenca estrutural de montagem de prompt, registrada). Adaptador OpenRouter com 10 testes verdes e evidence/workflow_fixture.json (DAG congelado + hashes + node -> modelo). PILOTO CLOUD EXECUTADO em 2026-12-09 (modo B, condicao medium, 8 runs + 2 warmup, teto imposto US$ 4,50, emenda aprovada): LangGraph 7/8 e MAF 6/8 com custo real por chamada (~0,65-0,71 mUSD) e 3 falhas de content nulo; braco DDS 0/8 — o caminho ativo NAO completa com respostas reais de 121-474 chunks (TaskOutput KeepLast(64) e cache do leitor MAX_CHUNKS_PER_KEY=256). Ver evidence/CLOUD_PILOT_SUMMARY.md. A comparacao cloud continua NAO concluida",
+      "evidence": "EXECUTADA a equivalencia funcional sobre respostas fixas contra o mock deterministico, com o MESMO modelo nos tres bracos (z-ai/glm-5.3, tier medium), na VM .62: LangGraph x MAF byte-identicos nas tres etapas (evidence/PARITY_OFFLINE.json) e braco DDS (luna-run + agent --engine cloud) com 3 artefatos = replies completos (evidence/PARITY_DDS_ARM.json). Comparacao cruzada em evidence/PARITY_CROSS_ARM.json: same_model_per_stage=true, dds_artifacts_match_mock_reply=true, dds_versus_python_byte_identical=false (diferenca estrutural de montagem de prompt, registrada). Adaptador OpenRouter com 10 testes verdes e evidence/workflow_fixture.json (DAG congelado + hashes + node -> modelo). PILOTO CLOUD EXECUTADO em 2026-12-09 (modo B, condicao medium, 8 runs + 2 warmup, teto imposto US$ 4,50, emenda aprovada): LangGraph 7/8 e MAF 6/8 com custo real por chamada (~0,65-0,71 mUSD) e 3 falhas de content nulo; braco DDS 0/8 — o caminho ativo NAO completa com respostas reais de 121-474 chunks (TaskOutput KeepLast(64) e cache do leitor MAX_CHUNKS_PER_KEY=256). Ver evidence/CLOUD_PILOT_SUMMARY.md. PILOTO CLOUD 4 (2026-12-09, dominio 104, mesmas condicoes): os TRES bracos completam 8/8 — LangGraph 20,49 s (DP 15,14), MAF 15,36 s (DP 1,56), DDS 17,97 s (DP 2,73); 30 inferencias do agente com 0 falhas e custo real; gasto medido US$ 0,050. Ver evidence/CLOUD_PILOT4_SUMMARY.md. A comparacao cloud agora EXISTE, com ressalvas de comparabilidade: teto de tokens por no de 526 no DDS contra 512 por chamada nos bracos Python, montagem de prompt estruturalmente diferente, n=8 em um unico caso com planner mock (nao e campanha confirmatoria)",
       "status": "BLOCKED",
       "note": "braco DDS executado contra o mesmo mock (tools/parity_dds_arm.py): workflow admitido, plano persistido, 3 tentativas done e 3 artefatos — agora com o mesmo modelo dos braços Python e artefatos completos; a comparacao com os braços Python esta registrada em evidence/PARITY_CROSS_ARM.json. A execucao revelou e corrigiu tres defeitos reais do caminho ativo: (1) o luna-run publicava intencao/decisao ANTES das assinaturas e o runtime nao recebia nada (topicos da fase 900 com KeepLast(1) sem DurabilityService) — agora a semente e publicada por run_frontier depois das assinaturas; (2) run_frontier nao drenava a stream de TaskOutput; (3) o runtime concatenava apenas os chunks com is_final, truncando toda resposta em streaming ao ultimo delta no artefato e no prompt dos consumidores; corrigido com assemble_task_output (5 testes unitarios + 2 de integracao) e falha tipada apos 20 ticks sem stream completo (notes.md I.11). NAO se afirma equivalencia byte a byte entre o braco DDS e os bracos Python: engine = 1 message user com template + secoes de input resolvido; baselines = build_messages (system + ENTRADA + rotulos por saida anterior). O piloto cloud de 2026-12-09 (evidence/CLOUD_PILOT_SUMMARY.md) mostrou quatro problemas reais que impedem a comparacao: (1) capacidade de stream — respostas reais de 121-474 chunks excedem KeepLast(64) e o cache de 256, e a montagem de artefato falha o no de forma tipada (sem truncar), entao o luna-run nunca conta o workflow como concluido; (2) divergencia de max_tokens entre bracos (Python 512 x DDS 4096); (3) o laco de stream do cliente Rust encerra no primeiro finish_reason e perde o usage final (tokens 0 e custo desconhecido no braco DDS); (4) o provedor devolve content nulo em ~19% das execucoes medidas dos bracos Python. Decisoes necessarias: capacidade (aumentar tetos = mudanca de contrato/QoS, ou coalescer no agente, ou acumular no runtime), alinhamento de max_tokens, correcao do usage no stream, semantica de content nulo, e reexecucao do piloto. O que ja estava validado antes: o ensaio offline dos TRES bracos contra o mock (evidence/THREE_ARM_DRY_RUN_*)"
     },
@@ -147,7 +147,7 @@
       "command": "python src/rust/specs/frontier-dag-luna/tools/budget_dry_run.py --mode B",
       "evidence": "BENCHMARK_CLOUD_PROTOCOL.md + EXPERIMENTAL_AMENDMENT.md v1 (proposta, aguarda aprovacao do orientador) + dry-run de orcamento com tetos por modo",
       "status": "BLOCKED",
-      "note": "nenhuma coleta nova pode comecar antes da aprovacao; margens cloud para TOST ainda nao definidas"
+      "note": "o autor liberou a coleta cloud em 2026-12-09 (emenda aprovada nesta sessao) e os pilotos 1-4 foram executados; continuam pendentes a aprovacao formal do orientador e as margens cloud para TOST — nenhuma coleta confirmatoria pode comecar antes disso"
     },
     {
       "id": "G21",
@@ -168,9 +168,9 @@
       "id": "G23",
       "criterion": "CI com fmt/clippy/test para o caminho Rust",
       "command": "(job rust em .github/workflows/ci-cd.yml)",
-      "evidence": "job adicionado nesta rodada (fmt do workspace, clippy das crates ativas, testes sem e com DDS serializados, CYCLONEDDS_STATIC=1); antes o pipeline cobria apenas Python",
-      "status": "BLOCKED",
-      "note": "nenhuma execucao em CI observada ainda"
+      "evidence": "src/rust/.github/workflows/rust.yml (fmt, tools/ws_clippy.sh, testes das crates ativas, research-openai e tools/ws_test.sh) EXECUTADO VERDE no GitHub Actions em f06de83 e 1f67ffd (2026-12-09); run do commit 2eb2060 em andamento. Antes o pipeline cobria apenas Python",
+      "status": "PASS",
+      "note": "o workflow vive dentro do repositorio Git (src/rust); o .github/workflows/ci-cd.yml da raiz do workspace NAO pertence ao repo. O security.yml (cargo-audit/cargo-deny com --workspace --all-features) FALHA em todos os runs observados — decisao do autor pendente (ajuste do ci.yml do Gitea e do cargo-audit)"
     },
     {
       "id": "G24",
@@ -182,10 +182,10 @@
     }
   ],
   "summary": {
-    "pass": 20,
+    "pass": 21,
     "fail": 0,
-    "blocked": 4,
-    "blocking_for_promotion": ["G19", "G20", "G23"],
+    "blocked": 3,
+    "blocking_for_promotion": ["G19", "G20"],
     "non_blocking": ["G24"]
   }
 }
