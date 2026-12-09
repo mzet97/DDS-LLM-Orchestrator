@@ -1,0 +1,16 @@
+sequenceDiagram
+    autonumber
+    participant D as driver (Python)
+    participant LG as LangGraph
+    participant MAF as MAF
+    participant LR as luna-run (processo)
+    participant AG as agent (processo externo)
+    participant TEL as telemetria JSONL
+
+    D->>LG: run(caso-04, seq) → tempos + tokens + custo
+    D->>MAF: run(caso-04, seq)
+    D->>LR: subprocess (--journal-dir limpo, --max-tokens agregado = N×nós+64)
+    LR-->>D: rc + journal sqlite por workflow
+    AG-->>TEL: uma linha por inferência (allowlist, sem chave/prompt/conteúdo)
+    D->>D: read_journal(artefatos, tentativas, plano) + attach_telemetry(por request_id)
+    D-->>D: linha JSONL do run + manifesto

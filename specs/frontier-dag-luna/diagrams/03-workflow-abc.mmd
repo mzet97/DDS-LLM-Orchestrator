@@ -1,0 +1,19 @@
+sequenceDiagram
+    autonumber
+    participant RT as run_frontier
+    participant ENG as EngineRuntime
+    participant AG as Agente
+    participant J as Journal
+    participant PM as PlanMeta / NodeTiers
+
+    RT->>ENG: on_intent + on_decision (admissão)
+    ENG->>J: plano compilado + reserva do planner
+    ENG->>PM: publish_plan_meta + publish_node_tiers (W4)
+    ENG->>AG: Tasks do nó A (PENDING)
+    AG-->>ENG: TaskOutput A → artefato "analysis"
+    ENG->>AG: Tasks do nó B (input_refs → artefato de A)
+    AG-->>ENG: TaskOutput B → artefato "review"
+    ENG->>AG: Tasks do nó C (input_refs → artefato de B)
+    AG-->>ENG: TaskOutput C → artefato "final"
+    ENG->>J: todos os nós done → estado 4 (concluído)
+    RT-->>RT: workflows_summary → terminal sem falha → encerra

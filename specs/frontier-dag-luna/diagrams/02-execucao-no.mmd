@@ -1,0 +1,25 @@
+sequenceDiagram
+    autonumber
+    participant ENG as EngineRuntime
+    participant T as Tasks
+    participant AG as Agente (--engine cloud)
+    participant OR as OpenRouter
+    participant OUT as TaskOutput
+    participant J as Journal
+
+    ENG->>T: publish_task (PENDING) + outbox publish_task
+    AG->>T: stream_tasks → fila bounded (4×slots, mín. 16)
+    AG->>AG: revalida no cache (cancelada / vencida / já clamada)
+    AG->>T: write ASSIGNED (assigned_agent = eu)
+    AG->>T: readback após CONFIRM_DELAY (confirma o dono)
+    AG->>T: write RUNNING
+    AG->>OR: chat/stream (modelo do catálogo, budget reservado antes de abrir conexão)
+    OR-->>AG: SSE: chunks + chunk final retido (usage, generation id, custo)
+    loop cada chunk
+        AG->>OUT: write TaskOutput (task_id, seq_num, is_final, finish_reason)
+    end
+    AG->>T: write DONE (ou FAILED com causa observável)
+    ENG->>OUT: tick_watch_tasks lê os outputs
+    ENG->>ENG: assemble_task_output (todos os chunks, dedup, ordem, contiguidade)
+    ENG->>J: save_artifact (conteúdo + sha256)
+    ENG->>J: on_done → publish_state (3 executando / 4 concluído / 5 falhou)

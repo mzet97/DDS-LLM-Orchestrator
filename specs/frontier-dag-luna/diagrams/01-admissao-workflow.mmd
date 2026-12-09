@@ -1,0 +1,27 @@
+sequenceDiagram
+    autonumber
+    participant CLI as luna-run
+    participant RT as run_frontier
+    participant V1 as Workflow v1<br/>(Intent, Decision)
+    participant V2 as Workflow v2<br/>(Request, PlanMeta, Approval)
+    participant V3 as Workflow v3<br/>(TierDirective)
+    participant ENG as EngineRuntime
+    participant J as Journal (sqlite)
+
+    CLI->>RT: run_frontier(cfg, Some(seed))
+    RT->>V1: subscribe_intents / subscribe_decisions
+    RT->>V2: subscribe_requests / subscribe_approvals
+    RT->>V3: subscribe_tier_directives
+    Note over RT: a semente é republicada DENTRO do laço,<br/>no máx. 1 publicação / 200 ms, até a admissão ou 30 s
+    loop cada iteração do laço
+        RT->>V2: write_request(seed.wire_request)
+        RT->>V3: write_tier_directive(tier do usuário)
+        RT->>V1: write_intent
+        ENG-->>RT: on_intent (duplicata ignorada)
+        alt intenção já registrada no runtime
+            RT->>V1: write_decision
+            ENG-->>RT: on_decision → admit_workflow
+            ENG->>J: reserve(planner) + record_planner_call
+        end
+        RT->>RT: planner_call(wf,1).is_some() → encerra a republicação
+    end

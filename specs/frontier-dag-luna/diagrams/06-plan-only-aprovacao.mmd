@@ -1,0 +1,13 @@
+sequenceDiagram
+    autonumber
+    participant RT as run_frontier
+    participant ENG as EngineRuntime
+    participant V2 as Workflow.Approval
+    participant T as Tasks
+
+    ENG->>ENG: plano compilado com status plan_only
+    ENG-->>T: ZERO tasks materializadas
+    RT->>V2: subscribe_approvals
+    V2-->>RT: WorkflowApproval (decision = 0)
+    RT->>ENG: approve_workflow(wf)
+    ENG->>T: tasks liberadas e publicadas

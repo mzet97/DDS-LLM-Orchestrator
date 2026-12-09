@@ -140,7 +140,7 @@ sequenceDiagram
     end
     AG->>T: write DONE (ou FAILED com causa observável)
     ENG->>OUT: tick_watch_tasks lê os outputs
-    ENG->>ENG: assemble_task_output (todos os chunks; dedup, ordem, contiguidade)
+    ENG->>ENG: assemble_task_output (todos os chunks, dedup, ordem, contiguidade)
     ENG->>J: save_artifact (conteúdo + sha256)
     ENG->>J: on_done → publish_state (3 executando / 4 concluído / 5 falhou)
 ```
