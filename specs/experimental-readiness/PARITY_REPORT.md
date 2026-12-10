@@ -32,6 +32,29 @@
 | Teto de tokens 526 × 512 | **corrigido** pela política de tokens (M2): o teto por nó agora é explícito |
 | `dds_versus_python_byte_identical = false` | permanece; a paridade exigida é de **trabalho lógico**, não de bytes |
 
+## 3.1 Formato das mensagens alinhado aos baselines (2026-12-09)
+
+Os baselines montam (`baselines/systems/assembly.py::build_messages`):
+
+- `system`: o prompt inteiro do estágio (`load_prompt`);
+- `user`: `ENTRADA: {entry}`;
+- `user` por saída anterior: `{rótulo}: {conteúdo}`, na ordem.
+
+O engine passou a emitir **exatamente** esse formato
+(`build_user_messages` + `build_messages_json`): o template do nó é a
+mensagem de sistema e a ENTRADA e cada artefato de entrada viram mensagens
+de usuário separadas, rotuladas pelo nome da saída do produtor. Antes, tudo
+era concatenado em um único `user` com seções `=== input ... ===`.
+
+O braço DDS do driver já alimentava o `luna-run` com os **mesmos arquivos de
+prompt** dos baselines (`--proposal-file` gerado por `build_proposal`), então
+o alinhamento é de forma, não de conteúdo.
+
+Testes: `user_messages_follow_the_baseline_shape`,
+`messages_json_preserves_roles_and_order`,
+`messages_json_without_system_has_only_user_messages` — suíte do engine com
+53 testes lib + 10 de streaming, verde.
+
 ## 4. Subgates do G19
 
 | Subgate | Estado |

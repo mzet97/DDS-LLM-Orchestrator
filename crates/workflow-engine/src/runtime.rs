@@ -170,7 +170,8 @@ struct WfRuntime {
 /// Parâmetros de execução materializados do PlanNode (P1 review PR#10):
 /// a Task publicada carrega model/target/max_tokens declarados no nó.
 struct TaskSpec<'a> {
-    prompt: &'a str,
+    /// Mensagens de usuário (ENTRADA + artefatos), na ordem.
+    prompt: &'a [String],
     /// Mensagem de sistema (M4): `None` quando o nó não tem instrução própria.
     system: Option<&'a str>,
     priority: i32,
@@ -982,32 +983,18 @@ impl<DS: DataSpaceApi, WS: WorkflowSpaceApi> EngineRuntime<DS, WS> {
         &self,
         wf: &str,
         node_id: &str,
-    ) -> Result<(Option<String>, String), NodePromptError> {
+    ) -> Result<(Option<String>, Vec<String>), NodePromptError> {
         let wfr = &self.workflows[wf];
         let node = wfr
             .graph
             .node(node_id)
             .ok_or(NodePromptError::UnknownNode)?;
         let entry = wfr.intent.prompt.to_string();
-        let template = wfr.prompts.get(node_id).cloned();
-        // M4: preserva papéis — o template vira sistema (SYSTEM/RULES quando
-        // estruturado) e a ENTRADA + artefatos viram a mensagem de usuário.
-        let (system, template_rest) = match &template {
-            Some(t) => split_node_prompt(t),
-            None => (None, String::new()),
-        };
-        let mut prompt = match &template {
-            Some(_) => {
-                let mut p = String::new();
-                if !template_rest.trim().is_empty() {
-                    p.push_str(&template_rest);
-                    p.push_str("\n\n");
-                }
-                p.push_str(&entry);
-                p
-            }
-            None => entry.clone(),
-        };
+        // M4: paridade estrutural com os baselines — o template do nó é a
+        // mensagem de SISTEMA (inteiro, como `load_prompt` devolve) e a
+        // ENTRADA + cada artefato viram mensagens de USUÁRIO separadas.
+        let system = wfr.prompts.get(node_id).cloned();
+        let mut artifacts: Vec<(String, String)> = Vec::new();
         for (producer, output) in &node.inputs {
             let art = self
                 .journal
@@ -1017,20 +1004,18 @@ impl<DS: DataSpaceApi, WS: WorkflowSpaceApi> EngineRuntime<DS, WS> {
                     producer: producer.clone(),
                     output: output.clone(),
                 })?;
-            let short = art.content_hash.get(..12).unwrap_or(&art.content_hash);
-            prompt.push_str(&format!(
-                "\n\n=== input {producer}.{output} (sha256 {short}) ===\n{}",
-                art.content
-            ));
+            artifacts.push((output.clone(), art.content.clone()));
         }
-        let total = prompt.len() + system.as_ref().map(|s| s.len()).unwrap_or(0);
+        let user_messages = build_user_messages(&entry, &artifacts);
+        let total: usize = system.as_ref().map(|s| s.len()).unwrap_or(0)
+            + user_messages.iter().map(|m| m.len()).sum::<usize>();
         if total > self.cfg.max_prompt_bytes {
             return Err(NodePromptError::TooLong {
                 len: total,
                 bound: self.cfg.max_prompt_bytes,
             });
         }
-        Ok((system, prompt))
+        Ok((system, user_messages))
     }
 
     async fn publish_task(&self, task_id: &str, spec: TaskSpec<'_>) -> Result<(), RuntimeError> {
@@ -1402,56 +1387,33 @@ pub fn is_obsolete_retry(seen_retry: u32, incoming_retry: u32) -> bool {
     incoming_retry < seen_retry
 }
 
-/// Separa o template do nó em parte de **sistema** e parte de **usuário**
-/// (M4 / paridade com os baselines).
-///
-/// Regras:
-/// - linhas `SYSTEM:` e `RULES:` viram a mensagem de sistema;
-/// - todo o resto do template continua no usuário (nada é descartado);
-/// - template sem essas seções: o template inteiro é a mensagem de sistema.
-///
-/// Devolve `(system, resto_do_template)`.
-pub fn split_node_prompt(node_prompt: &str) -> (Option<String>, String) {
-    let mut system_parts: Vec<&str> = Vec::new();
-    let mut user_parts: Vec<&str> = Vec::new();
-    for line in node_prompt.lines() {
-        let trimmed = line.trim_start();
-        if let Some(rest) = trimmed.strip_prefix("SYSTEM:") {
-            system_parts.push(rest.trim());
-        } else if let Some(rest) = trimmed.strip_prefix("RULES:") {
-            system_parts.push(rest.trim());
-        } else {
-            user_parts.push(line);
-        }
-    }
-    let system = if system_parts.is_empty() {
-        // template sem seções: tudo é instrução de sistema
-        if node_prompt.trim().is_empty() {
-            None
-        } else {
-            Some(node_prompt.to_string())
-        }
-    } else {
-        Some(system_parts.join("\n"))
-    };
-    let user = if system_parts.is_empty() {
-        String::new()
-    } else {
-        user_parts.join("\n")
-    };
-    (system, user)
-}
-
-/// Serializa `messages_json` preservando papéis (system opcional + user).
-pub fn build_messages_json(system: Option<&str>, user: &str) -> String {
-    let mut msgs: Vec<serde_json::Value> = Vec::with_capacity(2);
+/// Serializa `messages_json` preservando papéis, no MESMO formato dos
+/// baselines (`baselines/systems/assembly.py::build_messages`):
+/// `system` opcional + uma mensagem `user` por item (ENTRADA e saídas
+/// anteriores, na ordem).
+pub fn build_messages_json(system: Option<&str>, user_messages: &[String]) -> String {
+    let mut msgs: Vec<serde_json::Value> = Vec::with_capacity(user_messages.len() + 1);
     if let Some(s) = system {
         if !s.trim().is_empty() {
             msgs.push(serde_json::json!({"role": "system", "content": s}));
         }
     }
-    msgs.push(serde_json::json!({"role": "user", "content": user}));
+    for m in user_messages {
+        msgs.push(serde_json::json!({"role": "user", "content": m}));
+    }
     serde_json::to_string(&msgs).unwrap_or_else(|_| "[]".to_string())
+}
+
+/// Monta as mensagens de usuário de um nó: `ENTRADA` + uma mensagem por
+/// artefato de entrada, no formato `"{rótulo}: {conteúdo}"` — o mesmo dos
+/// baselines, onde o rótulo é o nome da saída do produtor.
+pub fn build_user_messages(entry: &str, artifacts: &[(String, String)]) -> Vec<String> {
+    let mut out = Vec::with_capacity(artifacts.len() + 1);
+    out.push(format!("ENTRADA: {entry}"));
+    for (label, content) in artifacts {
+        out.push(format!("{label}: {content}"));
+    }
+    out
 }
 
 /// Monta o conteúdo do artefato de uma task terminal a partir dos chunks de
@@ -1619,45 +1581,51 @@ mod tests {
         assert!(!is_obsolete_retry(1, 2));
     }
 
-    /// M4: template estruturado (SYSTEM/RULES) vira mensagem de sistema e o
-    /// resto continua no usuário — nada é descartado.
+    /// M4: o formato é o MESMO dos baselines
+    /// (`baselines/systems/assembly.py::build_messages`): system + `ENTRADA`
+    /// + uma mensagem por saída anterior, na ordem.
     #[test]
-    fn structured_prompt_splits_system_and_user() {
-        let template = "PROMPT_VERSION: seq_analyst_v1\nSYSTEM: Voce e o analista.\nRULES: Responda apenas a analise.\n";
-        let (system, rest) = split_node_prompt(template);
-        let system = system.expect("system");
-        assert!(system.contains("Voce e o analista."));
-        assert!(system.contains("Responda apenas a analise."));
-        assert!(rest.contains("PROMPT_VERSION: seq_analyst_v1"));
-        assert!(!rest.contains("SYSTEM:"));
+    fn user_messages_follow_the_baseline_shape() {
+        let msgs = build_user_messages(
+            "texto da entrada",
+            &[
+                ("analysis".to_string(), "conteudo A".to_string()),
+                ("review".to_string(), "conteudo B".to_string()),
+            ],
+        );
+        assert_eq!(
+            msgs,
+            vec![
+                "ENTRADA: texto da entrada".to_string(),
+                "analysis: conteudo A".to_string(),
+                "review: conteudo B".to_string(),
+            ]
+        );
     }
 
-    /// Template sem seções: o template inteiro é a instrução de sistema.
     #[test]
-    fn unstructured_prompt_becomes_system() {
-        let (system, rest) = split_node_prompt("Audite estaticamente.");
-        assert_eq!(system.as_deref(), Some("Audite estaticamente."));
-        assert!(rest.is_empty());
-    }
-
-    #[test]
-    fn messages_json_preserves_roles() {
-        let json = build_messages_json(Some("instrucao"), "entrada");
+    fn messages_json_preserves_roles_and_order() {
+        let user = build_user_messages("entrada", &[("analysis".to_string(), "A".to_string())]);
+        let json = build_messages_json(Some("instrucao"), &user);
         let parsed: serde_json::Value = serde_json::from_str(&json).expect("json valido");
         let arr = parsed.as_array().expect("array");
-        assert_eq!(arr.len(), 2);
+        assert_eq!(arr.len(), 3);
         assert_eq!(arr[0]["role"], "system");
         assert_eq!(arr[0]["content"], "instrucao");
         assert_eq!(arr[1]["role"], "user");
-        assert_eq!(arr[1]["content"], "entrada");
+        assert_eq!(arr[1]["content"], "ENTRADA: entrada");
+        assert_eq!(arr[2]["role"], "user");
+        assert_eq!(arr[2]["content"], "analysis: A");
     }
 
     #[test]
-    fn messages_json_without_system_has_only_user() {
-        let json = build_messages_json(None, "entrada");
+    fn messages_json_without_system_has_only_user_messages() {
+        let user = build_user_messages("entrada", &[]);
+        let json = build_messages_json(None, &user);
         let parsed: serde_json::Value = serde_json::from_str(&json).expect("json valido");
         let arr = parsed.as_array().expect("array");
         assert_eq!(arr.len(), 1);
         assert_eq!(arr[0]["role"], "user");
+        assert_eq!(arr[0]["content"], "ENTRADA: entrada");
     }
 }
