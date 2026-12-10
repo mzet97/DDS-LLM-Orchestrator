@@ -35,17 +35,17 @@
 
 ## M4 — Streaming e resiliência
 - [x] Auditoria de `ResourceLimits`/histórico (TaskOutput KeepLast(64) estrutural + cache 8192/chave)
-- [x] Estimativa de memória (relatório; limite por workflow ainda não implementado)
-- [ ] Backpressure e limites por workflow/globais (fila bounded existe; limites de memória não)
+- [x] Estimativa de memória (relatório)
+- [~] Backpressure e limites por workflow/globais: fila bounded + tetos de bytes no cache (32 MiB/task, 256 MiB/processo, rejeição tipada) + orçamento de bytes por workflow no engine (256 MiB, falha tipada) + persistência incremental de chunks no journal; falta apenas o limite de MEMÓRIA do cache por workflow (exigiria `workflow_id` no `TaskOutput`)
 - [x] Testes 1K–128K, >8 192 chunks, integridade, cancelamento, reinício
-- [ ] Observador instrumentado do O-4b
-- [ ] Teste de regressão do O-4b **ou** bloqueio documentado (bloqueio documentado; causa raiz aberta)
+- [x] Observador instrumentado do O-4b (`crates/agent/tests/o4b_observer.rs`, `publication_handle` por reader)
+- [~] Teste de regressão do O-4b **ou** bloqueio documentado: republisher isolado com vermelho→verde (`republish_isolated`); seguem abertos o requeue sem ownership e a regressão da task travada (duas tentativas frustradas, hipótese registrada)
 
 ## M5 — Paridade
-- [ ] Representação canônica (Python + espelho Rust)
-- [ ] Hash das requisições enviadas por braço
-- [ ] Configuração comum e teste diferencial
-- [ ] Subgates G19.a e G19.b
+- [x] Representação canônica (Python + espelho Rust)
+- [~] Hash das requisições enviadas por braço: fixture compartilhada verificada pelos dois lados + comparador com controles negativos; falta a captura ponta a ponta dos três braços
+- [x] Configuração comum e teste diferencial
+- [x] Subgates G19.a e G19.b (G19 global segue BLOCKED: inferência real e campanha não autorizadas)
 
 ## M6 — Benchmarks
 - [x] Verificação bibliográfica dos 8 candidatos
@@ -53,8 +53,8 @@
 - [ ] Seleção e adaptadores com dry-run offline (seleção recomendada documentada; adaptadores não implementados; licenças pendentes — ER18 BLOCKED)
 
 ## M7 — Harness
-- [ ] Perfis e manifestos
-- [ ] `plan`, `validate`, `dry-run`, `run-offline`, `estimate`, `report`
+- [x] Perfis e manifestos (plano com hash canônico + estimativa com o lockfile fixado)
+- [~] `plan`, `validate`, `dry-run`, `estimate` verificados offline em 2026-12-09; `run-offline` exige `langgraph`/`agent_framework` (não instalados; instalar depende de autorização) e o `report` não foi exercitado
 - [ ] Retomada e cancelamento seguro
 - [ ] Integração com o ledger
 

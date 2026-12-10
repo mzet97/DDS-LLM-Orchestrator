@@ -101,9 +101,9 @@
       "id": "ER14",
       "criterion": "backpressure validado",
       "command": "(inspecao) crates/agent/src/dds.rs + STREAMING_VALIDATION_REPORT.md",
-      "evidence": "fila bounded do claim loop (4x slots, min 16) com backpressure explicita; NAO ha limite de memoria por workflow nem persistencia incremental de artefato",
+      "evidence": "fila bounded do claim loop (4x slots, min 16); tetos de bytes no cache (32 MiB/task, 256 MiB/processo) com rejeicao tipada e metrica de pico; orcamento de bytes por workflow no engine (256 MiB, falha tipada); persistencia incremental de chunks no journal (artifact_chunks)",
       "status": "BLOCKED",
-      "blocked_reason": "limites de memoria por workflow/globais e persistencia incremental nao implementados; coalescencia de deltas no agente depende de decisao do autor"
+      "blocked_reason": "falta o limite de MEMORIA do cache por workflow (exigiria workflow_id no TaskOutput — mudanca de contrato); o default da coalescencia (opt-in, OFF) e decisao do autor"
     },
     {
       "id": "ER15",
