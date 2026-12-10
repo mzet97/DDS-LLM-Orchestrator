@@ -186,14 +186,14 @@
     {
       "gate_id": "FIX16",
       "requirement": "paridade estrutural",
-      "command": "(pendente)",
-      "expected_result": "(a definir no marco correspondente)",
-      "actual_result": "",
+      "command": "(inspecao) specs/experimental-readiness/PARITY_REPORT.md",
+      "expected_result": "os tres bracos compartilham a mesma forma canonica; divergencias estruturais sao detectadas",
+      "actual_result": "representacao canonica com hash sha256 e validacao estrutural (dependencia inexistente, ciclo, modelo resolvido ausente, saida nao declarada, node_id duplicado); teste diferencial entre bracos com controle negativo (divergencia de um unico braco e apontada por no); a forma canonica nao contem o nome do framework; formato das mensagens do engine alinhado ao build_messages dos baselines (system + ENTRADA + rotulos), com 3 testes dedicatedos",
       "timestamp": "2026-12-09",
-      "evidence_path": "",
+      "evidence_path": "specs/experimental-readiness/PARITY_REPORT.md, baselines/py/baselines/canonical.py, crates/workflow-engine/src/runtime.rs",
       "git_commit": "pendente",
-      "status": "NOT_RUN",
-      "limitations": ""
+      "status": "PASS",
+      "limitations": "o diferencial compara a forma canonica, nao o corpo HTTP enviado (esse e o FIX17, com sua propria limitacao); dds_versus_python_byte_identical permanece false — a paridade exigida e de trabalho logico, nao de bytes; G19 global segue BLOCKED (inferencia real e campanha nao autorizadas)"
     },
     {
       "gate_id": "FIX17",
@@ -283,61 +283,61 @@
       "gate_id": "FIX24",
       "requirement": "ProtocolBench integrado",
       "command": "(pendente)",
-      "expected_result": "(a definir no marco correspondente)",
-      "actual_result": "",
+      "expected_result": "ProtocolBench integrado ao harness com proveniencia e licenca respeitadas",
+      "actual_result": "nao integrado: nenhum adaptador existe. A licenca do codigo (MIT, commit congelado 6349eb97) esta verificada em BENCHMARK_LICENSES.md; a licenca da obra publicada (PMLR) NAO foi verificada e a do dataset GAIA embutido proibe re-compartilhar",
       "timestamp": "2026-12-09",
-      "evidence_path": "",
+      "evidence_path": "specs/experimental-readiness/BENCHMARK_LICENSES.md, specs/experimental-readiness/BENCHMARK_ADAPTERS.md",
       "git_commit": "pendente",
-      "status": "NOT_RUN",
-      "limitations": ""
+      "status": "BLOCKED",
+      "limitations": "a selecao de benchmarks pertence ao autor e ao orientador; o cenario GAIA exige download autenticado em runtime; a licenca da versao PMLR precisa ser confirmada com o editor"
     },
     {
       "gate_id": "FIX25",
       "requirement": "Agent Spec integrado ou adaptacao justificada",
       "command": "(pendente)",
-      "expected_result": "(a definir no marco correspondente)",
-      "actual_result": "",
+      "expected_result": "Agent Spec integrado ao harness ou adaptacao justificada",
+      "actual_result": "nao integrado: nenhum adaptador existe. Codigo Apache-2.0 (commit 89e49ed8) e obra CC BY 4.0, ambos verificados em BENCHMARK_LICENSES.md; a adaptacao nao foi escrita",
       "timestamp": "2026-12-09",
-      "evidence_path": "",
+      "evidence_path": "specs/experimental-readiness/BENCHMARK_LICENSES.md",
       "git_commit": "pendente",
-      "status": "NOT_RUN",
-      "limitations": ""
+      "status": "BLOCKED",
+      "limitations": "depende da selecao de benchmarks (decisao do autor) e da construcao dos adaptadores"
     },
     {
       "gate_id": "FIX26",
       "requirement": "benchmarks complementares avaliados",
-      "command": "(pendente)",
-      "expected_result": "(a definir no marco correspondente)",
-      "actual_result": "",
+      "command": "(inspecao) specs/experimental-readiness/BENCHMARK_LICENSES.md",
+      "expected_result": "candidatos complementares avaliados com licenca e limites documentados",
+      "actual_result": "avaliacao de licencas concluida (FIX23): 71 artefatos individualizados com fonte primaria; dois bloqueios P1 (REALM-Bench sem licenca declarada; GAIA com clausula de nao re-compartilhar) e uma restricao P2 (AgentChaos obra CC BY-NC-ND). A avaliacao de adequacao cientifica e a selecao NAO foram feitas",
       "timestamp": "2026-12-09",
-      "evidence_path": "",
+      "evidence_path": "specs/experimental-readiness/BENCHMARK_LICENSES.md, specs/experimental-readiness/BENCHMARK_SELECTION.md",
       "git_commit": "pendente",
-      "status": "NOT_RUN",
-      "limitations": ""
+      "status": "BLOCKED",
+      "limitations": "a selecao final pertence ao autor e ao orientador; REALM-Bench exige autorizacao escrita ou reimplementacao declarada; GAIA nao pode ser redistribuido"
     },
     {
       "gate_id": "FIX27",
       "requirement": "adaptadores offline",
       "command": "(pendente)",
-      "expected_result": "(a definir no marco correspondente)",
-      "actual_result": "",
+      "expected_result": "adaptadores validados offline, sem chamada paga",
+      "actual_result": "nenhum adaptador foi construido: o harness tem os tres bracos (MAF, LangGraph, DDS) para o workload proprio, mas nao para os benchmarks candidatos. A infraestrutura de validacao offline existe (plan/validate/dry-run/estimate verificados em 2026-12-09)",
       "timestamp": "2026-12-09",
-      "evidence_path": "",
+      "evidence_path": "specs/experimental-readiness/BENCHMARK_ADAPTERS.md, specs/experimental-readiness/evidence/harness_offline/",
       "git_commit": "pendente",
-      "status": "NOT_RUN",
-      "limitations": ""
+      "status": "BLOCKED",
+      "limitations": "depende da selecao de benchmarks e das licencas (FIX23/FIX26); o run-offline exige langgraph e agent-framework, que nao estao instalados neste ambiente"
     },
     {
       "gate_id": "FIX28",
       "requirement": "harness preparado",
-      "command": "(pendente)",
-      "expected_result": "(a definir no marco correspondente)",
-      "actual_result": "",
+      "command": "python -m baselines.cli plan|validate|dry-run|estimate (offline)",
+      "expected_result": "plan/validate/dry-run/run-offline/estimate/report funcionando offline",
+      "actual_result": "quatro dos seis comandos verificados offline em 2026-12-09: plan (hash canonico 49896f83), validate OK, dry-run (18 chamadas estimadas, nenhuma execucao) e estimate (tres cenarios com premissas). run-offline FALHA neste ambiente com ModuleNotFoundError: langgraph — as dependencias dos bracos MAF/LangGraph nao estao instaladas e a instalacao nao esta autorizada; report depende de um diretorio de campanha produzido pelo run-offline e por isso nao foi exercitado",
       "timestamp": "2026-12-09",
-      "evidence_path": "",
+      "evidence_path": "specs/experimental-readiness/evidence/harness_offline/, src/rust/baselines/py/requirements-frozen.txt",
       "git_commit": "pendente",
-      "status": "NOT_RUN",
-      "limitations": ""
+      "status": "BLOCKED",
+      "limitations": "run-offline exige langgraph e agent-framework (nao instalados; instalar depende de autorizacao); report nao exercitado; o requirements-frozen.txt existe, o que preserva a reprodutibilidade do ambiente"
     },
     {
       "gate_id": "FIX29",
@@ -425,9 +425,9 @@
     }
   ],
   "summary": {
-    "pass": 18,
+    "pass": 19,
     "fail": 0,
-    "blocked": 11,
-    "not_run": 6
+    "blocked": 16,
+    "not_run": 0
   }
 }

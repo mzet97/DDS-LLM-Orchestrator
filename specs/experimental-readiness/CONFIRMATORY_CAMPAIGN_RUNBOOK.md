@@ -94,6 +94,14 @@ python -m baselines.cli validate --profile development \
 
 Evidência gerada em `specs/experimental-readiness/evidence/harness_offline/`.
 
+**`run-offline` não roda neste ambiente.** Ele importa os braços MAF e
+LangGraph e falha com `ModuleNotFoundError: langgraph` (nem `langgraph` nem
+`agent_framework` estão instalados; `openai` está). Instalar dependências não
+está autorizado nesta etapa — o ambiente está congelado em
+`src/rust/baselines/py/requirements-frozen.txt`, o que preserva a
+reprodutibilidade. Consequência: o `report` (que consome o diretório de
+campanha do `run-offline`) também não foi exercitado.
+
 ## 7. O que fazer se algo falhar
 
 1. Parar a execução (o ledger bloqueia novas chamadas ao atingir o teto).
