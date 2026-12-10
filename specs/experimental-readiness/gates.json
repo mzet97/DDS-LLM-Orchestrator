@@ -115,10 +115,10 @@
     {
       "id": "ER16",
       "criterion": "O-4b corrigido ou bloqueio documentado",
-      "command": "(pendente)",
-      "evidence": "republisher e no-op; perda adiante (README do O-4b)",
+      "command": "cargo test -p agent --features dds --test o4b_observer -- --test-threads=1 (O4B_VARIANT=republish_isolated)",
+      "evidence": "causa raiz demonstrada (duas causas) em O4B_ROOT_CAUSE_REPORT.md; republisher deixou de ser no-op e a regressao foi isolada com vermelho->verde (republish_isolated: DONE=true com ele, DONE=false sem)",
       "status": "BLOCKED",
-      "blocked_reason": "causa raiz ainda nao fechada; investigacao com observador instrumentado pendente"
+      "blocked_reason": "restam o requeue sem ownership (strength 10), que ainda trava a task, e a regressao da task travada (duas tentativas frustradas, hipotese registrada)"
     },
     {
       "id": "ER17",

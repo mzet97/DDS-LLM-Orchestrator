@@ -16,7 +16,7 @@
 | Paridade | diferença estrutural de prompt registrada; assimetria 526 × 512 medida | representação canônica + comparação das requisições enviadas + subgates | PARCIAL |
 | Harness | `driver.py` sem perfil, ledger, benchmark, dry-run ou retomada | CLI `plan/validate/dry-run/run-offline/estimate/report` | AUSENTE |
 | Telemetria | JSONL do agente com allowlist; manifesto simples do driver | schema padronizado do SDD §29 + manifestos completos | PARCIAL |
-| O-4b | republisher no-op; perda adiante (condição dupla DONE + chunk final; suspeita de requeue strength 200) | observador instrumentado + teste de regressão ou bloqueio documentado | PARCIAL |
+| O-4b | republisher incondicional (não é mais no-op) e regressão isolada com vermelho→verde; restam o requeue sem ownership e a regressão da task travada | observador instrumentado + teste de regressão ou bloqueio documentado | PARCIAL |
 | Benchmarks | levantamento de 31 obras; 2 candidatos verificados | verificação dos 8 candidatos + proveniência + adaptadores offline | EM_ANDAMENTO |
 | CI | `rust.yml` verde; `security.yml` falha | investigar raiz de `--workspace --all-features` ou propor emenda da política | BLOQUEADO (decisão do autor) |
 

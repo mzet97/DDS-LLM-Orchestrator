@@ -42,7 +42,14 @@ real em provedor externo.
 
 ## 4. O-4b (REQ-O4B-001)
 
-Fato verificado: o republisher de estados terminais é **no-op** no cenário real
+> **Atualização 2026-12-09.** O texto abaixo descreve o estado **anterior** à
+> correção. Hoje o republisher **não é mais no-op** (republica o terminal de
+> forma incondicional; `AGENT_ENSURE_TERMINAL=0` desliga), a causa raiz foi
+> demonstrada em `O4B_ROOT_CAUSE_REPORT.md` (duas causas) e a regressão do
+> republisher foi **isolada com vermelho → verde** (`republish_isolated`).
+> O que continua aberto está em `O4B_REGRESSION_EVIDENCE.md`.
+
+Fato verificado (na época): o republisher de estados terminais é **no-op** no cenário real
 — o readback do próprio agente já aceita o DONE dele na primeira checagem. A
 perda está **adiante**: o leitor do cliente não recebe o DONE **ou** o chunk
 final (a condição de término exige **ambos**). Hipótese principal: o requeue do

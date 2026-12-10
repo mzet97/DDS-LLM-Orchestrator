@@ -20,6 +20,13 @@ Fatos verificados (histórico em `specs/905-otimizacao/o4b/`):
 4. O fix atual está **default OFF** (`AGENT_ENSURE_TERMINAL=1` ativa) e não
    provou benefício.
 
+> **Atualização 2026-12-09.** Os itens 1 e 4 deixaram de valer: o republisher
+> passou a republicar de forma **incondicional** (o default agora é ligado;
+> `AGENT_ENSURE_TERMINAL=0` desliga) e a sua regressão foi **isolada com
+> vermelho → verde**. A causa raiz (duas causas) está em
+> `O4B_ROOT_CAUSE_REPORT.md`; o que continua aberto — requeue sem ownership e
+> regressão da task travada — está em `O4B_REGRESSION_EVIDENCE.md`.
+
 **Não houve execução nesta etapa.** A investigação exige observador
 instrumentado em processo dedicado (dono arbitrado por reader ao longo do tempo
 + todos os chunks com `seq_num`), que não foi construído.

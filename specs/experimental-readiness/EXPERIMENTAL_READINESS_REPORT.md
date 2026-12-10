@@ -86,7 +86,10 @@ apenas registrada (não testada).
 - **G19**: subgates offline (configuração e funcional com fixtures) fechados;
   inferência real e campanha confirmatória **não autorizadas** → permanece BLOCKED.
 - **G20**: aprovação do orientador e margens TOST pendentes → permanece BLOCKED.
-- **O-4b**: bloqueado com causa raiz aberta (republisher no-op; perda adiante).
+- **O-4b**: causa raiz demonstrada (duas causas) e republisher isolado com
+  vermelho → verde (`republish_isolated`); seguem abertos o requeue **sem
+  ownership** (strength 10) e a regressão da task travada. Ver
+  `O4B_ROOT_CAUSE_REPORT.md` e `O4B_REGRESSION_EVIDENCE.md`.
 
 ## 9. Financeiro
 
