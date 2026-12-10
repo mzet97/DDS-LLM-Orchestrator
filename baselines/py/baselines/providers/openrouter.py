@@ -69,6 +69,10 @@ class OpenRouterBudgetExceeded(OpenRouterError):
     """Teto de orçamento atingido antes da chamada."""
 
 
+class OpenRouterNullContentError(OpenRouterError):
+    """Resposta sem conteúdo textual e sem tool call/raciocínio (M6)."""
+
+
 def _cost_microusd(usage: dict | None) -> int | None:
     """`usage.cost` em USD -> micro-USD; ausente = None (desconhecido)."""
     if not isinstance(usage, dict):
@@ -194,15 +198,23 @@ class OpenRouterClient:
 
     @staticmethod
     def _parse_completion(body: dict) -> tuple[str, dict]:
+        """Semântica comum de content nulo (M6), igual à do cliente Rust:
+        tool call ou raciocínio presentes -> resposta válida sem texto;
+        nulo/vazio sem nada disso -> erro tipado de conteúdo nulo."""
         try:
             ch = body["choices"][0]
-            content = ch["message"]["content"]
+            message = ch["message"]
             usage = body.get("usage", {})
         except (KeyError, IndexError, TypeError) as e:
             raise OpenRouterMalformedError(f"resposta sem choices/message: {e}") from e
-        if not isinstance(content, str):
-            raise OpenRouterMalformedError("content não é string")
-        return content, usage if isinstance(usage, dict) else {}
+
+        content = message.get("content")
+        text = content if isinstance(content, str) else ""
+        has_tool_calls = bool(message.get("tool_calls"))
+        has_reasoning = message.get("reasoning") is not None
+        if not text and not has_tool_calls and not has_reasoning:
+            raise OpenRouterNullContentError("content nulo sem tool call/raciocinio")
+        return text, usage if isinstance(usage, dict) else {}
 
     # ---------- chamadas ----------
 

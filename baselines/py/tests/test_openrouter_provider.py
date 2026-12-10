@@ -220,5 +220,26 @@ class TimingPortRecordsTest(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(rec["generation_id"])
 
 
+class NullContentTest(unittest.TestCase):
+    """M6: semântica comum de content nulo (igual à do cliente Rust)."""
+
+    def test_tool_call_without_text_is_valid(self):
+        body = {"choices": [{"message": {"content": None, "tool_calls": [{"id": "1"}]}}]}
+        text, _ = OpenRouterClient._parse_completion(body)
+        self.assertEqual(text, "")
+
+    def test_reasoning_without_final_answer_is_valid(self):
+        body = {"choices": [{"message": {"content": None, "reasoning": "pensei"}}]}
+        text, _ = OpenRouterClient._parse_completion(body)
+        self.assertEqual(text, "")
+
+    def test_null_content_without_anything_is_typed_error(self):
+        from baselines.providers.openrouter import OpenRouterNullContentError
+
+        body = {"choices": [{"message": {"content": None}}]}
+        with self.assertRaises(OpenRouterNullContentError):
+            OpenRouterClient._parse_completion(body)
+
+
 if __name__ == "__main__":
     unittest.main()

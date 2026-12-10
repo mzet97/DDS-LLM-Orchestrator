@@ -144,6 +144,10 @@ pub enum OpenRouterError {
     FallbackForbidden { requested: String, resolved: String },
     #[error("chamadas pagas desabilitadas (live_requests_enabled=false)")]
     LiveDisabled,
+    /// content nulo/vazio sem tool call nem raciocínio (M6): erro tipado,
+    /// distinto de JSON malformado.
+    #[error("resposta sem conteudo textual (content nulo) e sem tool call/raciocinio")]
+    NullContent,
     /// Ledger financeiro indisponível ou recusou a reserva (fail-closed).
     #[error("ledger financeiro: {0}")]
     Ledger(String),
@@ -172,6 +176,7 @@ impl OpenRouterError {
             OpenRouterError::FallbackForbidden { .. } => "RC_FALLBACK_FORBIDDEN",
             OpenRouterError::LiveDisabled => "RC_LIVE_DISABLED",
             OpenRouterError::Ledger(_) => "RC_LEDGER",
+            OpenRouterError::NullContent => "RC_NULL_CONTENT",
         }
     }
 
@@ -1044,14 +1049,28 @@ pub fn parse_chat_response(text: &str, req_body: &Value) -> Result<ChatResponse>
     if finish_reason.as_deref() == Some("content_filter") {
         return Err(OpenRouterError::Refusal);
     }
-    let content = choice
-        .get("message")
+    // M6: semântica comum de content nulo/ausente, igual à dos baselines:
+    // - tool call presente  -> resposta VÁLIDA sem texto;
+    // - raciocínio presente -> resposta VÁLIDA sem texto final;
+    // - finish_reason=length -> incompleta (LengthCut, abaixo);
+    // - nulo/vazio sem nada disso -> erro TIPADO de conteúdo nulo.
+    let message = choice.get("message");
+    let content = message
         .and_then(|m| m.get("content"))
         .and_then(|c| c.as_str())
         .unwrap_or("")
         .to_string();
-    if content.is_empty() {
-        return Err(OpenRouterError::MalformedJson("content vazio".into()));
+    let has_tool_calls = message
+        .and_then(|m| m.get("tool_calls"))
+        .and_then(|t| t.as_array())
+        .map(|a| !a.is_empty())
+        .unwrap_or(false);
+    let has_reasoning = message
+        .and_then(|m| m.get("reasoning"))
+        .map(|r| !r.is_null())
+        .unwrap_or(false);
+    if content.is_empty() && !has_tool_calls && !has_reasoning {
+        return Err(OpenRouterError::NullContent);
     }
     if finish_reason.as_deref() == Some("length") {
         return Err(OpenRouterError::LengthCut);
@@ -1164,10 +1183,29 @@ mod tests {
             OpenRouterError::MalformedJson(_)
         ));
         let empty = json!({"id":"g","model":"m","choices":[{"message":{"content":""},"finish_reason":"stop"}]}).to_string();
-        assert!(matches!(
-            parse_chat_response(&empty, &body("m")).unwrap_err(),
-            OpenRouterError::MalformedJson(_)
-        ));
+        // M6: vazio sem tool call/raciocinio e erro tipado de conteudo nulo
+        assert_eq!(
+            parse_chat_response(&empty, &body("m")).unwrap_err().code(),
+            "RC_NULL_CONTENT"
+        );
+    }
+
+    /// M6: semântica comum de content nulo, igual à dos baselines.
+    #[test]
+    fn null_content_semantics_match_the_baselines() {
+        let tool = json!({"id":"g","model":"m","choices":[{"message":{"content":null,"tool_calls":[{"id":"1"}]},"finish_reason":"tool_calls"}]}).to_string();
+        let r = parse_chat_response(&tool, &body("m")).expect("tool call valido");
+        assert!(r.content.is_empty());
+
+        let reasoning = json!({"id":"g","model":"m","choices":[{"message":{"content":null,"reasoning":"pensei"},"finish_reason":"stop"}]}).to_string();
+        let r = parse_chat_response(&reasoning, &body("m")).expect("raciocinio valido");
+        assert!(r.content.is_empty());
+
+        let null = json!({"id":"g","model":"m","choices":[{"message":{"content":null},"finish_reason":"stop"}]}).to_string();
+        assert_eq!(
+            parse_chat_response(&null, &body("m")).unwrap_err().code(),
+            "RC_NULL_CONTENT"
+        );
     }
 
     #[test]

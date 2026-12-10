@@ -246,26 +246,26 @@
     {
       "gate_id": "FIX21",
       "requirement": "CI consistente",
-      "command": "(pendente)",
-      "expected_result": "(a definir no marco correspondente)",
-      "actual_result": "",
+      "command": "python specs/experimental-readiness/tools/check_workflow_policy.py --self-test",
+      "expected_result": "security.yml executa os gates canonicos por crate e a politica de workflow continua exigindo todos os gates",
+      "actual_result": "job quality passou a rodar bash tools/ws_clippy.sh e bash tools/ws_test.sh (matriz de configuracoes validas, SDD §27); check-security-workflows.sh atualizado para exigir esses dois comandos; verificador Python equivalente: 24 padroes exigidos, politica OK, 5/5 controles negativos detectados; fmt/clippy/testes do M6 verdes neste host",
       "timestamp": "2026-12-09",
-      "evidence_path": "",
+      "evidence_path": "specs/experimental-readiness/CI_SECURITY_REPORT.md, .github/workflows/security.yml, scripts/ci/check-security-workflows.sh, specs/experimental-readiness/tools/check_workflow_policy.py",
       "git_commit": "pendente",
-      "status": "NOT_RUN",
-      "limitations": ""
+      "status": "BLOCKED",
+      "limitations": "nenhum run real do CI foi executado; a falha de unificacao de features nao foi reproduzida neste host (Windows para em aws-lc-sys/NASM); o job dependencies (cargo audit/cargo deny) nao foi tocado"
     },
     {
       "gate_id": "FIX22",
       "requirement": "seguranca validada",
-      "command": "(pendente)",
-      "expected_result": "(a definir no marco correspondente)",
-      "actual_result": "",
+      "command": "python specs/experimental-readiness/tools/check_workflow_policy.py --self-test",
+      "expected_result": "politica de workflow imutavel verificada e itens de seguranca de M6 fechados",
+      "actual_result": "politica do security.yml validada localmente pelo verificador equivalente (24 padroes, 5 controles negativos); sem Git Bash para Z:, o script shell nao roda neste host",
       "timestamp": "2026-12-09",
-      "evidence_path": "",
+      "evidence_path": "specs/experimental-readiness/CI_SECURITY_REPORT.md, specs/experimental-readiness/tools/check_workflow_policy.py",
       "git_commit": "pendente",
-      "status": "NOT_RUN",
-      "limitations": ""
+      "status": "BLOCKED",
+      "limitations": "itens de M6 ainda abertos: lock do journal no Windows, timeouts distintos (conexao/primeiro token/inatividade/total), telemetria sem writers no caminho cloud; execucao real do CI pendente"
     },
     {
       "gate_id": "FIX23",
@@ -427,7 +427,7 @@
   "summary": {
     "pass": 12,
     "fail": 0,
-    "blocked": 3,
-    "not_run": 20
+    "blocked": 5,
+    "not_run": 18
   }
 }

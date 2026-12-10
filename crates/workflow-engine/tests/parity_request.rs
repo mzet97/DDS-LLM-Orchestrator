@@ -12,11 +12,13 @@ fn engine_messages_match_the_shared_parity_fixture() {
     let fixture_path =
         root.join("specs/experimental-readiness/evidence/parity_request_fixture.json");
     let fixture: serde_json::Value =
-        serde_json::from_str(&std::fs::read_to_string(&fixture_path).expect("fixture")).expect("json");
+        serde_json::from_str(&std::fs::read_to_string(&fixture_path).expect("fixture"))
+            .expect("json");
 
     let prompt_file = fixture["prompt_file"].as_str().expect("prompt_file");
     let prompt = std::fs::read_to_string(
-        root.join("baselines/py/baselines/prompts").join(prompt_file),
+        root.join("baselines/py/baselines/prompts")
+            .join(prompt_file),
     )
     .expect("prompt do baseline");
     let entry = fixture["entry"].as_str().expect("entry");
@@ -26,7 +28,10 @@ fn engine_messages_match_the_shared_parity_fixture() {
     let parsed: serde_json::Value = serde_json::from_str(&json).expect("json");
     let arr = parsed.as_array().expect("array");
 
-    let roles: Vec<&str> = arr.iter().map(|m| m["role"].as_str().unwrap_or("")).collect();
+    let roles: Vec<&str> = arr
+        .iter()
+        .map(|m| m["role"].as_str().unwrap_or(""))
+        .collect();
     let expected_roles: Vec<&str> = fixture["expected_roles"]
         .as_array()
         .expect("roles")
