@@ -92,12 +92,12 @@
       "requirement": "O-4b corrigido e validado",
       "command": "cargo test -p agent --features dds --test o4b_observer",
       "expected_result": "cliente recebe terminal em todas as variantes",
-      "actual_result": "parcial: contaminacao entre tentativas e DONE obsoleto sao rejeitados no consumidor; a task travada na variante persistente NAO foi corrigida",
+      "actual_result": "parcial: (a) contaminacao entre tentativas e DONE obsoleto sao rejeitados no consumidor; (b) quando o requeue nao ganha visibilidade no TTL, o republisher publica terminal FAILED(REASSIGN_NOT_VISIBLE) com ownership, para o cliente sair do hang; (c) a variante persistente do observador injeta o requeue manualmente e NAO exercita o republisher",
       "timestamp": "2026-12-09",
       "evidence_path": "specs/experimental-readiness/O4B_REGRESSION_EVIDENCE.md",
-      "git_commit": "pendente",
+      "git_commit": "239daae",
       "status": "BLOCKED",
-      "limitations": "exige politica de requeue que nao tome ownership de instancia em processamento e/ou confirmacao terminal pelo engine"
+      "limitations": "falta teste de regressao do caminho do republisher, identidade de tentativa no requeue (task_id por tentativa) e confirmacao terminal duravel pelo engine"
     },
     {
       "gate_id": "FIX09",
