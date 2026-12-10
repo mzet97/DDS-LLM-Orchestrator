@@ -97,7 +97,7 @@
       "evidence_path": "specs/experimental-readiness/O4B_REGRESSION_EVIDENCE.md",
       "git_commit": "239daae",
       "status": "BLOCKED",
-      "limitations": "a regressao do republisher foi isolada e passa (secao 10), mas depende de tres eventos ordenados no tempo — medido 1x positivo e 1x negativo; o requeue sem ownership (strength 10) ainda trava a task no observador; identidade de tentativa no requeue (FIX09) segue aberta e depende de decisao do autor; FIX10 implementada sem teste de ponta a ponta"
+      "limitations": "a regressao do republisher foi isolada e passa (secao 10), mas depende de tres eventos ordenados no tempo — medido 1x positivo e 1x negativo; o requeue sem ownership (strength 10) ainda trava a task no observador e a regressao da task travada teve duas tentativas frustradas (secao 5, com hipotese registrada); a identidade de tentativa no requeue (FIX09) segue aberta e depende de decisao do autor"
     },
     {
       "gate_id": "FIX09",
