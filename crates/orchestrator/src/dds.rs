@@ -684,6 +684,34 @@ impl OrchestratorDds {
                 continue;
             }
             if since.elapsed() > REASSIGN_VISIBILITY_TTL {
+                // O-4b: o requeue NAO ganhou visibilidade (o writer do dono
+                // anterior segue registrado e vence a arbitragem). Sem desfecho,
+                // o cliente fica pendurado ate o timeout. Publica-se entao um
+                // TERMINAL FAILED **com ownership** (strength do orquestrador),
+                // para que o cliente receba estado terminal tipado.
+                let mut terminal = match self.dataspace.read_task_mesh(&task_id) {
+                    Ok(Some(mesh)) => mesh,
+                    _ => pending.clone(),
+                };
+                match crate::state_machine::fail(&mut terminal, "REASSIGN_NOT_VISIBLE") {
+                    Ok(()) => match self.dataspace.write_task(terminal).await {
+                        Ok(()) => tracing::warn!(
+                            task_id = %task_id,
+                            retry = pending.retry_count,
+                            "republisher: reatribuicao sem visibilidade — terminal FAILED publicado com ownership"
+                        ),
+                        Err(err) => tracing::warn!(
+                            task_id = %task_id,
+                            error = %err,
+                            "republisher: falha ao publicar o terminal FAILED"
+                        ),
+                    },
+                    Err(err) => tracing::warn!(
+                        task_id = %task_id,
+                        error = %err,
+                        "republisher: transicao para FAILED invalida — task intocada"
+                    ),
+                }
                 tracing::warn!(
                     task_id = %task_id,
                     retry = pending.retry_count,
