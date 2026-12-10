@@ -191,6 +191,96 @@ pub fn parse_endpoints_response(
     })
 }
 
+/// Critérios de seleção de endpoint (SDD §13): compatibilidade, limites,
+/// structured outputs, streaming, preço, disponibilidade e estabilidade.
+/// **Nunca** apenas o menor preço.
+#[derive(Debug, Clone, Default)]
+pub struct EndpointCriteria {
+    /// Parâmetros que o endpoint precisa suportar (ex.: `max_tokens`,
+    /// `structured_outputs`).
+    pub required_parameters: Vec<String>,
+    /// Teto mínimo de tokens de saída exigido pela condição experimental.
+    pub min_max_output_tokens: Option<u64>,
+    /// Janela mínima de contexto exigida.
+    pub min_context_length: Option<u64>,
+}
+
+/// Seleciona UM endpoint determinístico entre os descobertos.
+///
+/// Regras, em ordem:
+/// 1. apenas endpoints disponíveis (`status == 0`, quando informado);
+/// 2. precisa suportar todos os parâmetros exigidos;
+/// 3. `max_completion_tokens` e `context_length` precisam atender os mínimos;
+/// 4. entre os restantes, prefere o MAIOR `max_completion_tokens` (capacidade);
+/// 5. desempate pelo MENOR preço de saída;
+/// 6. desempate final pelo nome do provedor (determinístico).
+pub fn select_endpoint<'a>(
+    endpoints: &'a [EndpointInfo],
+    criteria: &EndpointCriteria,
+) -> Option<&'a EndpointInfo> {
+    let mut candidates: Vec<&EndpointInfo> = endpoints
+        .iter()
+        .filter(|e| e.status.map(|s| s == 0).unwrap_or(true))
+        .filter(|e| {
+            criteria.required_parameters.iter().all(|p| {
+                e.supported_parameters
+                    .as_ref()
+                    .map(|sp| sp.iter().any(|x| x == p))
+                    .unwrap_or(false)
+            })
+        })
+        .filter(|e| {
+            criteria
+                .min_max_output_tokens
+                .map(|min| e.max_completion_tokens.map(|v| v >= min).unwrap_or(false))
+                .unwrap_or(true)
+        })
+        .filter(|e| {
+            criteria
+                .min_context_length
+                .map(|min| e.context_length.map(|v| v >= min).unwrap_or(false))
+                .unwrap_or(true)
+        })
+        .collect();
+
+    candidates.sort_by(|a, b| {
+        let cap_a = a.max_completion_tokens.unwrap_or(0);
+        let cap_b = b.max_completion_tokens.unwrap_or(0);
+        cap_b
+            .cmp(&cap_a)
+            .then_with(|| {
+                let pa = a
+                    .price_output
+                    .as_deref()
+                    .and_then(|s| s.parse::<f64>().ok())
+                    .unwrap_or(f64::MAX);
+                let pb = b
+                    .price_output
+                    .as_deref()
+                    .and_then(|s| s.parse::<f64>().ok())
+                    .unwrap_or(f64::MAX);
+                pa.partial_cmp(&pb).unwrap_or(std::cmp::Ordering::Equal)
+            })
+            .then_with(|| {
+                a.provider_name
+                    .as_deref()
+                    .unwrap_or("")
+                    .cmp(b.provider_name.as_deref().unwrap_or(""))
+            })
+    });
+    candidates.first().copied()
+}
+
+/// Roteamento fixado para um endpoint (tag do provedor): sem fallback.
+pub fn pinned_routing(endpoint_tag: &str) -> crate::client::ProviderRouting {
+    crate::client::ProviderRouting {
+        require_parameters: Some(true),
+        allow_fallbacks: Some(false),
+        only: Some(vec![endpoint_tag.to_string()]),
+        order: Some(vec![endpoint_tag.to_string()]),
+    }
+}
+
 /// Entrada do lockfile experimental.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct LockEntry {
@@ -199,6 +289,18 @@ pub struct LockEntry {
     pub resolved_id: String,
     /// Endpoint fixado (tag do provedor). `None` enquanto o autor não escolher.
     pub pinned_endpoint_tag: Option<String>,
+    /// Provedor do endpoint fixado.
+    #[serde(default)]
+    pub provider_slug: Option<String>,
+    /// Política de fallback congelada (`no-fallback` na campanha).
+    #[serde(default)]
+    pub fallback_policy: Option<String>,
+    /// Revisão do catálogo usada na seleção.
+    #[serde(default)]
+    pub catalog_revision: Option<u32>,
+    /// Justificativa da seleção (critérios aplicados).
+    #[serde(default)]
+    pub selection_rationale: Option<String>,
     pub routing_policy: String,
     #[serde(default)]
     pub capabilities: Option<ModelCapabilities>,
@@ -238,6 +340,30 @@ impl ExperimentalLockfile {
         self
     }
 
+    /// Valida o congelamento de endpoint: a tag fixada precisa existir entre
+    /// os endpoints descobertos e o fallback precisa estar desligado.
+    pub fn validate_pinned(&self) -> Result<(), LockError> {
+        for entry in &self.entries {
+            let Some(tag) = entry.pinned_endpoint_tag.as_deref() else {
+                return Err(LockError::EndpointNotPinned(entry.role.clone()));
+            };
+            if entry.fallback_policy.as_deref() != Some("no-fallback") {
+                return Err(LockError::FallbackAllowed);
+            }
+            let caps = entry
+                .capabilities
+                .as_ref()
+                .ok_or_else(|| LockError::EndpointNotPinned(entry.role.clone()))?;
+            if !caps.endpoints.iter().any(|e| e.tag.as_deref() == Some(tag)) {
+                return Err(LockError::PinnedEndpointNotFound {
+                    role: entry.role.clone(),
+                    tag: tag.to_string(),
+                });
+            }
+        }
+        Ok(())
+    }
+
     pub fn verify(&self) -> Result<(), LockError> {
         if self.schema != Self::SCHEMA {
             return Err(LockError::Schema(self.schema.clone()));
@@ -267,6 +393,10 @@ pub enum LockError {
     FallbackAllowed,
     #[error("alias movel nao resolvido no papel {0}")]
     UnresolvedAlias(String),
+    #[error("endpoint nao fixado no papel {0}")]
+    EndpointNotPinned(String),
+    #[error("endpoint fixado {tag} nao existe entre os descobertos no papel {role}")]
+    PinnedEndpointNotFound { role: String, tag: String },
 }
 
 #[cfg(test)]
@@ -376,9 +506,144 @@ mod tests {
             requested_id: requested.to_string(),
             resolved_id: resolved.to_string(),
             pinned_endpoint_tag: None,
+            provider_slug: None,
+            fallback_policy: None,
+            catalog_revision: None,
+            selection_rationale: None,
             routing_policy: "no-cross-tier-fallback".to_string(),
             capabilities: None,
         }
+    }
+
+    fn ep(tag: &str, provider: &str, max_out: u64, price: &str, params: &[&str]) -> EndpointInfo {
+        EndpointInfo {
+            provider_name: Some(provider.to_string()),
+            tag: Some(tag.to_string()),
+            name: None,
+            endpoint_url: None,
+            context_length: Some(1_000_000),
+            max_completion_tokens: Some(max_out),
+            max_prompt_tokens: None,
+            price_input: Some("0.0000001".to_string()),
+            price_output: Some(price.to_string()),
+            price_cache_read: None,
+            supported_parameters: Some(params.iter().map(|s| s.to_string()).collect()),
+            status: Some(0),
+            quantization: None,
+        }
+    }
+
+    /// A seleção NÃO é pelo menor preço: capacidade e parâmetros vêm primeiro.
+    #[test]
+    fn selection_prefers_capability_then_price_then_provider() {
+        let endpoints = vec![
+            ep("barato/us", "Barato", 4_096, "0.0000001", &["max_tokens"]),
+            ep(
+                "capaz/us",
+                "Capaz",
+                32_768,
+                "0.0000020",
+                &["max_tokens", "structured_outputs"],
+            ),
+            ep(
+                "medio/us",
+                "Medio",
+                32_768,
+                "0.0000010",
+                &["max_tokens", "structured_outputs"],
+            ),
+        ];
+        let criteria = EndpointCriteria {
+            required_parameters: vec!["structured_outputs".to_string()],
+            min_max_output_tokens: Some(8_192),
+            min_context_length: None,
+        };
+        let chosen = select_endpoint(&endpoints, &criteria).expect("endpoint");
+        assert_eq!(chosen.tag.as_deref(), Some("medio/us"));
+    }
+
+    #[test]
+    fn selection_ignores_unavailable_endpoints() {
+        let mut down = ep("fora/us", "Fora", 65_536, "0.0000001", &["max_tokens"]);
+        down.status = Some(1);
+        let endpoints = vec![down, ep("ok/us", "Ok", 8_192, "0.0000010", &["max_tokens"])];
+        let chosen = select_endpoint(&endpoints, &EndpointCriteria::default()).expect("endpoint");
+        assert_eq!(chosen.tag.as_deref(), Some("ok/us"));
+    }
+
+    #[test]
+    fn selection_returns_none_when_no_endpoint_meets_the_criteria() {
+        let endpoints = vec![ep("a/us", "A", 1_024, "0.0000001", &["max_tokens"])];
+        let criteria = EndpointCriteria {
+            required_parameters: vec!["structured_outputs".to_string()],
+            min_max_output_tokens: None,
+            min_context_length: None,
+        };
+        assert!(select_endpoint(&endpoints, &criteria).is_none());
+    }
+
+    #[test]
+    fn pinned_routing_disables_fallback_and_pins_the_tag() {
+        let r = pinned_routing("wafer/us");
+        assert_eq!(r.allow_fallbacks, Some(false));
+        assert_eq!(r.require_parameters, Some(true));
+        assert_eq!(r.only.as_deref(), Some(&["wafer/us".to_string()][..]));
+        assert_eq!(r.order.as_deref(), Some(&["wafer/us".to_string()][..]));
+    }
+
+    #[test]
+    fn validate_pinned_requires_existing_tag_and_no_fallback() {
+        let caps = ModelCapabilities {
+            requested_id: "z-ai/glm-5.3".into(),
+            resolved_id: Some("z-ai/glm-5.3".into()),
+            context_length: None,
+            max_output_tokens: None,
+            max_input_tokens: None,
+            price_input: None,
+            price_output: None,
+            price_reasoning: None,
+            price_cache_read: None,
+            supported_parameters: None,
+            supports_structured_outputs: None,
+            supports_strict_json_schema: None,
+            endpoints: vec![ep(
+                "wafer/us",
+                "Wafer",
+                32_768,
+                "0.0000014",
+                &["max_tokens"],
+            )],
+            discovered_at_unix_ns: NOW,
+            source: "teste".into(),
+        };
+        let mut e = entry("tier.medium", "z-ai/glm-5.3", "z-ai/glm-5.3");
+        e.capabilities = Some(caps.clone());
+        e.pinned_endpoint_tag = Some("wafer/us".into());
+        e.fallback_policy = Some("no-fallback".into());
+
+        let ok = lock(vec![e.clone()]);
+        assert!(ok.validate_pinned().is_ok());
+
+        let mut wrong_tag = e.clone();
+        wrong_tag.pinned_endpoint_tag = Some("nao-existe/us".into());
+        assert!(matches!(
+            lock(vec![wrong_tag]).validate_pinned(),
+            Err(LockError::PinnedEndpointNotFound { .. })
+        ));
+
+        let mut fallback = e.clone();
+        fallback.fallback_policy = Some("allow".into());
+        assert_eq!(
+            lock(vec![fallback]).validate_pinned(),
+            Err(LockError::FallbackAllowed)
+        );
+
+        let mut unpinned = e;
+        unpinned.pinned_endpoint_tag = None;
+        assert!(matches!(
+            lock(vec![unpinned]).validate_pinned(),
+            Err(LockError::EndpointNotPinned(_))
+        ));
     }
 
     #[test]

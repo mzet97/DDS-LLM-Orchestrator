@@ -1,9 +1,9 @@
 {
   "schema": "experimental-lock.v1",
   "revision": 1,
-  "created_at_unix_ns": 1796834196848453200,
-  "catalog_path": "src/rust/config/models.openrouter.toml",
-  "catalog_hash": "49ff72e019d797454d2a06571ed96cc97af6cd60c2703ff38681eee053ce9f4a",
+  "created_at_unix_ns": 1796868224085074800,
+  "catalog_path": "config/models.openrouter.toml",
+  "catalog_hash": "07d20f5d89b49f4f683ab175be369700d57932e94873cc8feabb384c3cf72684",
   "allow_model_fallback": false,
   "allow_cross_tier_fallback": false,
   "entries": [
@@ -11,7 +11,11 @@
       "role": "planner",
       "requested_id": "openai/gpt-6-luna",
       "resolved_id": "openai/gpt-6-luna",
-      "pinned_endpoint_tag": null,
+      "pinned_endpoint_tag": "openai/flex",
+      "provider_slug": "OpenAI",
+      "fallback_policy": "no-fallback",
+      "catalog_revision": 1,
+      "selection_rationale": "criterios: status disponivel, parametros exigidos [\"max_tokens\"], min_max_output None; desempate por capacidade e preco; escolhido openai/flex (OpenAI)",
       "routing_policy": "no-cross-tier-fallback",
       "capabilities": {
         "requested_id": "openai/gpt-6-luna",
@@ -202,7 +206,11 @@
       "role": "tier.low",
       "requested_id": "deepseek/deepseek-v4.1-flash-1017",
       "resolved_id": "deepseek/deepseek-v4.1-flash-1017",
-      "pinned_endpoint_tag": null,
+      "pinned_endpoint_tag": "ambient/fp4",
+      "provider_slug": "Ambient",
+      "fallback_policy": "no-fallback",
+      "catalog_revision": 1,
+      "selection_rationale": "criterios: status disponivel, parametros exigidos [\"max_tokens\"], min_max_output None; desempate por capacidade e preco; escolhido ambient/fp4 (Ambient)",
       "routing_policy": "no-cross-tier-fallback",
       "capabilities": {
         "requested_id": "deepseek/deepseek-v4.1-flash-1017",
@@ -2155,7 +2163,11 @@
       "role": "tier.medium",
       "requested_id": "z-ai/glm-5.3",
       "resolved_id": "z-ai/glm-5.3",
-      "pinned_endpoint_tag": null,
+      "pinned_endpoint_tag": "fireworks/spot/flex",
+      "provider_slug": "Fireworks",
+      "fallback_policy": "no-fallback",
+      "catalog_revision": 1,
+      "selection_rationale": "criterios: status disponivel, parametros exigidos [\"max_tokens\"], min_max_output None; desempate por capacidade e preco; escolhido fireworks/spot/flex (Fireworks)",
       "routing_policy": "no-cross-tier-fallback",
       "capabilities": {
         "requested_id": "z-ai/glm-5.3",
@@ -3796,7 +3808,11 @@
       "role": "tier.advanced",
       "requested_id": "moonshotai/kimi-k3.1-pro",
       "resolved_id": "moonshotai/kimi-k3.1-pro",
-      "pinned_endpoint_tag": null,
+      "pinned_endpoint_tag": "river",
+      "provider_slug": "River",
+      "fallback_policy": "no-fallback",
+      "catalog_revision": 1,
+      "selection_rationale": "criterios: status disponivel, parametros exigidos [\"max_tokens\"], min_max_output None; desempate por capacidade e preco; escolhido river (River)",
       "routing_policy": "no-cross-tier-fallback",
       "capabilities": {
         "requested_id": "moonshotai/kimi-k3.1-pro",
@@ -4970,7 +4986,11 @@
       "role": "tier.ultra",
       "requested_id": "~google/gemini-carbon-latest",
       "resolved_id": "google/gemini-4-carbon",
-      "pinned_endpoint_tag": null,
+      "pinned_endpoint_tag": "google-ai-studio/flex",
+      "provider_slug": "Google AI Studio",
+      "fallback_policy": "no-fallback",
+      "catalog_revision": 1,
+      "selection_rationale": "criterios: status disponivel, parametros exigidos [\"max_tokens\"], min_max_output None; desempate por capacidade e preco; escolhido google-ai-studio/flex (Google AI Studio)",
       "routing_policy": "no-cross-tier-fallback",
       "capabilities": {
         "requested_id": "~google/gemini-carbon-latest",
@@ -5141,5 +5161,5 @@
       }
     }
   ],
-  "hash": "aebc05b8850d7d726f56c9a23317482fe19eea23f9932b5fd27bd9754e45dbc7"
+  "hash": "27cee2688fe2f839053a8f5a00981699b7f278f0c71388536dfc8e9f15743b71"
 }

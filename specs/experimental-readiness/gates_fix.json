@@ -210,37 +210,37 @@
     {
       "gate_id": "FIX18",
       "requirement": "catalogo validado",
-      "command": "(pendente)",
-      "expected_result": "(a definir no marco correspondente)",
-      "actual_result": "",
+      "command": "cargo test -p openrouter --lib catalog",
+      "expected_result": "catalogo validado e referenciado por hash no lockfile",
+      "actual_result": "testes do catalogo (tiers, alias movel, resolved_model) e catalog_hash no lockfile",
       "timestamp": "2026-12-09",
-      "evidence_path": "",
+      "evidence_path": "crates/openrouter/src/catalog.rs, specs/experimental-readiness/evidence/experimental_lock.json",
       "git_commit": "pendente",
-      "status": "NOT_RUN",
+      "status": "PASS",
       "limitations": ""
     },
     {
       "gate_id": "FIX19",
       "requirement": "endpoint lockfile",
-      "command": "(pendente)",
-      "expected_result": "(a definir no marco correspondente)",
-      "actual_result": "",
+      "command": "cargo run -p openrouter --bin lockfile_pin -- --capabilities <json> --catalog <toml> --out <json>",
+      "expected_result": "endpoint fixado por papel, sem fallback, validado",
+      "actual_result": "5 papéis com endpoint fixado e justificativa; verify + validate_pinned passam; contrato de roteamento confirmado na doc publica",
       "timestamp": "2026-12-09",
-      "evidence_path": "",
+      "evidence_path": "specs/experimental-readiness/ENDPOINT_LOCK_REPORT.md, evidence/experimental_lock.json",
       "git_commit": "pendente",
-      "status": "NOT_RUN",
-      "limitations": ""
+      "status": "PASS",
+      "limitations": "efeito real do roteamento so e confirmado em smoke test autorizado"
     },
     {
       "gate_id": "FIX20",
       "requirement": "politica de tokens preservada",
-      "command": "(pendente)",
-      "expected_result": "(a definir no marco correspondente)",
-      "actual_result": "",
+      "command": "cargo test -p luna-planner",
+      "expected_result": "politica de tokens preservada (limites independentes, teto explicito)",
+      "actual_result": "suite do luna-planner verde; teto por no explicito com rejeicao quando nao cabe no agregado",
       "timestamp": "2026-12-09",
-      "evidence_path": "",
+      "evidence_path": "crates/luna-planner/src/token_policy.rs, TOKEN_POLICY_REPORT.md",
       "git_commit": "pendente",
-      "status": "NOT_RUN",
+      "status": "PASS",
       "limitations": ""
     },
     {
@@ -425,9 +425,9 @@
     }
   ],
   "summary": {
-    "pass": 9,
+    "pass": 12,
     "fail": 0,
     "blocked": 3,
-    "not_run": 23
+    "not_run": 20
   }
 }

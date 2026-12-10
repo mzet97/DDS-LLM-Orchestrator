@@ -17,12 +17,19 @@ fn experimental_lockfile_evidence_verifies_when_present() {
     };
     let lock: ExperimentalLockfile = serde_json::from_str(&text).expect("lockfile valido");
     lock.verify().expect("lockfile integro");
+    // M5: endpoints fixados existem entre os descobertos e sem fallback.
+    lock.validate_pinned().expect("endpoints fixados validos");
 
     // O catálogo do lockfile é o do repositório: sem fallback entre modelos.
     assert!(!lock.allow_model_fallback);
     assert!(!lock.allow_cross_tier_fallback);
-    // Nenhum endpoint foi fixado ainda: a escolha é do autor.
-    assert!(lock.entries.iter().all(|e| e.pinned_endpoint_tag.is_none()));
+    // Todo papel tem endpoint fixado, provedor e política sem fallback.
+    assert!(lock.entries.iter().all(|e| e.pinned_endpoint_tag.is_some()));
+    assert!(lock
+        .entries
+        .iter()
+        .all(|e| e.fallback_policy.as_deref() == Some("no-fallback")));
+    assert!(lock.entries.iter().all(|e| e.selection_rationale.is_some()));
     // Todo papel do catálogo está presente.
     for role in [
         "planner",
