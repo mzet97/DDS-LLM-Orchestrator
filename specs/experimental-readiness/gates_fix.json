@@ -366,14 +366,14 @@
     {
       "gate_id": "FIX31",
       "requirement": "plano estatistico",
-      "command": "(pendente)",
-      "expected_result": "(a definir no marco correspondente)",
-      "actual_result": "",
+      "command": "(inspecao) specs/experimental-readiness/STATISTICAL_ANALYSIS_PLAN.md",
+      "expected_result": "plano estatistico com margens e criterios pre-registrados antes da campanha",
+      "actual_result": "o plano existe, mas as margens TOST estao vazias de proposito: pre-registrar margens e uma decisao metodologica que pertence ao autor e ao orientador (G20 BLOCKED). Nenhuma margem foi inventada nesta remediation",
       "timestamp": "2026-12-09",
-      "evidence_path": "",
+      "evidence_path": "specs/experimental-readiness/STATISTICAL_ANALYSIS_PLAN.md",
       "git_commit": "pendente",
-      "status": "NOT_RUN",
-      "limitations": ""
+      "status": "BLOCKED",
+      "limitations": "margens TOST e aprovacao metodologica pendentes; depende de decisao do autor e do orientador"
     },
     {
       "gate_id": "FIX32",
@@ -427,7 +427,7 @@
   "summary": {
     "pass": 18,
     "fail": 0,
-    "blocked": 10,
-    "not_run": 7
+    "blocked": 11,
+    "not_run": 6
   }
 }
