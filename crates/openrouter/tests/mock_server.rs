@@ -503,3 +503,213 @@ async fn concurrency_is_bounded() {
         "no maximo 2 chamadas simultaneas"
     );
 }
+
+// ---------------------------------------------------------------------
+// M6 — timeouts distintos (conexao / primeiro token / inatividade / total)
+// ---------------------------------------------------------------------
+
+/// Servidor SSE com controle de tempo: `steps` = (atraso_ms, texto) escritos
+/// em sequencia. Sem `Content-Length`: o corpo termina no fechamento.
+async fn timed_sse_server(steps: Vec<(u64, String)>) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        let Ok((mut socket, _)) = listener.accept().await else {
+            return;
+        };
+        let mut buf = [0u8; 32 * 1024];
+        let _ = socket.read(&mut buf).await;
+        let head =
+            "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n";
+        if socket.write_all(head.as_bytes()).await.is_err() {
+            return;
+        }
+        let _ = socket.flush().await;
+        for (delay_ms, text) in steps {
+            if delay_ms > 0 {
+                tokio::time::sleep(Duration::from_millis(delay_ms)).await;
+            }
+            if socket.write_all(text.as_bytes()).await.is_err() {
+                return;
+            }
+            let _ = socket.flush().await;
+        }
+    });
+    format!("http://127.0.0.1:{port}")
+}
+
+/// Servidor nao-streaming que envia os headers imediatamente e o corpo
+/// depois de `delay_ms` (exercita o teto total na leitura do corpo).
+async fn slow_json_server(delay_ms: u64, body: String) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        let Ok((mut socket, _)) = listener.accept().await else {
+            return;
+        };
+        let mut buf = [0u8; 32 * 1024];
+        let _ = socket.read(&mut buf).await;
+        let head = format!(
+            "HTTP/1.1 200 X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            body.len()
+        );
+        if socket.write_all(head.as_bytes()).await.is_err() {
+            return;
+        }
+        let _ = socket.flush().await;
+        tokio::time::sleep(Duration::from_millis(delay_ms)).await;
+        let _ = socket.write_all(body.as_bytes()).await;
+        let _ = socket.flush().await;
+    });
+    format!("http://127.0.0.1:{port}")
+}
+
+fn sse_delta(delta: &str) -> String {
+    format!(
+        "data: {}\n\n",
+        json!({"id":"gen-t","model":"z-ai/glm-5.3","choices":[{"delta":{"content": delta}}]})
+    )
+}
+
+/// M6: nenhum byte do corpo dentro do limite -> FirstTokenTimeout tipado.
+#[tokio::test]
+async fn first_token_timeout_when_no_body_arrives() {
+    let base = timed_sse_server(vec![(2_000, sse_delta("a"))]).await;
+    let mut c = cfg(&base);
+    c.first_token_timeout = Duration::from_millis(200);
+    c.idle_timeout = Duration::from_secs(5);
+    c.timeout = Duration::from_secs(10);
+    let client = OpenRouterClient::with_key(c, Budget::new(1_000_000), "k".into()).unwrap();
+    let mut stream = client.chat_stream(&req("z-ai/glm-5.3")).await.unwrap();
+    let mut err = None;
+    while let Some(item) = stream.next().await {
+        if let Err(e) = item {
+            err = Some(e);
+            break;
+        }
+    }
+    assert!(
+        matches!(err, Some(OpenRouterError::FirstTokenTimeout(_))),
+        "esperava FirstTokenTimeout, veio {err:?}"
+    );
+    drop(stream);
+    assert_eq!(client.budget().reserved_micro(), 0, "reserva fechada");
+    assert_eq!(
+        client.budget().spent_micro(),
+        1_000,
+        "consumo incerto cobra a reserva integral"
+    );
+}
+
+/// M6: silencio entre chunks -> IdleTimeout (o primeiro chunk foi entregue).
+#[tokio::test]
+async fn idle_timeout_between_chunks() {
+    let base = timed_sse_server(vec![(0, sse_delta("a")), (2_000, sse_delta("b"))]).await;
+    let mut c = cfg(&base);
+    c.first_token_timeout = Duration::from_secs(5);
+    c.idle_timeout = Duration::from_millis(200);
+    c.timeout = Duration::from_secs(10);
+    let client = OpenRouterClient::with_key(c, Budget::new(1_000_000), "k".into()).unwrap();
+    let mut stream = client.chat_stream(&req("z-ai/glm-5.3")).await.unwrap();
+    let mut deltas = String::new();
+    let mut err = None;
+    while let Some(item) = stream.next().await {
+        match item {
+            Ok(ch) => deltas.push_str(&ch.delta),
+            Err(e) => {
+                err = Some(e);
+                break;
+            }
+        }
+    }
+    assert_eq!(
+        deltas, "a",
+        "o primeiro chunk foi entregue antes do timeout"
+    );
+    assert!(
+        matches!(err, Some(OpenRouterError::IdleTimeout(_))),
+        "esperava IdleTimeout, veio {err:?}"
+    );
+    drop(stream);
+    assert_eq!(client.budget().reserved_micro(), 0, "reserva fechada");
+}
+
+/// M6: stream ativo (chunks a cada 100 ms) mas acima do teto -> TotalTimeout.
+#[tokio::test]
+async fn total_timeout_caps_an_active_stream() {
+    let steps: Vec<(u64, String)> = (0..30).map(|_| (100, sse_delta("x"))).collect();
+    let base = timed_sse_server(steps).await;
+    let mut c = cfg(&base);
+    c.first_token_timeout = Duration::from_secs(5);
+    c.idle_timeout = Duration::from_secs(5);
+    c.timeout = Duration::from_millis(300);
+    let client = OpenRouterClient::with_key(c, Budget::new(1_000_000), "k".into()).unwrap();
+    let mut stream = client.chat_stream(&req("z-ai/glm-5.3")).await.unwrap();
+    let mut chunks = 0;
+    let mut err = None;
+    while let Some(item) = stream.next().await {
+        match item {
+            Ok(_) => chunks += 1,
+            Err(e) => {
+                err = Some(e);
+                break;
+            }
+        }
+    }
+    assert!(
+        chunks >= 1,
+        "o stream chegou a produzir chunks antes do teto"
+    );
+    assert!(
+        matches!(err, Some(OpenRouterError::TotalTimeout(_))),
+        "esperava TotalTimeout, veio {err:?}"
+    );
+    drop(stream);
+    assert_eq!(client.budget().reserved_micro(), 0, "reserva fechada");
+}
+
+/// M6: caminho nao-streaming — corpo atrasado estoura o teto total.
+#[tokio::test]
+async fn chat_total_timeout_when_the_body_is_late() {
+    let base = slow_json_server(2_000, ok_body("ok", "z-ai/glm-5.3")).await;
+    let mut c = cfg(&base);
+    c.timeout = Duration::from_millis(300);
+    let client = OpenRouterClient::with_key(c, Budget::new(1_000_000), "k".into()).unwrap();
+    let err = client.chat(&req("z-ai/glm-5.3")).await.unwrap_err();
+    assert!(
+        matches!(err, OpenRouterError::TotalTimeout(_)),
+        "esperava TotalTimeout, veio {err:?}"
+    );
+    assert_eq!(client.budget().reserved_micro(), 0, "reserva fechada");
+    assert_eq!(
+        client.budget().spent_micro(),
+        1_000,
+        "consumo incerto cobra a reserva integral"
+    );
+}
+
+/// Controle negativo do M6: dentro dos limites, o stream completa.
+#[tokio::test]
+async fn stream_within_all_limits_completes() {
+    let body = format!("{}data: [DONE]\n\n", sse_delta("a"));
+    let base = timed_sse_server(vec![(50, body)]).await;
+    let mut c = cfg(&base);
+    c.first_token_timeout = Duration::from_secs(5);
+    c.idle_timeout = Duration::from_secs(5);
+    c.timeout = Duration::from_secs(10);
+    let client = OpenRouterClient::with_key(c, Budget::new(1_000_000), "k".into()).unwrap();
+    let mut stream = client.chat_stream(&req("z-ai/glm-5.3")).await.unwrap();
+    let mut deltas = String::new();
+    let mut finals = 0;
+    while let Some(item) = stream.next().await {
+        let ch = item.unwrap();
+        deltas.push_str(&ch.delta);
+        if ch.is_final {
+            finals += 1;
+        }
+    }
+    assert_eq!(deltas, "a");
+    assert_eq!(finals, 1);
+    drop(stream);
+    assert_eq!(client.budget().reserved_micro(), 0);
+}

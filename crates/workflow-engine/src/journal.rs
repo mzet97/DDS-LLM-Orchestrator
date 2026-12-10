@@ -1267,4 +1267,62 @@ mod tests {
         ));
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    /// M6 — lado FILHO do teste entre processos: só age quando a variável
+    /// `TESE_JOURNAL_CHILD_DIR` está presente (o pai a define ao lançar o
+    /// subprocesso); na execução normal é um no-op.
+    #[test]
+    fn lock_is_held_across_processes() {
+        let Some(dir) = std::env::var_os("TESE_JOURNAL_CHILD_DIR") else {
+            return;
+        };
+        let dir = std::path::PathBuf::from(dir);
+        let journal = Journal::open(&dir).expect("filho abre o journal");
+        std::fs::write(dir.join("holder.ready"), "ok").unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(1_500));
+        drop(journal);
+    }
+
+    /// M6 — o lock de instância vale entre PROCESSOS (não só entre handles
+    /// do mesmo processo), inclusive no Windows: enquanto o filho segura o
+    /// journal, o pai recebe `AlreadyLocked`; depois que o filho sai, o pai
+    /// abre normalmente (o SO libera o lock com o handle).
+    #[test]
+    fn second_process_cannot_open_a_locked_journal() {
+        let dir = tmp("crossproc");
+        std::fs::create_dir_all(&dir).unwrap();
+        let exe = std::env::current_exe().unwrap();
+        let mut child = std::process::Command::new(exe)
+            .args([
+                "--exact",
+                "journal::tests::lock_is_held_across_processes",
+                "--test-threads=1",
+            ])
+            .env("TESE_JOURNAL_CHILD_DIR", &dir)
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .expect("lancar o processo filho");
+
+        let ready = dir.join("holder.ready");
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        while !ready.exists() {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "o filho nao sinalizou que segura o lock"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(25));
+        }
+        assert!(
+            matches!(Journal::open(&dir), Err(JournalError::AlreadyLocked(_))),
+            "segundo processo NAO pode abrir com o lock ocupado"
+        );
+
+        let status = child.wait().expect("filho terminou");
+        assert!(status.success(), "o filho terminou com erro: {status:?}");
+
+        let journal = Journal::open(&dir).expect("lock liberado apos o filho sair");
+        drop(journal);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

@@ -110,6 +110,20 @@ pub struct StreamChunk {
 pub enum OpenRouterError {
     #[error("timeout apos {0} ms")]
     Timeout(u64),
+    /// M6: timeout de CONEXAO (TCP/TLS) — nada foi enviado ao provedor,
+    /// portanto nao e consumo incerto.
+    #[error("timeout de conexao apos {0} ms")]
+    ConnectTimeout(u64),
+    /// M6: nenhum byte do corpo do stream dentro do limite ate o primeiro
+    /// token (medido do inicio da requisicao).
+    #[error("timeout ate o primeiro token apos {0} ms")]
+    FirstTokenTimeout(u64),
+    /// M6: inatividade de rede entre leituras do stream.
+    #[error("inatividade de {0} ms no stream")]
+    IdleTimeout(u64),
+    /// M6: teto absoluto da inferencia (do envio ao ultimo chunk).
+    #[error("timeout total apos {0} ms")]
+    TotalTimeout(u64),
     #[error("rate limit (429) esgotado; retry_after={retry_after:?}")]
     RateLimit { retry_after: Option<u64> },
     #[error("pagamento/credito recusado (402) — parar admissoes")]
@@ -158,6 +172,10 @@ impl OpenRouterError {
     pub fn code(&self) -> &'static str {
         match self {
             OpenRouterError::Timeout(_) => "RC_TIMEOUT",
+            OpenRouterError::ConnectTimeout(_) => "RC_TIMEOUT_CONNECT",
+            OpenRouterError::FirstTokenTimeout(_) => "RC_TIMEOUT_FIRST_TOKEN",
+            OpenRouterError::IdleTimeout(_) => "RC_TIMEOUT_IDLE",
+            OpenRouterError::TotalTimeout(_) => "RC_TIMEOUT_TOTAL",
             OpenRouterError::RateLimit { .. } => "RC_RATE_LIMIT",
             OpenRouterError::PaymentRequired => "RC_PAYMENT_REQUIRED",
             OpenRouterError::Auth(_) => "RC_AUTH",
@@ -182,9 +200,14 @@ impl OpenRouterError {
 
     /// O erro indica consumo possivelmente ja faturado?
     pub fn uncertain_charge(&self) -> bool {
+        // `ConnectTimeout` fica de fora: sem conexao estabelecida nada foi
+        // enviado ao provedor (custo zero, nao incerto).
         matches!(
             self,
             OpenRouterError::Timeout(_)
+                | OpenRouterError::FirstTokenTimeout(_)
+                | OpenRouterError::IdleTimeout(_)
+                | OpenRouterError::TotalTimeout(_)
                 | OpenRouterError::Provider { .. }
                 | OpenRouterError::StreamCut(_)
                 | OpenRouterError::MalformedJson(_)
@@ -196,6 +219,10 @@ impl OpenRouterError {
             self,
             OpenRouterError::RateLimit { .. }
                 | OpenRouterError::Timeout(_)
+                | OpenRouterError::ConnectTimeout(_)
+                | OpenRouterError::FirstTokenTimeout(_)
+                | OpenRouterError::IdleTimeout(_)
+                | OpenRouterError::TotalTimeout(_)
                 | OpenRouterError::Provider { .. }
         )
     }
@@ -373,7 +400,15 @@ impl Budget {
 pub struct OpenRouterConfig {
     pub base_url: String,
     pub api_key_env: String,
+    /// Teto ABSOLUTO de uma inferencia (do envio ao ultimo chunk).
     pub timeout: Duration,
+    /// M6: limite de conexao (TCP+TLS). Estourar aqui significa que NADA
+    /// foi enviado ao provedor.
+    pub connect_timeout: Duration,
+    /// M6: do inicio da requisicao ate o primeiro byte do corpo do stream.
+    pub first_token_timeout: Duration,
+    /// M6: inatividade maxima de rede entre leituras do stream.
+    pub idle_timeout: Duration,
     pub max_retries: u32,
     pub live_requests_enabled: bool,
     pub http_referer: Option<String>,
@@ -390,6 +425,9 @@ impl Default for OpenRouterConfig {
             base_url: "https://openrouter.ai/api/v1".into(),
             api_key_env: "OPENROUTER_API_KEY".into(),
             timeout: Duration::from_millis(60_000),
+            connect_timeout: Duration::from_millis(10_000),
+            first_token_timeout: Duration::from_millis(30_000),
+            idle_timeout: Duration::from_millis(30_000),
             max_retries: 2,
             live_requests_enabled: false,
             http_referer: None,
@@ -437,8 +475,11 @@ impl OpenRouterClient {
 
     pub fn with_key(cfg: OpenRouterConfig, budget: Budget, api_key: String) -> Result<Self> {
         Self::validate_base_url(&cfg.base_url)?;
+        // M6: o timeout global do reqwest foi removido (cortaria streams
+        // longos no meio). Os limites passaram a ser explicitos: conexao no
+        // builder; total/primeiro token/inatividade no codigo.
         let http = reqwest::Client::builder()
-            .timeout(cfg.timeout)
+            .connect_timeout(cfg.connect_timeout)
             .redirect(reqwest::redirect::Policy::none())
             .build()
             .map_err(|e| OpenRouterError::Transport(redact(&e.to_string())))?;
@@ -504,18 +545,33 @@ impl OpenRouterClient {
 
     /// Preflight sem custo de inferencia: GET /models.
     pub async fn list_models(&self) -> Result<Vec<ModelMetadata>> {
-        let resp = self
-            .http
-            .get(self.url("models"))
-            .bearer_auth(&self.api_key)
-            .send()
-            .await
-            .map_err(|e| OpenRouterError::Transport(redact(&e.to_string())))?;
+        let deadline = tokio::time::Instant::now() + self.cfg.timeout;
+        let total_ms = self.cfg.timeout.as_millis() as u64;
+        let resp = match tokio::time::timeout_at(
+            deadline,
+            self.http
+                .get(self.url("models"))
+                .bearer_auth(&self.api_key)
+                .send(),
+        )
+        .await
+        {
+            Err(_) => return Err(OpenRouterError::TotalTimeout(total_ms)),
+            Ok(Err(e)) => {
+                return Err(Self::map_transport(
+                    &e,
+                    self.cfg.connect_timeout,
+                    self.cfg.timeout,
+                ))
+            }
+            Ok(Ok(r)) => r,
+        };
         let status = resp.status();
-        let text = resp
-            .text()
-            .await
-            .map_err(|e| OpenRouterError::Transport(redact(&e.to_string())))?;
+        let text = match tokio::time::timeout_at(deadline, resp.text()).await {
+            Err(_) => return Err(OpenRouterError::TotalTimeout(total_ms)),
+            Ok(Err(e)) => return Err(OpenRouterError::Transport(redact(&e.to_string()))),
+            Ok(Ok(t)) => t,
+        };
         if !status.is_success() {
             return Err(Self::map_status(status.as_u16(), &text, None));
         }
@@ -529,6 +585,24 @@ impl OpenRouterClient {
             .iter()
             .filter_map(|m| serde_json::from_value::<ModelMetadata>(m.clone()).ok())
             .collect())
+    }
+
+    /// Classifica um erro de transporte (M6).
+    ///
+    /// Timeout de CONEXAO significa que nada foi enviado ao provedor: nao e
+    /// consumo incerto (a reserva fecha com custo zero).
+    fn map_transport(e: &reqwest::Error, connect: Duration, total: Duration) -> OpenRouterError {
+        if e.is_connect() {
+            if e.is_timeout() {
+                OpenRouterError::ConnectTimeout(connect.as_millis() as u64)
+            } else {
+                OpenRouterError::Transport(redact(&e.to_string()))
+            }
+        } else if e.is_timeout() {
+            OpenRouterError::TotalTimeout(total.as_millis() as u64)
+        } else {
+            OpenRouterError::Transport(redact(&e.to_string()))
+        }
     }
 
     fn map_status(status: u16, text: &str, retry_after: Option<u64>) -> OpenRouterError {
@@ -553,38 +627,45 @@ impl OpenRouterClient {
             .map_err(|_| OpenRouterError::Cancelled)?;
         let reserved = self.cfg.reserve_microusd_per_call;
         self.budget.try_reserve(reserved)?;
-        let sent = tokio::time::timeout(
-            self.cfg.timeout,
-            self.request("chat/completions", body).send(),
-        )
-        .await;
-        let resp = match sent {
-            Err(_) => {
-                self.budget.settle(reserved, None);
-                return Err(OpenRouterError::Timeout(self.cfg.timeout.as_millis() as u64));
-            }
-            Ok(Err(e)) => {
-                if e.is_timeout() {
+        // M6: teto ABSOLUTO da inferencia (envio + leitura do corpo).
+        let deadline = tokio::time::Instant::now() + self.cfg.timeout;
+        let total_ms = self.cfg.timeout.as_millis() as u64;
+        let resp =
+            match tokio::time::timeout_at(deadline, self.request("chat/completions", body).send())
+                .await
+            {
+                Err(_) => {
                     self.budget.settle(reserved, None);
-                    return Err(OpenRouterError::Timeout(self.cfg.timeout.as_millis() as u64));
+                    return Err(OpenRouterError::TotalTimeout(total_ms));
                 }
-                self.budget.settle(reserved, Some(0));
-                return Err(OpenRouterError::Transport(redact(&e.to_string())));
-            }
-            Ok(Ok(r)) => r,
-        };
+                Ok(Err(e)) => {
+                    let err = Self::map_transport(&e, self.cfg.connect_timeout, self.cfg.timeout);
+                    if err.uncertain_charge() {
+                        self.budget.settle(reserved, None);
+                    } else {
+                        self.budget.settle(reserved, Some(0));
+                    }
+                    return Err(err);
+                }
+                Ok(Ok(r)) => r,
+            };
         let status = resp.status();
         let retry_after = resp
             .headers()
             .get(reqwest::header::RETRY_AFTER)
             .and_then(|v| v.to_str().ok())
             .and_then(|v| v.trim().parse::<u64>().ok());
-        let text = match resp.text().await {
-            Ok(t) => t,
-            Err(e) => {
+        let text = match tokio::time::timeout_at(deadline, resp.text()).await {
+            Err(_) => {
+                self.budget.settle(reserved, None);
+                return Err(OpenRouterError::TotalTimeout(total_ms));
+            }
+            Ok(Err(e)) => {
+                // corpo interrompido depois do envio: consumo incerto.
                 self.budget.settle(reserved, None);
                 return Err(OpenRouterError::Transport(redact(&e.to_string())));
             }
+            Ok(Ok(t)) => t,
         };
         if !status.is_success() {
             let err = Self::map_status(status.as_u16(), &text, retry_after);
@@ -660,19 +741,28 @@ impl OpenRouterClient {
             // M8: pede usage no stream — sem isso o custo fica desconhecido.
             obj.insert("stream_options".into(), json!({"include_usage": true}));
         }
-        let resp = match tokio::time::timeout(
-            self.cfg.timeout,
+        // M6: `started` ancora os limites do stream (primeiro token,
+        // inatividade e total) no inicio da requisicao.
+        let started = tokio::time::Instant::now();
+        let first_ms = self.cfg.first_token_timeout.as_millis() as u64;
+        let resp = match tokio::time::timeout_at(
+            started + self.cfg.first_token_timeout,
             self.request("chat/completions", &body).send(),
         )
         .await
         {
             Err(_) => {
                 self.budget.settle(reserved, None);
-                return Err(OpenRouterError::Timeout(self.cfg.timeout.as_millis() as u64));
+                return Err(OpenRouterError::FirstTokenTimeout(first_ms));
             }
             Ok(Err(e)) => {
-                self.budget.settle(reserved, Some(0));
-                return Err(OpenRouterError::Transport(redact(&e.to_string())));
+                let err = Self::map_transport(&e, self.cfg.connect_timeout, self.cfg.timeout);
+                if err.uncertain_charge() {
+                    self.budget.settle(reserved, None);
+                } else {
+                    self.budget.settle(reserved, Some(0));
+                }
+                return Err(err);
             }
             Ok(Ok(r)) => r,
         };
@@ -699,6 +789,12 @@ impl OpenRouterClient {
             reserved,
             permit,
             req.model.clone(),
+            StreamTimeouts {
+                first_token: self.cfg.first_token_timeout,
+                idle: self.cfg.idle_timeout,
+                total: self.cfg.timeout,
+            },
+            started,
         ))
     }
 
@@ -743,6 +839,17 @@ impl Drop for ChatStream {
     }
 }
 
+/// Limites de tempo do stream (M6).
+#[derive(Debug, Clone, Copy)]
+pub struct StreamTimeouts {
+    /// Do inicio da requisicao ate o primeiro byte do corpo.
+    pub first_token: Duration,
+    /// Inatividade maxima de rede entre leituras.
+    pub idle: Duration,
+    /// Teto absoluto da inferencia.
+    pub total: Duration,
+}
+
 impl ChatStream {
     fn new(
         resp: reqwest::Response,
@@ -750,6 +857,8 @@ impl ChatStream {
         reserved_micro: u64,
         permit: tokio::sync::OwnedSemaphorePermit,
         requested_model: String,
+        timeouts: StreamTimeouts,
+        started: tokio::time::Instant,
     ) -> Self {
         let buffer = String::new();
         let finished = false;
@@ -761,9 +870,64 @@ impl ChatStream {
         let saw_cost = Arc::new(AtomicBool::new(false));
         let cost_writer = observed_cost.clone();
         let saw_writer = saw_cost.clone();
-        let stream = resp.bytes_stream();
+        let body = resp.bytes_stream();
+        // M6: limites de tempo aplicados por LEITURA de rede. `first_token`
+        // = do inicio da requisicao ate o primeiro byte do corpo; `idle` =
+        // inatividade entre leituras; `total` = teto absoluto.
+        // `Box::pin` mantém o adaptador `Unpin` para o `next()` do
+        // desdobramento seguinte.
+        let timed = Box::pin(futures_util::stream::unfold(
+            (body, false, started),
+            move |(mut body, mut first_seen, mut last)| async move {
+                use futures_util::StreamExt;
+                let now = tokio::time::Instant::now();
+                let total_deadline = started + timeouts.total;
+                if now >= total_deadline {
+                    return Some((
+                        Err(OpenRouterError::TotalTimeout(
+                            timeouts.total.as_millis() as u64
+                        )),
+                        (body, first_seen, last),
+                    ));
+                }
+                let wait = if first_seen {
+                    last + timeouts.idle
+                } else {
+                    started + timeouts.first_token
+                };
+                let deadline = if wait < total_deadline {
+                    wait
+                } else {
+                    total_deadline
+                };
+                match tokio::time::timeout_at(deadline, body.next()).await {
+                    Err(_) => {
+                        let err = if tokio::time::Instant::now() >= total_deadline {
+                            OpenRouterError::TotalTimeout(timeouts.total.as_millis() as u64)
+                        } else if first_seen {
+                            OpenRouterError::IdleTimeout(timeouts.idle.as_millis() as u64)
+                        } else {
+                            OpenRouterError::FirstTokenTimeout(
+                                timeouts.first_token.as_millis() as u64
+                            )
+                        };
+                        Some((Err(err), (body, first_seen, last)))
+                    }
+                    Ok(Some(Ok(bytes))) => {
+                        first_seen = true;
+                        last = tokio::time::Instant::now();
+                        Some((Ok(bytes), (body, first_seen, last)))
+                    }
+                    Ok(Some(Err(e))) => Some((
+                        Err(OpenRouterError::StreamCut(redact(&e.to_string()))),
+                        (body, first_seen, last),
+                    )),
+                    Ok(None) => None,
+                }
+            },
+        ));
         let inner = futures_util::stream::unfold(
-            (stream, buffer, finished, last_id, last_usage, pending),
+            (timed, buffer, finished, last_id, last_usage, pending),
             move |(
                 mut stream,
                 mut buffer,
@@ -926,8 +1090,10 @@ impl ChatStream {
                                     ));
                                 }
                                 finished = true;
+                                // M6: o erro ja vem tipado do adaptador de
+                                // tempo (timeout) ou e um corte de stream.
                                 return Some((
-                                    Err(OpenRouterError::StreamCut(redact(&e.to_string()))),
+                                    Err(e),
                                     (stream, buffer, finished, last_id, last_usage, pending),
                                 ));
                             }
@@ -1281,5 +1447,40 @@ mod tests {
     fn live_calls_are_disabled_by_default() {
         let cfg = OpenRouterConfig::default();
         assert!(!cfg.live_requests_enabled);
+    }
+
+    /// M6: os quatro limites de tempo sao distintos e classificaveis.
+    #[test]
+    fn timeout_kinds_are_distinct_and_typed() {
+        assert_eq!(
+            OpenRouterError::ConnectTimeout(1).code(),
+            "RC_TIMEOUT_CONNECT"
+        );
+        assert_eq!(
+            OpenRouterError::FirstTokenTimeout(1).code(),
+            "RC_TIMEOUT_FIRST_TOKEN"
+        );
+        assert_eq!(OpenRouterError::IdleTimeout(1).code(), "RC_TIMEOUT_IDLE");
+        assert_eq!(OpenRouterError::TotalTimeout(1).code(), "RC_TIMEOUT_TOTAL");
+        // Sem conexao estabelecida nada foi enviado: custo zero, nao incerto.
+        assert!(!OpenRouterError::ConnectTimeout(1).uncertain_charge());
+        // Depois do envio, o consumo e incerto (cobra a reserva integral).
+        assert!(OpenRouterError::FirstTokenTimeout(1).uncertain_charge());
+        assert!(OpenRouterError::IdleTimeout(1).uncertain_charge());
+        assert!(OpenRouterError::TotalTimeout(1).uncertain_charge());
+        assert!(OpenRouterError::ConnectTimeout(1).retryable());
+        assert!(OpenRouterError::FirstTokenTimeout(1).retryable());
+        assert!(OpenRouterError::IdleTimeout(1).retryable());
+        assert!(OpenRouterError::TotalTimeout(1).retryable());
+    }
+
+    /// M6: os defaults sao distintos (conexao < primeiro token <= total).
+    #[test]
+    fn default_timeouts_are_distinct() {
+        let cfg = OpenRouterConfig::default();
+        assert!(cfg.connect_timeout < cfg.first_token_timeout);
+        assert!(cfg.first_token_timeout <= cfg.timeout);
+        assert!(cfg.idle_timeout <= cfg.timeout);
+        assert!(cfg.connect_timeout > Duration::from_millis(0));
     }
 }

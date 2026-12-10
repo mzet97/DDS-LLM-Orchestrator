@@ -260,12 +260,12 @@
       "requirement": "seguranca validada",
       "command": "python specs/experimental-readiness/tools/check_workflow_policy.py --self-test",
       "expected_result": "politica de workflow imutavel verificada e itens de seguranca de M6 fechados",
-      "actual_result": "politica do security.yml validada localmente pelo verificador equivalente (24 padroes, 5 controles negativos); sem Git Bash para Z:, o script shell nao roda neste host",
+      "actual_result": "politica do security.yml validada localmente pelo verificador equivalente (24 padroes, 5 controles negativos); timeouts distintos implementados e testados offline (43 lib + 24 mock_server); lock do journal verificado no Windows entre processos (16 testes); telemetria do caminho cloud sem writers DDS (inspecao)",
       "timestamp": "2026-12-09",
-      "evidence_path": "specs/experimental-readiness/CI_SECURITY_REPORT.md, specs/experimental-readiness/tools/check_workflow_policy.py",
+      "evidence_path": "specs/experimental-readiness/CI_SECURITY_REPORT.md, specs/experimental-readiness/M6_ROBUSTNESS_REPORT.md, specs/experimental-readiness/tools/check_workflow_policy.py",
       "git_commit": "pendente",
       "status": "BLOCKED",
-      "limitations": "itens de M6 ainda abertos: lock do journal no Windows, timeouts distintos (conexao/primeiro token/inatividade/total), telemetria sem writers no caminho cloud; execucao real do CI pendente"
+      "limitations": "execucao real do CI pendente; ConnectTimeout nao e exercitado offline (loopback devolve connection refused); nenhum run contra provedor real"
     },
     {
       "gate_id": "FIX23",

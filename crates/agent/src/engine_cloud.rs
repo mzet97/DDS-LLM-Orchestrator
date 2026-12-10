@@ -215,7 +215,13 @@ fn record_telemetry(
 
 fn map_err(e: OpenRouterError) -> EngineError {
     match e {
-        OpenRouterError::Timeout(ms) => EngineError::Timeout(ms),
+        // M6: os quatro limites de tempo do cliente continuam sendo
+        // timeout para o engine (o tipo fino fica na telemetria).
+        OpenRouterError::Timeout(ms)
+        | OpenRouterError::ConnectTimeout(ms)
+        | OpenRouterError::FirstTokenTimeout(ms)
+        | OpenRouterError::IdleTimeout(ms)
+        | OpenRouterError::TotalTimeout(ms) => EngineError::Timeout(ms),
         OpenRouterError::Auth(_) | OpenRouterError::MissingApiKey(_) => {
             EngineError::ModelUnavailable(e.to_string())
         }
@@ -249,8 +255,10 @@ impl Engine for CloudEngine {
             let mut stream = match client.chat_stream(&chat_req).await {
                 Ok(s) => s,
                 Err(e) => {
+                    // M6: a telemetria guarda o codigo tipado do cliente
+                    // (`RC_TIMEOUT_IDLE`, ...), nao apenas "timeout".
+                    tele.failure = Some(format!("{}: {}", e.code(), e));
                     let err = map_err(e);
-                    tele.failure = Some(err.to_string());
                     tele.total_ms = started.elapsed().as_millis() as u64;
                     record_telemetry(&sink, &jsonl, &request_id, tele);
                     let _ = tx.send(Err(err)).await;
@@ -309,8 +317,8 @@ impl Engine for CloudEngine {
                         }
                     }
                     Err(e) => {
+                        tele.failure = Some(format!("{}: {}", e.code(), e));
                         let err = map_err(e);
-                        tele.failure = Some(err.to_string());
                         let _ = tx.send(Err(err)).await;
                         break;
                     }
