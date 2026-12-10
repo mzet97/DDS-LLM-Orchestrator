@@ -72,6 +72,9 @@ pub struct AgentDds {
     /// T-900 (V06): tasks laya1- que chegaram ANTES de Plan/State (barreira
     /// incompleta) — re-checadas pelo sweeper até completar ou vencer.
     deferred: std::sync::Mutex<Vec<dds_contract::generated::dds_llm_orchestrator::Task>>,
+    /// M3: coalescência de deltas do streaming (`None` = um chunk por delta,
+    /// comportamento histórico).
+    coalescing: Option<crate::coalesce::CoalescingConfig>,
 }
 
 impl AgentDds {
@@ -106,6 +109,7 @@ impl AgentDds {
             writer_pool: Arc::new(writer_pool),
             adaptive: None,
             deferred: std::sync::Mutex::new(Vec::new()),
+            coalescing: None,
         })
     }
 
@@ -118,6 +122,13 @@ impl AgentDds {
 
     pub fn adaptive(&self) -> Option<&Arc<crate::adaptive::AdaptiveBarrier>> {
         self.adaptive.as_ref()
+    }
+
+    /// M3: liga a coalescência de deltas (builder). Sem isso, um chunk por
+    /// delta — comportamento histórico.
+    pub fn with_coalescing(mut self, cfg: crate::coalesce::CoalescingConfig) -> Self {
+        self.coalescing = Some(cfg);
+        self
     }
 
     /// Filtro combinado: legado + barreira (se ativa). Usado ANTES do
@@ -528,47 +539,92 @@ impl AgentDds {
         let mut failed: Option<String> = None;
         let mut final_ack = None;
 
+        // M3: com coalescência, a numeração publicada é própria e contígua a
+        // partir de 0; o `is_final` sai só no encerramento.
+        let mut coalescer = self
+            .coalescing
+            .map(|cfg| crate::coalesce::Coalescer::new(cfg, Instant::now()));
+
         while let Some(chunk_result) = stream.next().await {
             match chunk_result {
                 Ok(chunk) => {
-                    let out = TaskOutput {
-                        task_id: task_id.clone(),
-                        seq_num: chunk.seq_num,
-                        content: chunk.content,
-                        is_final: chunk.is_final,
-                        // T-820-09: campo i32 unificado do IDL — valores do
-                        // enum canônico `orch_common::FinishReason`
-                        // (FR_COMPLETION=1), não literais soltos.
-                        finish_reason: if chunk.is_final {
-                            i32::from(orch_common::FinishReason::Completion)
-                        } else {
-                            i32::from(orch_common::FinishReason::None)
-                        },
-                        agent_id: self.agent.config.agent_id.clone(),
-                        token_count: chunk.tokens_completion,
-                        emitted_at_ns: now_ns(),
+                    let emitted = match coalescer.as_mut() {
+                        Some(c) => c.push(&chunk.content, chunk.tokens_completion, Instant::now()),
+                        None => vec![crate::coalesce::Emitted {
+                            content: chunk.content,
+                            seq_num: chunk.seq_num,
+                            is_final: chunk.is_final,
+                            token_count: chunk.tokens_completion,
+                        }],
                     };
-                    if out.is_final {
-                        // Chunk final: exige ack do dds_write (RUST-PROTO-005).
-                        match self.writer_pool.submit_with_ack(out) {
-                            Ok(rx) => final_ack = Some(rx),
-                            Err(e) => {
-                                let error = format!("falha ao enfileirar output final DDS: {e}");
-                                tracing::warn!(task_id, error = %error, "backpressure no pool de outputs");
-                                failed = Some(error);
-                                break;
+                    for e in emitted {
+                        let out = TaskOutput {
+                            task_id: task_id.clone(),
+                            seq_num: e.seq_num,
+                            content: e.content,
+                            is_final: e.is_final,
+                            // T-820-09: campo i32 unificado do IDL — valores do
+                            // enum canônico `orch_common::FinishReason`
+                            // (FR_COMPLETION=1), não literais soltos.
+                            finish_reason: if e.is_final {
+                                i32::from(orch_common::FinishReason::Completion)
+                            } else {
+                                i32::from(orch_common::FinishReason::None)
+                            },
+                            agent_id: self.agent.config.agent_id.clone(),
+                            token_count: e.token_count,
+                            emitted_at_ns: now_ns(),
+                        };
+                        if out.is_final {
+                            // Chunk final: exige ack do dds_write (RUST-PROTO-005).
+                            match self.writer_pool.submit_with_ack(out) {
+                                Ok(rx) => final_ack = Some(rx),
+                                Err(e) => {
+                                    let error =
+                                        format!("falha ao enfileirar output final DDS: {e}");
+                                    tracing::warn!(task_id, error = %error, "backpressure no pool de outputs");
+                                    failed = Some(error);
+                                    break;
+                                }
                             }
+                        } else if let Err(e) = self.writer_pool.submit(WriteRequest::Output(out)) {
+                            let error = format!("falha ao enfileirar output DDS: {e}");
+                            tracing::warn!(task_id, error = %error, "backpressure no pool de outputs");
+                            failed = Some(error);
+                            break;
                         }
-                    } else if let Err(e) = self.writer_pool.submit(WriteRequest::Output(out)) {
-                        let error = format!("falha ao enfileirar output DDS: {e}");
-                        tracing::warn!(task_id, error = %error, "backpressure no pool de outputs");
-                        failed = Some(error);
+                    }
+                    if failed.is_some() {
                         break;
                     }
                 }
                 Err(e) => {
                     failed = Some(e.to_string());
                     break;
+                }
+            }
+        }
+
+        // M3: encerramento da coalescência — publica o resto com `is_final`.
+        if failed.is_none() {
+            if let Some(c) = coalescer.as_mut() {
+                if let Some(last) = c.finish() {
+                    let out = TaskOutput {
+                        task_id: task_id.clone(),
+                        seq_num: last.seq_num,
+                        content: last.content,
+                        is_final: true,
+                        finish_reason: i32::from(orch_common::FinishReason::Completion),
+                        agent_id: self.agent.config.agent_id.clone(),
+                        token_count: last.token_count,
+                        emitted_at_ns: now_ns(),
+                    };
+                    match self.writer_pool.submit_with_ack(out) {
+                        Ok(rx) => final_ack = Some(rx),
+                        Err(e) => {
+                            failed = Some(format!("falha ao enfileirar output final DDS: {e}"));
+                        }
+                    }
                 }
             }
         }

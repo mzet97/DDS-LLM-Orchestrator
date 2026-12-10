@@ -11,6 +11,7 @@
 
 pub mod adaptive;
 pub mod claim;
+pub mod coalesce;
 pub mod engine;
 pub mod engine_cloud;
 pub mod engine_http;

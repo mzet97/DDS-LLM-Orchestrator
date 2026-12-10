@@ -135,6 +135,20 @@ struct Args {
     /// Perfil financeiro no ledger (development | smoke | pilot | confirmatory).
     #[arg(long, default_value = "development")]
     ledger_profile: String,
+
+    /// M3: liga a coalescência de deltas do streaming (default OFF — um chunk
+    /// por delta, comportamento histórico).
+    #[arg(long, default_value_t = false)]
+    coalesce_outputs: bool,
+    /// Tamanho-alvo de um chunk publicado (bytes).
+    #[arg(long, default_value_t = 4_096)]
+    coalesce_target_bytes: usize,
+    /// Teto de um chunk publicado (bytes).
+    #[arg(long, default_value_t = 16_384)]
+    coalesce_max_bytes: usize,
+    /// Janela máxima sem flush (ms).
+    #[arg(long, default_value_t = 25)]
+    coalesce_flush_ms: u64,
 }
 
 /// Restrição de provedor EFETIVA: o default acompanha o engine e a
@@ -239,6 +253,22 @@ async fn main() -> Result<()> {
         "agent iniciando (DDS)"
     );
 
+    // M3: coalescência de deltas (opt-in).
+    let coalescing = if args.coalesce_outputs {
+        Some(agent::coalesce::CoalescingConfig {
+            flush_first_delta: true,
+            target_chunk_bytes: args.coalesce_target_bytes,
+            max_chunk_bytes: args.coalesce_max_bytes,
+            flush_interval: std::time::Duration::from_millis(args.coalesce_flush_ms),
+        })
+    } else {
+        None
+    };
+    let with_coalescing = |rt: AgentDds| match coalescing {
+        Some(cfg) => rt.with_coalescing(cfg),
+        None => rt,
+    };
+
     #[cfg(feature = "security")]
     let runtime = {
         use std::path::PathBuf;
@@ -254,10 +284,12 @@ async fn main() -> Result<()> {
         } else {
             None
         };
-        Arc::new(AgentDds::new_with_security(config, security)?)
+        Arc::new(with_coalescing(AgentDds::new_with_security(
+            config, security,
+        )?))
     };
     #[cfg(not(feature = "security"))]
-    let runtime = Arc::new(AgentDds::new(config)?);
+    let runtime = Arc::new(with_coalescing(AgentDds::new(config)?));
 
     // T-900-M3-02: modo adaptativo OPT-IN — barreira + feeders + auto-anúncio.
     #[cfg(feature = "dds")]
@@ -286,7 +318,7 @@ async fn main() -> Result<()> {
             args.catalog_revision,
         ));
         // AgentDds não é Clone: recria o runtime base e aplica a barreira.
-        let rt = AgentDds::new(adaptive_config.clone())?.with_adaptive(barrier);
+        let rt = with_coalescing(AgentDds::new(adaptive_config.clone())?.with_adaptive(barrier));
         Some((Arc::new(rt), announcer))
     } else {
         None
