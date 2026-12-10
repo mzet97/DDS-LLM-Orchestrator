@@ -121,7 +121,7 @@
       "evidence_path": "specs/experimental-readiness/O4B_REGRESSION_EVIDENCE.md (secao 6), crates/workflow-engine/src/journal.rs, crates/workflow-engine/src/runtime.rs",
       "git_commit": "pendente",
       "status": "BLOCKED",
-      "limitations": "o runtime nao tem fixture em processo: o drain nao tem teste de ponta a ponta (falta injecao de crash entre a decisao terminal e a publicacao); a identidade de tentativa no requeue (FIX09) continua aberta"
+      "limitations": "o teste de ponta a ponta do drain simula o crash em processo (journal fechado com a entrada pendente), nao um kill de processo real; a identidade de tentativa no requeue (FIX09) continua aberta e depende de decisao do autor"
     },
     {
       "gate_id": "FIX11",

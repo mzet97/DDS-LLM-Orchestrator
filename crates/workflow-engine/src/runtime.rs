@@ -1692,6 +1692,100 @@ mod tests {
         assert!(!is_obsolete_retry(1, 2));
     }
 
+    /// FIX10 — drain do outbox de ponta a ponta: um crash entre a decisão
+    /// terminal e a publicação deixa entradas PENDENTES no journal; o
+    /// processo seguinte recupera o workflow e o drain publica o que ficou
+    /// pendente (at-least-once), sem republicar depois.
+    #[cfg(feature = "dds")]
+    #[tokio::test]
+    async fn outbox_drain_publishes_pending_state_after_recovery() {
+        let dir = std::env::temp_dir().join(format!("wf-drain-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+
+        let deadline_ns = now_ns() + 3_600_000_000_000;
+        let plan_json = serde_json::json!({
+            "planner_id": "direct",
+            "planner_revision": "v1",
+            "planner_tokens": 0,
+            "nodes": [{
+                "node_id": "a",
+                "kind": "inference",
+                "required_capabilities": [],
+                "model_id": "m",
+                "target_agent_id": "",
+                "prompt_template": "oi",
+                "dependencies": [],
+                "output_names": ["out"],
+                "inputs": [],
+                "max_attempts": 1,
+                "max_tokens": 16,
+                "max_output_bytes": 1024,
+                "deadline_ns": deadline_ns,
+                "priority": 5,
+                "side_effect_key": ""
+            }]
+        })
+        .to_string();
+
+        // 1) "processo anterior": decisão terminal gravada (journal) e
+        //    entrada de outbox PENDENTE — a publicação não chegou a sair.
+        {
+            let j = Journal::open(&dir).unwrap();
+            j.admit_workflow(
+                "wf-d", "req-1", "dec-1", "hash-1", "accept", 1_000, 100, "prompt", 1, 9, 1, 1, 1,
+                1, "",
+            )
+            .unwrap();
+            let hash = format!("{:x}", Sha256::digest(plan_json.as_bytes()));
+            j.save_plan("wf-d", 1, &hash, &plan_json).unwrap();
+            j.outbox_append(
+                &|_| Ok(()),
+                "wf-d",
+                "publish_state",
+                r#"{"node":"a","status":"done"}"#,
+            )
+            .unwrap();
+            assert_eq!(j.outbox_pending().unwrap().len(), 1);
+        } // journal fechado = crash simulado
+
+        // 2) "processo novo": runtime recupera e drena.
+        let ds = Arc::new(dds_dataspace::in_memory::InMemoryDataSpace::new());
+        let ws = Arc::new(dds_dataspace::workflow_space::InMemoryWorkflowSpace::new(
+            dds_dataspace::workflow_space::WorkflowSpaceLimits::default(),
+        ));
+        let journal = Journal::open(&dir).unwrap();
+        let mut rt = EngineRuntime::new(
+            ds,
+            ws.clone(),
+            journal,
+            Box::new(crate::engine::DirectTemplatePlanner),
+            RuntimeConfig::default(),
+        );
+
+        let recovered = rt.recover_from_journal().await.unwrap();
+        assert_eq!(recovered, 1, "o workflow tem de ser recuperado do journal");
+
+        // Antes do drain NADA foi publicado: a decisão ficou só no journal.
+        assert!(
+            ws.read_state("wf-d", 1).await.unwrap().is_none(),
+            "nao deveria haver projecao de estado antes do drain"
+        );
+
+        let published = rt.drain_outbox().await.unwrap();
+        assert_eq!(published, 1, "a entrada pendente tem de ser publicada");
+
+        let state = ws.read_state("wf-d", 1).await.unwrap();
+        assert!(
+            state.is_some(),
+            "a projeção de estado tem de existir no espaço de workflow"
+        );
+
+        // at-least-once: o segundo drain não republica nada
+        assert_eq!(rt.drain_outbox().await.unwrap(), 0);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// M4: o formato é o MESMO dos baselines
     /// (`baselines/systems/assembly.py::build_messages`): system + `ENTRADA`
     /// + uma mensagem por saída anterior, na ordem.

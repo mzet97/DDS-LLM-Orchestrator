@@ -83,10 +83,21 @@ nunca era publicada — o observador ficava sem desfecho.
 `supersede_marks_only_the_given_kind_of_the_workflow`); suíte com
 `--features dds` → parity 1 + streaming 10, 0 falhas.
 
-**Não verificado:** não existe fixture em processo do `EngineRuntime` (os
-testes do runtime cobrem funções puras), então o drain **não tem teste de
-ponta a ponta** — falta a injeção de crash entre a decisão terminal e a
-publicação. FIX10 segue BLOCKED até essa evidência.
+**Teste de ponta a ponta (2026-12-09):**
+`runtime::tests::outbox_drain_publishes_pending_state_after_recovery`
+(feature `dds`) simula o crash: um journal é populado com admissão + plano
+persistido + uma entrada `publish_state` **pendente** e depois fechado; um
+`EngineRuntime` novo (com `InMemoryDataSpace` + `InMemoryWorkflowSpace`)
+recupera o workflow, verifica que **nada** foi publicado antes do drain,
+drena (1 entrada publicada), confirma que a projeção de estado existe no
+espaço de workflow e que o segundo drain retorna 0 (at-least-once, sem
+republicar). Evidência: `cargo test -p workflow-engine --features dds --lib`
+→ 58 testes, 0 falhas; clippy limpo.
+
+**Ressalva:** o crash é simulado em processo (fechamento do journal com a
+entrada pendente), não um `kill` de processo real — o que exercita o caminho
+de recuperação e o drain, não a durabilidade do arquivo sob morte abrupta
+(essa é coberta pelos testes de lock/reopen do journal).
 
 ## 8. Variante com desfecho afirmado e o limite do republisher (2026-12-09)
 
