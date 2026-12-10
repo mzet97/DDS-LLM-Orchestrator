@@ -883,7 +883,102 @@ impl<DS: DataSpaceApi, WS: WorkflowSpaceApi> EngineRuntime<DS, WS> {
                 _ => {}
             }
         }
+        // FIX10: confirmações terminais gravadas no journal são publicadas
+        // pelo outbox (at-least-once), inclusive as que ficaram pendentes
+        // antes de um restart.
+        self.drain_outbox().await?;
         Ok(handled)
+    }
+
+    /// FIX10: drena o outbox — a publicação sai do JOURNAL, não da memória.
+    ///
+    /// `publish_state`: republica o estado ATUAL do workflow (revisão nova e
+    /// monotônica) e só então marca a entrada. Um crash entre a decisão
+    /// terminal (`on_done`/`on_failed`, que já gravou journal + outbox) e a
+    /// publicação deixa a entrada pendente; o drain seguinte — inclusive
+    /// depois de um restart — completa a confirmação terminal.
+    ///
+    /// `publish_task`: a entrada só é marcada quando a task correspondente já
+    /// está no mesh. Quem publica task é o scheduler (que republica nós
+    /// prontos após o recovery); o drain não duplica esse papel.
+    ///
+    /// Kind desconhecido fica pendente — nada é marcado em silêncio.
+    pub async fn drain_outbox(&mut self) -> Result<usize, RuntimeError> {
+        let pending = self.journal.outbox_pending()?;
+        if pending.is_empty() {
+            return Ok(0);
+        }
+        let mesh: std::collections::HashSet<String> = self
+            .dataspace
+            .all_tasks()
+            .await?
+            .into_iter()
+            .map(|t| t.task_id.to_string())
+            .collect();
+        let mut published = 0;
+        // Uma projeção por workflow por drain: as demais entradas de estado
+        // do mesmo workflow são supersedidas por ela.
+        let mut state_done: std::collections::HashSet<String> = std::collections::HashSet::new();
+        for (seq, wf, kind, payload) in pending {
+            match kind.as_str() {
+                "publish_state" => {
+                    if !self.workflows.contains_key(&wf) {
+                        continue; // ainda não reidratado: tenta no próximo drain
+                    }
+                    if !state_done.insert(wf.clone()) {
+                        self.journal.outbox_mark_published(seq)?;
+                        published += 1;
+                        continue;
+                    }
+                    let status = {
+                        let wfr = &self.workflows[&wf];
+                        let all_done =
+                            !wfr.state.nodes.is_empty() && wfr.state.nodes.values().all(|p| p.done);
+                        if wfr.failed_reason.is_some() {
+                            5 // WS_FAILED
+                        } else if all_done {
+                            4 // WS_COMPLETED
+                        } else {
+                            3 // WS_RUNNING
+                        }
+                    };
+                    self.publish_state(&wf, status).await?;
+                    self.journal.outbox_mark_published(seq)?;
+                    published += 1;
+                }
+                "publish_task" => {
+                    let task_id = serde_json::from_str::<serde_json::Value>(&payload)
+                        .ok()
+                        .and_then(|v| {
+                            v.get("task_id")
+                                .and_then(|t| t.as_str())
+                                .map(str::to_string)
+                        });
+                    match task_id {
+                        Some(tid) if mesh.contains(&tid) => {
+                            self.journal.outbox_mark_published(seq)?;
+                            published += 1;
+                        }
+                        _ => {
+                            tracing::debug!(
+                                seq,
+                                wf,
+                                payload,
+                                "outbox: publish_task pendente (o scheduler republica)"
+                            );
+                        }
+                    }
+                }
+                other => {
+                    tracing::warn!(
+                        seq,
+                        kind = other,
+                        "outbox: kind desconhecido; entrada fica pendente"
+                    );
+                }
+            }
+        }
+        Ok(published)
     }
 
     /// Sweeper: tentativas que não terminaram antes do prazo → IN_DOUBT
@@ -1140,7 +1235,23 @@ impl<DS: DataSpaceApi, WS: WorkflowSpaceApi> EngineRuntime<DS, WS> {
         Ok(())
     }
 
+    /// Publica a projeção de estado e, com sucesso, marca como publicadas
+    /// as entradas `publish_state` pendentes do workflow (FIX10): a
+    /// projeção mais recente SUPERSEDE as anteriores, então o drain do
+    /// outbox só republica o que ficou pendente por crash.
     async fn publish_state(&mut self, wf: &str, status: i32) -> Result<(), RuntimeError> {
+        self.publish_state_projection(wf, status).await?;
+        if let Err(e) = self.journal.outbox_supersede(wf, "publish_state") {
+            tracing::warn!(wf, error = %e, "outbox: falha ao marcar publish_state");
+        }
+        Ok(())
+    }
+
+    async fn publish_state_projection(
+        &mut self,
+        wf: &str,
+        status: i32,
+    ) -> Result<(), RuntimeError> {
         // Revisão de estado DURÁVEL (journal): cada projeção publica uma
         // revisão nova e um restart nunca reutiliza uma revisão anterior
         // (mesma revisão com conteúdo diferente = conflito no WorkflowSpace).

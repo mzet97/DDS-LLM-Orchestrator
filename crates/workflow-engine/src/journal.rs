@@ -862,6 +862,43 @@ impl Journal {
         Ok(())
     }
 
+    /// Entradas do outbox ainda não publicadas (FIX10):
+    /// `(seq, workflow_id, kind, payload)` em ordem de inserção.
+    ///
+    /// Existe para o drain ASSÍNCRONO do runtime: a publicação sai do
+    /// journal (at-least-once) e só depois a entrada é marcada.
+    pub fn outbox_pending(&self) -> Result<Vec<(i64, String, String, String)>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT seq, workflow_id, kind, payload FROM outbox
+             WHERE published_ns IS NULL ORDER BY seq",
+        )?;
+        let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?;
+        let mut out = Vec::new();
+        for r in rows {
+            out.push(r?);
+        }
+        Ok(out)
+    }
+
+    /// Marca uma entrada do outbox como publicada (FIX10). A marcação só
+    /// acontece DEPOIS do publish externo ter retornado Ok.
+    pub fn outbox_mark_published(&self, seq: i64) -> Result<()> {
+        self.conn
+            .execute("UPDATE outbox SET published_ns = 1 WHERE seq = ?1", [seq])?;
+        Ok(())
+    }
+
+    /// Marca como publicadas TODAS as entradas `kind` pendentes de um
+    /// workflow (FIX10): uma projeção de estado mais recente SUPERSEDE as
+    /// anteriores, então publicar de novo seria tráfego redundante.
+    pub fn outbox_supersede(&self, workflow_id: &str, kind: &str) -> Result<usize> {
+        Ok(self.conn.execute(
+            "UPDATE outbox SET published_ns = 1
+             WHERE workflow_id = ?1 AND kind = ?2 AND published_ns IS NULL",
+            rusqlite::params![workflow_id, kind],
+        )?)
+    }
+
     /// Drena o outbox pendente (publicação for a tx; marca published).
     pub fn outbox_drain(&self, mut publish: impl FnMut(&str, &str) -> Result<()>) -> Result<usize> {
         let mut stmt = self.conn.prepare(
@@ -1265,6 +1302,101 @@ mod tests {
             Journal::open(&dir),
             Err(JournalError::Sqlite(_)) | Err(JournalError::Corrupted(_))
         ));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// FIX10: publicar a projeção de estado SUPERSEDE as entradas
+    /// `publish_state` pendentes do workflow — e não as de outro kind.
+    #[test]
+    fn supersede_marks_only_the_given_kind_of_the_workflow() {
+        let dir = tmp("supersede");
+        let j = Journal::open(&dir).unwrap();
+        j.admit_workflow(
+            "wf", "r", "d", "h", "accept", 1000, 100, "prompt", 1, 9, 1, 1, 1, 1, "",
+        )
+        .unwrap();
+        j.outbox_append(&|_| Ok(()), "wf", "publish_state", "{\"a\":1}")
+            .unwrap();
+        j.outbox_append(&|_| Ok(()), "wf", "publish_state", "{\"b\":2}")
+            .unwrap();
+        j.outbox_append(&|_| Ok(()), "wf", "publish_task", "{\"task_id\":\"t\"}")
+            .unwrap();
+        j.outbox_append(&|_| Ok(()), "outro", "publish_state", "{}")
+            .unwrap();
+
+        let n = j.outbox_supersede("wf", "publish_state").unwrap();
+        assert_eq!(n, 2, "as duas entradas de estado do workflow");
+        let pending = j.outbox_pending().unwrap();
+        assert_eq!(pending.len(), 2, "task e outro workflow seguem pendentes");
+        assert!(pending.iter().all(|(seq, _, _, _)| *seq > 2));
+        // idempotente: nada mais a marcar
+        assert_eq!(j.outbox_supersede("wf", "publish_state").unwrap(), 0);
+        drop(j);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// FIX10: o drain assíncrono lê as entradas pendentes em ordem de
+    /// inserção e só marca depois do publish externo; `outbox_drain`
+    /// (síncrono) continua publicando apenas o que segue pendente.
+    #[test]
+    fn outbox_pending_is_ordered_and_mark_published_is_idempotent() {
+        let dir = tmp("outboxpending");
+        let j = Journal::open(&dir).unwrap();
+        j.admit_workflow(
+            "wf", "r", "d", "h", "accept", 1000, 100, "prompt", 1, 9, 1, 1, 1, 1, "",
+        )
+        .unwrap();
+        for payload in [
+            r#"{"node":"a","status":"done"}"#,
+            r#"{"node":"b","retry":2}""#,
+        ] {
+            j.outbox_append(&|_| Ok(()), "wf", "publish_state", payload)
+                .unwrap();
+        }
+        j.outbox_append(
+            &|_| Ok(()),
+            "wf",
+            "publish_task",
+            r#"{"task_id":"laya1-x","node":"a","attempt":1}"#,
+        )
+        .unwrap();
+
+        let pending = j.outbox_pending().unwrap();
+        assert_eq!(pending.len(), 3);
+        assert_eq!(pending[0].2, "publish_state");
+        assert_eq!(pending[2].2, "publish_task");
+        assert_eq!(pending[0].1, "wf", "workflow_id acompanha a entrada");
+        assert!(
+            pending[0].0 < pending[1].0 && pending[1].0 < pending[2].0,
+            "ordem de inserção preservada"
+        );
+
+        // marcar a primeira: sai da lista; as demais seguem pendentes
+        j.outbox_mark_published(pending[0].0).unwrap();
+        let after = j.outbox_pending().unwrap();
+        assert_eq!(after.len(), 2);
+        assert_eq!(after[0].0, pending[1].0);
+        // idempotente: marcar de novo não altera nada
+        j.outbox_mark_published(pending[0].0).unwrap();
+        assert_eq!(j.outbox_pending().unwrap().len(), 2);
+
+        // kind desconhecido continua pendente (nada é marcado em silêncio)
+        j.outbox_append(&|_| Ok(()), "wf", "publish_unknown", "{}")
+            .unwrap();
+        assert_eq!(j.outbox_pending().unwrap().len(), 3);
+
+        // o drain síncrono só publica o que ainda está pendente
+        let mut seen = Vec::new();
+        let n = j
+            .outbox_drain(|kind, payload| {
+                seen.push((kind.to_string(), payload.to_string()));
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(n, 3);
+        assert_eq!(seen[0].1, pending[1].3, "payload preservado no round-trip");
+        assert!(j.outbox_pending().unwrap().is_empty());
+        drop(j);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
