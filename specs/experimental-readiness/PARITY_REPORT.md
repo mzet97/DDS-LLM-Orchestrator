@@ -43,7 +43,9 @@ Os baselines montam (`baselines/systems/assembly.py::build_messages`):
 O engine passou a emitir **exatamente** esse formato
 (`build_user_messages` + `build_messages_json`): o template do nó é a
 mensagem de sistema e a ENTRADA e cada artefato de entrada viram mensagens
-de usuário separadas, rotuladas pelo nome da saída do produtor. Antes, tudo
+de usuário separadas, rotuladas por `produtor.saída` (a referência
+completa do input declarado — só o nome da saída seria ambíguo quando dois
+producers declaram a mesma saída). Antes, tudo
 era concatenado em um único `user` com seções `=== input ... ===`.
 
 O braço DDS do driver já alimentava o `luna-run` com os **mesmos arquivos de

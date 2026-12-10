@@ -1171,7 +1171,11 @@ impl<DS: DataSpaceApi, WS: WorkflowSpaceApi> EngineRuntime<DS, WS> {
                     producer: producer.clone(),
                     output: output.clone(),
                 })?;
-            artifacts.push((output.clone(), art.content.clone()));
+            // Rótulo = referência COMPLETA do input declarado (`produtor.saída`):
+            // só o nome da saída seria ambíguo quando dois producers declaram a
+            // mesma saída, e o teste de regressão do frontier-runtime exige a
+            // referência completa no prompt do nó consumidor.
+            artifacts.push((format!("{producer}.{output}"), art.content.clone()));
         }
         let user_messages = build_user_messages(&entry, &artifacts);
         let total: usize = system.as_ref().map(|s| s.len()).unwrap_or(0)
@@ -1662,7 +1666,8 @@ pub fn build_messages_json(system: Option<&str>, user_messages: &[String]) -> St
 
 /// Monta as mensagens de usuário de um nó: `ENTRADA` + uma mensagem por
 /// artefato de entrada, no formato `"{rótulo}: {conteúdo}"` — o mesmo dos
-/// baselines, onde o rótulo é o nome da saída do produtor.
+/// baselines. O rótulo é escolhido por quem monta: o engine usa
+/// `produtor.saída` (referência completa do input declarado).
 pub fn build_user_messages(entry: &str, artifacts: &[(String, String)]) -> Vec<String> {
     let mut out = Vec::with_capacity(artifacts.len() + 1);
     out.push(format!("ENTRADA: {entry}"));
