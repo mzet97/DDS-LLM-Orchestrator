@@ -364,16 +364,18 @@ python -m unittest tests.test_openrouter_provider tests.test_dds_active
 
 ## 7. Limitações conhecidas e pendências
 
-1. **O-4b aberto** — o republisher do terminal é no-op no caminho medido; a perda está adiante (condição DONE + chunk final no cliente, ou requeue com ownership strength 200).
+1. **O-4b (parcial, 2026-12-09)** — o republisher do terminal deixou de ser no-op (republicação incondicional) e sua regressão foi **isolada com vermelho → verde** (`republish_isolated`: sem ele o cliente recebe o chunk final mas nunca o DONE). Continuam abertos: o requeue **sem ownership** (strength 10) ainda trava a task e a identidade de tentativa (item 11).
 2. **Teto de tokens por nó** — 526 no DDS contra 512 por chamada nos braços Python; falta um campo explícito de teto por nó na política (decisão do autor; muda a semântica do intent).
 3. **Orçamentos separados** — `--budget-micro-usd` (planner) e `--cloud-budget-microusd` (agente) são por processo.
 4. **`LLM.InferenceRequest/Result/Error` e `ServerStatus`** sem writer no caminho cloud.
-5. **Lock do journal** — no Windows uma segunda instância pode reciclar o lock de um processo vivo.
-6. **`content` nulo do provedor** — semântica ainda não decidida (assimetria entre braços).
+5. **Lock do journal (resolvido, 2026-12-09)** — o lock passou a ser por handle de arquivo (`File::try_lock`), sem heurística de PID; verificado no Windows entre processos (`second_process_cannot_open_a_locked_journal`).
+6. **`content` nulo do provedor (decidido, 2026-12-09)** — semântica comum aos dois lados: tool call ou raciocínio sem texto são respostas válidas; vazio sem nada disso é erro tipado (`RC_NULL_CONTENT` / `OpenRouterNullContentError`).
 7. **RBAC** — o SDD pede, mas não há modelo de papéis.
 8. **Custo por workflow dentro do engine** — o journal não carrega tokens/custo; hoje sai da telemetria do agente no driver.
 9. **Windows** — `orchestrator-studio` e `studio-ssh` exigem NASM (`aws-lc-sys`) ou troca de backend.
-10. **CI** — `security.yml` falha (`--workspace --all-features` × gates por crate; cargo-audit).
+10. **CI (parcial, 2026-12-09)** — o `security.yml` passou a rodar os gates canônicos por crate (`tools/ws_clippy.sh` / `tools/ws_test.sh`) e a política de workflow exige esses comandos; **falta um run real do CI** para confirmar. O job `dependencies` (cargo-audit/cargo-deny) não foi tocado.
+11. **Identidade de tentativa no requeue (FIX09)** — `TaskOutput` é chaveado por `(task_id, seq_num)` e não carrega `retry_count`: duas tentativas do MESMO agente ainda colidem. Desenho documentado (`seq_num` por tentativa), **não aplicado** — decisão reservada ao autor.
+12. **Memória do cache de `TaskOutput` (FIX12)** — tetos explícitos por task (32 MiB) e por processo (256 MiB), com rejeição tipada e métrica de pico; falta o limite **por workflow** (o cache é chaveado por `task_id`).
 
 ---
 

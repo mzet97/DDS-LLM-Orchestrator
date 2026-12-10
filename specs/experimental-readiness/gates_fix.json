@@ -342,26 +342,26 @@
     {
       "gate_id": "FIX29",
       "requirement": "manifestos reproduziveis",
-      "command": "(pendente)",
-      "expected_result": "(a definir no marco correspondente)",
-      "actual_result": "",
+      "command": "python -m baselines.cli plan --profile development --out <dir>",
+      "expected_result": "plano e estimativa reproduziveis por hash canonico; manifesto de proveniencia por artefato",
+      "actual_result": "plano do perfil development gerado offline com hash canonico 49896f83164ae238e19a5b91018e33e509cace08e8a44659b2a213efa6ad2f1c; estimativa do perfil confirmatory gerada com o lockfile fixado (otimista US$ 0,0129 / esperado US$ 0,0258 / conservador US$ 0,0516, com as premissas explicitas). O manifesto de proveniencia de 13 campos por artefato de benchmark (REQ-BENCH-001) NAO existe: depende dos adaptadores, que nao foram construidos",
       "timestamp": "2026-12-09",
-      "evidence_path": "",
+      "evidence_path": "specs/experimental-readiness/evidence/harness_offline/",
       "git_commit": "pendente",
-      "status": "NOT_RUN",
-      "limitations": ""
+      "status": "BLOCKED",
+      "limitations": "falta o manifesto de proveniencia por artefato de benchmark (depende dos adaptadores de M7); a selecao de benchmarks segue decisao do autor"
     },
     {
       "gate_id": "FIX30",
       "requirement": "estimador financeiro",
-      "command": "(pendente)",
-      "expected_result": "(a definir no marco correspondente)",
-      "actual_result": "",
+      "command": "python -m baselines.cli estimate --profile confirmatory --lockfile specs/experimental-readiness/evidence/experimental_lock.json --out <dir>",
+      "expected_result": "estimativa de custo por perfil e cenario, offline, sem chamada paga, com custo desconhecido nunca virando zero",
+      "actual_result": "estimador funciona offline com o lockfile experimental fixado e devolve os tres cenarios (otimista 0 retries, esperado 1 retry, conservador 3 retries) com as premissas explicitas: chamadas = runs x nos x bracos; tokens de saida = chamadas x max_output_tokens; retry multiplica o custo; preco ausente => custo desconhecido (None), nunca zero",
       "timestamp": "2026-12-09",
-      "evidence_path": "",
+      "evidence_path": "specs/experimental-readiness/evidence/harness_offline/estimate_confirmatory, specs/experimental-readiness/CLOUD_BUDGET_REPORT.md",
       "git_commit": "pendente",
-      "status": "NOT_RUN",
-      "limitations": ""
+      "status": "PASS",
+      "limitations": "a estimativa usa os precos do lockfile fixado; o custo real so se confirma em campanha autorizada"
     },
     {
       "gate_id": "FIX31",
@@ -378,56 +378,56 @@
     {
       "gate_id": "FIX32",
       "requirement": "testes de regressao",
-      "command": "(pendente)",
-      "expected_result": "(a definir no marco correspondente)",
-      "actual_result": "",
+      "command": "(inspecao) suites de regressao desta remediation",
+      "expected_result": "cada correcao com teste de regressao que falha sem ela e passa com ela",
+      "actual_result": "regressoes com vermelho->verde ou controle negativo: republisher do terminal (republish_isolated: DONE=true com ele, DONE=false sem), politica de workflow (5 controles negativos), semantica de content nulo, timeouts distintos (4 cenarios + controle negativo), orcamento de bytes do cache (teto por task e global), coalescencia com AgentDds real (200 -> 5 chunks), lock do journal entre processos, drain do outbox (nada publicado antes do drain). Suites: openrouter 43 lib + 24 mock_server, agent engine_cloud 8, workflow-engine 43 (58 com dds), dds-dataspace cache 12 + lib 15, orchestrator 13 (com dds)",
       "timestamp": "2026-12-09",
-      "evidence_path": "",
+      "evidence_path": "specs/experimental-readiness/O4B_REGRESSION_EVIDENCE.md, specs/experimental-readiness/M6_ROBUSTNESS_REPORT.md, specs/experimental-readiness/STREAMING_VALIDATION_REPORT.md",
       "git_commit": "pendente",
-      "status": "NOT_RUN",
-      "limitations": ""
+      "status": "PASS",
+      "limitations": "o gate completo do workspace nao roda neste host Windows (politica de execucao bloqueia tools/ws_test.ps1); as crates dependentes foram verificadas individualmente (orchestrator, client, frontier-runtime) e o gate Linux estava verde antes desta sessao"
     },
     {
       "gate_id": "FIX33",
       "requirement": "documentacao atualizada",
-      "command": "(pendente)",
-      "expected_result": "(a definir no marco correspondente)",
-      "actual_result": "",
+      "command": "(inspecao) specs/frontier-dag-luna/ARQUITETURA_ATUAL.md, specs/experimental-readiness/*.md, notes.md",
+      "expected_result": "documentacao de arquitetura, evidencias e hub de estado refletem o estado verificado",
+      "actual_result": "ARQUITETURA_ATUAL.md secao 7 atualizada em 2026-12-09 (O-4b parcial, lock do journal resolvido, content nulo decidido, CI parcial, mais dois itens novos: identidade de tentativa e memoria do cache); PROBLEMAS_REAIS_ATUALIZADO.md, O4B_REGRESSION_EVIDENCE.md, STREAMING_VALIDATION_REPORT.md, M6_ROBUSTNESS_REPORT.md, CI_SECURITY_REPORT.md, BENCHMARK_LICENSES.md, CONFIRMATORY_CAMPAIGN_RUNBOOK.md e notes.md atualizados nesta sessao",
       "timestamp": "2026-12-09",
-      "evidence_path": "",
+      "evidence_path": "specs/frontier-dag-luna/ARQUITETURA_ATUAL.md, specs/experimental-readiness/, notes.md",
       "git_commit": "pendente",
-      "status": "NOT_RUN",
-      "limitations": ""
+      "status": "PASS",
+      "limitations": "o indice de arquivos da ARQUITETURA_ATUAL.md (secao 8) nao foi revisado linha a linha; os documentos de fase mais antigos (specs/<fase>/) nao foram atualizados"
     },
     {
       "gate_id": "FIX34",
       "requirement": "nenhuma inferencia paga",
-      "command": "(pendente)",
-      "expected_result": "(a definir no marco correspondente)",
-      "actual_result": "",
+      "command": "(inspecao) CONFIRMATORY_CAMPAIGN_RUNBOOK.md, config/models.openrouter.toml, ledger",
+      "expected_result": "nenhuma chamada paga nesta etapa; live_requests_enabled = false; sem --allow-paid-api",
+      "actual_result": "verificado nesta sessao: todos os testes rodaram offline (mock server em loopback, inferencia simulada, DDS local); nenhuma execucao usou --allow-paid-api; o runbook mantem as fases B/C/D bloqueadas por autorizacao; o estimador e o dry-run rodam sem chamada (dry-run: 18 chamadas estimadas, nenhuma execucao realizada)",
       "timestamp": "2026-12-09",
-      "evidence_path": "",
+      "evidence_path": "specs/experimental-readiness/CONFIRMATORY_CAMPAIGN_RUNBOOK.md, specs/experimental-readiness/evidence/harness_offline/",
       "git_commit": "pendente",
-      "status": "NOT_RUN",
-      "limitations": ""
+      "status": "PASS",
+      "limitations": "o piloto cloud da fase anterior gastou US$ 0,050 (registrado em CLOUD_PILOT4_SUMMARY.md); esta etapa de remediacao nao gastou nada"
     },
     {
       "gate_id": "FIX35",
       "requirement": "runbook confirmatorio preparado",
-      "command": "(pendente)",
-      "expected_result": "(a definir no marco correspondente)",
-      "actual_result": "",
+      "command": "python -m baselines.cli plan|validate|dry-run|estimate (offline)",
+      "expected_result": "runbook com pre-condicoes, fases autorizadas e comandos offline verificados",
+      "actual_result": "runbook existe com 7 pre-condicoes obrigatorias, fases B/C/D marcadas como nao autorizadas e salvaguardas (harness recusa --allow-paid-api no run-offline; ledger fail-closed; custo desconhecido nunca vira zero). Os quatro comandos offline foram executados e verificados em 2026-12-09; a secao 7 registra a correcao de invocacao (o catalogo e resolvido por caminho relativo ao diretorio de execucao)",
       "timestamp": "2026-12-09",
-      "evidence_path": "",
+      "evidence_path": "specs/experimental-readiness/CONFIRMATORY_CAMPAIGN_RUNBOOK.md, specs/experimental-readiness/evidence/harness_offline/",
       "git_commit": "pendente",
-      "status": "NOT_RUN",
-      "limitations": ""
+      "status": "PASS",
+      "limitations": "as fases B/C/D dependem de autorizacao do autor, de margens TOST pre-registradas e de aprovacao do orientador; nada pode ser executado agora"
     }
   ],
   "summary": {
-    "pass": 13,
+    "pass": 18,
     "fail": 0,
-    "blocked": 9,
-    "not_run": 13
+    "blocked": 10,
+    "not_run": 7
   }
 }

@@ -1,0 +1,27 @@
+{
+  "workflows": 6,
+  "calls": 18,
+  "output_tokens": 9216,
+  "price_output_per_token": 1.4e-06,
+  "price_source": "tier.medium:z-ai/glm-5.3",
+  "scenarios": {
+    "otimista": {
+      "retries": 0,
+      "cost_usd": 0.0129024
+    },
+    "esperado": {
+      "retries": 1,
+      "cost_usd": 0.0258048
+    },
+    "conservador": {
+      "retries": 3,
+      "cost_usd": 0.0516096
+    }
+  },
+  "premissas": [
+    "chamadas = runs x nos x bracos",
+    "tokens de saida = chamadas x max_output_tokens",
+    "retry multiplica o custo do cenario",
+    "preco ausente => custo desconhecido (None), nunca zero"
+  ]
+}
