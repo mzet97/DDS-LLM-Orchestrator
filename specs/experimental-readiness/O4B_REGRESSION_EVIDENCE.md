@@ -112,10 +112,15 @@ espaço de workflow e que o segundo drain retorna 0 (at-least-once, sem
 republicar). Evidência: `cargo test -p workflow-engine --features dds --lib`
 → 58 testes, 0 falhas; clippy limpo.
 
-**Ressalva:** o crash é simulado em processo (fechamento do journal com a
-entrada pendente), não um `kill` de processo real — o que exercita o caminho
-de recuperação e o drain, não a durabilidade do arquivo sob morte abrupta
-(essa é coberta pelos testes de lock/reopen do journal).
+**Kill real (2026-12-09):** `runtime::tests::outbox_drain_recovers_after_a_real_process_kill`
+fecha a ressalva anterior — um processo filho grava admissão + plano + entrada
+`publish_state` pendente, sinaliza e **nunca termina**; o pai o mata com `kill`
+(sem destructors, sem flush, sem unlock explícito), reabre o journal (o lock de
+instância é por handle, então o SO libera), confirma que a entrada pendente
+sobreviveu, recupera o workflow, verifica que nada foi publicado antes do drain,
+drena 1 entrada e confirma que o segundo drain retorna 0. Evidência:
+`cargo test -p workflow-engine --features dds --lib` → 59 testes, 0 falhas;
+clippy limpo.
 
 ## 8. Variante com desfecho afirmado e o limite do republisher (2026-12-09)
 

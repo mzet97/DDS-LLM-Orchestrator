@@ -1786,6 +1786,128 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// FIX10 — lado FILHO do teste com kill real: só age com
+    /// `TESE_CRASH_CHILD_DIR` no ambiente (o pai a define ao lançar o
+    /// subprocesso). Grava a decisão terminal + outbox e depois **nunca
+    /// termina** — o pai mata o processo.
+    #[test]
+    fn crash_child_writes_terminal_and_hangs() {
+        let Some(dir) = std::env::var_os("TESE_CRASH_CHILD_DIR") else {
+            return;
+        };
+        let dir = std::path::PathBuf::from(dir);
+        let plan_json = crash_plan_json();
+        let j = Journal::open(&dir).expect("filho abre o journal");
+        j.admit_workflow(
+            "wf-k", "req-k", "dec-k", "hash-k", "accept", 1_000, 100, "prompt", 1, 9, 1, 1, 1, 1,
+            "",
+        )
+        .expect("admissão");
+        let hash = format!("{:x}", Sha256::digest(plan_json.as_bytes()));
+        j.save_plan("wf-k", 1, &hash, &plan_json).expect("plano");
+        j.outbox_append(
+            &|_| Ok(()),
+            "wf-k",
+            "publish_state",
+            r#"{"node":"a","status":"done"}"#,
+        )
+        .expect("outbox");
+        std::fs::write(dir.join("child.ready"), "ok").expect("marcador");
+        // nunca termina: o pai mata o processo (crash real, sem cleanup)
+        std::thread::sleep(std::time::Duration::from_secs(120));
+    }
+
+    fn crash_plan_json() -> String {
+        serde_json::json!({
+            "planner_id": "direct",
+            "planner_revision": "v1",
+            "planner_tokens": 0,
+            "nodes": [{
+                "node_id": "a",
+                "kind": "inference",
+                "required_capabilities": [],
+                "model_id": "m",
+                "target_agent_id": "",
+                "prompt_template": "oi",
+                "dependencies": [],
+                "output_names": ["out"],
+                "inputs": [],
+                "max_attempts": 1,
+                "max_tokens": 16,
+                "max_output_bytes": 1024,
+                "deadline_ns": now_ns() + 3_600_000_000_000,
+                "priority": 5,
+                "side_effect_key": ""
+            }]
+        })
+        .to_string()
+    }
+
+    /// FIX10 — crash **real**: o processo que decide o terminal é morto com
+    /// `kill` depois de gravar journal + outbox (sem nenhum cleanup). O
+    /// processo seguinte recupera o workflow, drena a entrada pendente e
+    /// publica a projeção — e o segundo drain não republica.
+    #[cfg(feature = "dds")]
+    #[tokio::test]
+    async fn outbox_drain_recovers_after_a_real_process_kill() {
+        let dir = std::env::temp_dir().join(format!("wf-kill-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let exe = std::env::current_exe().unwrap();
+        let mut child = std::process::Command::new(exe)
+            .args([
+                "--exact",
+                "runtime::tests::crash_child_writes_terminal_and_hangs",
+                "--test-threads=1",
+            ])
+            .env("TESE_CRASH_CHILD_DIR", &dir)
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .expect("lançar o processo filho");
+
+        let ready = dir.join("child.ready");
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        while !ready.exists() {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "o filho não sinalizou que gravou a decisão terminal"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(25));
+        }
+        // KILL REAL: sem destructors, sem flush, sem unlock explícito.
+        child.kill().expect("matar o filho");
+        let status = child.wait().expect("filho terminou");
+        assert!(!status.success(), "o filho deveria ter sido morto");
+
+        let ds = Arc::new(dds_dataspace::in_memory::InMemoryDataSpace::new());
+        let ws = Arc::new(dds_dataspace::workflow_space::InMemoryWorkflowSpace::new(
+            dds_dataspace::workflow_space::WorkflowSpaceLimits::default(),
+        ));
+        // O lock de instância é por handle: morto o processo, o SO libera.
+        let journal = Journal::open(&dir).expect("reabrir o journal após o kill");
+        assert_eq!(
+            journal.outbox_pending().unwrap().len(),
+            1,
+            "a entrada pendente sobreviveu ao kill"
+        );
+        let mut rt = EngineRuntime::new(
+            ds,
+            ws.clone(),
+            journal,
+            Box::new(crate::engine::DirectTemplatePlanner),
+            RuntimeConfig::default(),
+        );
+        assert_eq!(rt.recover_from_journal().await.unwrap(), 1);
+        assert!(ws.read_state("wf-k", 1).await.unwrap().is_none());
+        assert_eq!(rt.drain_outbox().await.unwrap(), 1);
+        assert!(ws.read_state("wf-k", 1).await.unwrap().is_some());
+        assert_eq!(rt.drain_outbox().await.unwrap(), 0);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// M4: o formato é o MESMO dos baselines
     /// (`baselines/systems/assembly.py::build_messages`): system + `ENTRADA`
     /// + uma mensagem por saída anterior, na ordem.
