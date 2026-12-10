@@ -55,7 +55,21 @@ o alinhamento é de forma, não de conteúdo.
 Testes: `user_messages_follow_the_baseline_shape`,
 `messages_json_preserves_roles_and_order`,
 `messages_json_without_system_has_only_user_messages` — suíte do engine com
-53 testes lib + 10 de streaming, verde.
+62 testes lib (44 sem a feature `dds`) + 10 de streaming, verde.
+
+**Divergência de rótulo em fluxos com mais de um nó (2026-12-09).** A forma
+(`{rótulo}: {conteúdo}` como mensagem de usuário separada) é a mesma nos
+dois lados, mas o **texto do rótulo** difere: os baselines usam o rótulo de
+estágio (`analysis`, `review`, `ANALISE` — quem monta escolhe, ver
+`baselines/systems/assembly.py` e `crates/client/src/wf_assembly.rs`),
+enquanto o engine usa `produtor.saída` (ex.: `audit.findings`), que é a
+referência completa do input declarado. Consequência: para fluxos com
+artefato de entrada, os corpos serializados **não são byte-idênticos**
+entre os braços — coerente com `dds_versus_python_byte_identical = false` e
+com a paridade exigida ser de **trabalho lógico**. A fixture compartilhada
+cobre o caso de nó único (system + ENTRADA), onde não há rótulo de artefato.
+Um teste de regressão do `frontier-runtime` exige o rótulo
+`produtor.saída` no prompt do nó consumidor.
 
 ## 4. Subgates do G19
 
