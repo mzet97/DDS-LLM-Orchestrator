@@ -150,14 +150,14 @@
     {
       "gate_id": "FIX13",
       "requirement": "persistencia incremental",
-      "command": "(pendente)",
+      "command": "cargo test -p workflow-engine --lib artifact_chunks",
       "expected_result": "artefato persistido incrementalmente durante o stream, sem depender do cache no DONE",
-      "actual_result": "nao implementado: o engine so persiste o artefato no DONE (journal.save_artifact), lendo o cache de TaskOutput; com mais de 8192 chunks por task o cache despeja os mais antigos e a montagem falha tipada. Alternativas registradas: elevar MAX_CHUNKS_PER_KEY com memoria contabilizada ou persistir incrementalmente no engine",
+      "actual_result": "implementado: tabela artifact_chunks no journal (idempotente por workflow/no/tentativa/seq), tick_collect_outputs a cada tick do watcher e montagem do artefato no DONE a partir do que esta PERSISTIDO (nao do que o cache ainda retem). Com isso o limite de 8192 chunks por task deixa de ser o limite do artefato. Teste artifact_chunks_are_idempotent_ordered_and_per_attempt",
       "timestamp": "2026-12-09",
-      "evidence_path": "specs/experimental-readiness/STREAMING_VALIDATION_REPORT.md (secoes 3 e 4)",
+      "evidence_path": "crates/workflow-engine/src/journal.rs, crates/workflow-engine/src/runtime.rs, specs/experimental-readiness/STREAMING_VALIDATION_REPORT.md (secao 4)",
       "git_commit": "pendente",
-      "status": "BLOCKED",
-      "limitations": "decisao de desenho pendente (persistencia incremental x aumento do cache com orcamento de memoria)"
+      "status": "PASS",
+      "limitations": "a coleta e por tick do watcher (nao por assinatura): um chunk que chega e e despejado pelo cache ENTRE dois ticks ainda pode se perder — a falha continua tipada (SeqGap); o journal cresce com os chunks, limitado pelo orcamento por workflow (FIX12)"
     },
     {
       "gate_id": "FIX14",
@@ -425,9 +425,9 @@
     }
   ],
   "summary": {
-    "pass": 19,
+    "pass": 20,
     "fail": 0,
-    "blocked": 16,
+    "blocked": 15,
     "not_run": 0
   }
 }

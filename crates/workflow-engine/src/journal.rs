@@ -139,6 +139,21 @@ CREATE TABLE IF NOT EXISTS artifacts (
     created_ns INTEGER NOT NULL,
     PRIMARY KEY (workflow_id, node_id, output_name)
 );
+-- FIX13: chunks de TaskOutput persistidos incrementalmente (idempotente
+-- por (workflow, nó, tentativa, seq)). A montagem do artefato passa a usar
+-- o que está PERSISTIDO, não o que o cache ainda retém.
+CREATE TABLE IF NOT EXISTS artifact_chunks (
+    workflow_id TEXT NOT NULL,
+    node_id TEXT NOT NULL,
+    attempt INTEGER NOT NULL,
+    seq_num INTEGER NOT NULL,
+    content TEXT NOT NULL,
+    is_final INTEGER NOT NULL,
+    agent_id TEXT NOT NULL DEFAULT '',
+    token_count INTEGER NOT NULL DEFAULT 0,
+    emitted_at_ns INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (workflow_id, node_id, attempt, seq_num)
+);
 "#;
 
 /// Intent persistida (restart recovery do runtime).
@@ -934,6 +949,69 @@ impl Journal {
     }
 }
 
+impl Journal {
+    /// FIX13: persiste um chunk de `TaskOutput` (idempotente por
+    /// `(workflow, nó, tentativa, seq)`): reentrega do DDS não duplica.
+    pub fn append_chunk(
+        &self,
+        workflow_id: &str,
+        node_id: &str,
+        attempt: u32,
+        chunk: &dds_contract::generated::dds_llm_orchestrator::TaskOutput,
+    ) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO artifact_chunks(workflow_id, node_id, attempt, seq_num, content,
+                                    is_final, agent_id, token_count, emitted_at_ns)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+             ON CONFLICT(workflow_id, node_id, attempt, seq_num) DO NOTHING",
+            rusqlite::params![
+                workflow_id,
+                node_id,
+                attempt,
+                chunk.seq_num,
+                chunk.content,
+                i64::from(chunk.is_final),
+                chunk.agent_id,
+                chunk.token_count as i64,
+                chunk.emitted_at_ns as i64,
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// Chunks persistidos de uma tentativa, em ordem de `seq_num`.
+    pub fn chunks_for(
+        &self,
+        workflow_id: &str,
+        node_id: &str,
+        attempt: u32,
+    ) -> Result<Vec<dds_contract::generated::dds_llm_orchestrator::TaskOutput>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT seq_num, content, is_final, agent_id, token_count, emitted_at_ns
+             FROM artifact_chunks
+             WHERE workflow_id = ?1 AND node_id = ?2 AND attempt = ?3
+             ORDER BY seq_num",
+        )?;
+        let rows = stmt.query_map(rusqlite::params![workflow_id, node_id, attempt], |r| {
+            Ok(dds_contract::generated::dds_llm_orchestrator::TaskOutput {
+                task_id: String::new(),
+                seq_num: r.get::<_, i64>(0)? as u32,
+                content: r.get(1)?,
+                is_final: r.get::<_, i64>(2)? != 0,
+                finish_reason: 0,
+                agent_id: r.get(3)?,
+                token_count: r.get::<_, i64>(4)? as u32,
+                emitted_at_ns: r.get::<_, i64>(5)? as u64,
+            })
+        })?;
+        let mut out = Vec::new();
+        for r in rows {
+            out.push(r?);
+        }
+        Ok(out)
+    }
+}
+
 fn anyhow_ok(_n: usize) -> Result<()> {
     Ok(())
 }
@@ -1302,6 +1380,53 @@ mod tests {
             Journal::open(&dir),
             Err(JournalError::Sqlite(_)) | Err(JournalError::Corrupted(_))
         ));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// FIX13: os chunks persistidos são idempotentes por
+    /// `(workflow, nó, tentativa, seq)` e voltam em ordem de `seq_num`;
+    /// tentativas diferentes não se misturam.
+    #[test]
+    fn artifact_chunks_are_idempotent_ordered_and_per_attempt() {
+        use dds_contract::generated::dds_llm_orchestrator::TaskOutput;
+        let dir = tmp("chunks");
+        let j = Journal::open(&dir).unwrap();
+        let chunk = |seq: u32, content: &str, is_final: bool| TaskOutput {
+            task_id: "laya1-x".into(),
+            seq_num: seq,
+            content: content.into(),
+            is_final,
+            finish_reason: if is_final { 1 } else { 0 },
+            agent_id: "agent-01".into(),
+            token_count: 3,
+            emitted_at_ns: u64::from(seq),
+        };
+        // inseridos fora de ordem e com reentrega
+        j.append_chunk("wf", "a", 1, &chunk(2, "C", true)).unwrap();
+        j.append_chunk("wf", "a", 1, &chunk(0, "A", false)).unwrap();
+        j.append_chunk("wf", "a", 1, &chunk(1, "B", false)).unwrap();
+        j.append_chunk("wf", "a", 1, &chunk(1, "B", false)).unwrap();
+        // outra tentativa e outro nó ficam separados
+        j.append_chunk("wf", "a", 2, &chunk(0, "X", true)).unwrap();
+        j.append_chunk("wf", "b", 1, &chunk(0, "Y", true)).unwrap();
+
+        let got = j.chunks_for("wf", "a", 1).unwrap();
+        assert_eq!(got.len(), 3, "reentrega não duplica");
+        assert_eq!(
+            got.iter().map(|c| c.seq_num).collect::<Vec<_>>(),
+            vec![0, 1, 2],
+            "ordem por seq_num"
+        );
+        assert_eq!(
+            got.iter().map(|c| c.content.as_str()).collect::<String>(),
+            "ABC"
+        );
+        assert!(got[2].is_final);
+        assert_eq!(got[0].agent_id, "agent-01");
+        assert_eq!(j.chunks_for("wf", "a", 2).unwrap().len(), 1);
+        assert_eq!(j.chunks_for("wf", "b", 1).unwrap().len(), 1);
+        assert!(j.chunks_for("wf", "a", 3).unwrap().is_empty());
+        drop(j);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

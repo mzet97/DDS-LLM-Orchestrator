@@ -729,8 +729,36 @@ impl<DS: DataSpaceApi, WS: WorkflowSpaceApi> EngineRuntime<DS, WS> {
         Ok(published)
     }
 
+    /// FIX13: coleta incremental — persiste no journal os chunks de
+    /// `TaskOutput` já recebidos das tasks em voo, para que o artefato não
+    /// dependa de o cache reter o stream inteiro até o DONE.
+    pub async fn tick_collect_outputs(&mut self) -> Result<usize, RuntimeError> {
+        let entries: Vec<(String, String, String)> = self
+            .task_index
+            .iter()
+            .map(|(t, (w, n))| (t.clone(), w.clone(), n.clone()))
+            .collect();
+        let mut seen = 0usize;
+        for (task_id, wf, node) in entries {
+            let attempt = self
+                .workflows
+                .get(&wf)
+                .and_then(|w| w.state.nodes.get(&node))
+                .map(|p| p.active_attempt)
+                .unwrap_or(1);
+            let outputs = self.dataspace.read_task_outputs(&task_id).await?;
+            for o in outputs {
+                self.journal.append_chunk(&wf, &node, attempt, o.as_ref())?;
+                seen += 1;
+            }
+        }
+        Ok(seen)
+    }
+
     /// Tick do watcher: tasks terminais → on_done/on_failed.
     pub async fn tick_watch_tasks(&mut self) -> Result<usize, RuntimeError> {
+        // FIX13: coleta incremental antes de decidir sobre terminais.
+        self.tick_collect_outputs().await?;
         let mut handled = 0;
         let all = self.dataspace.all_tasks().await?;
         for task in all {
@@ -769,7 +797,21 @@ impl<DS: DataSpaceApi, WS: WorkflowSpaceApi> EngineRuntime<DS, WS> {
                     }
                     self.seen_retry.insert(task_id.clone(), task.retry_count);
 
-                    let outputs = self.dataspace.read_task_outputs(&task_id).await?;
+                    let from_cache = self.dataspace.read_task_outputs(&task_id).await?;
+                    // FIX13: persistência incremental — os chunks vão para o
+                    // journal (idempotente por (workflow, nó, tentativa, seq))
+                    // e a montagem passa a usar o que está PERSISTIDO, não o
+                    // que o cache ainda retém (o cache despeja os mais antigos
+                    // acima de 8 192 chunks por task).
+                    for o in &from_cache {
+                        self.journal.append_chunk(&wf, &node, attempt, o.as_ref())?;
+                    }
+                    let outputs: Vec<Arc<TaskOutput>> = self
+                        .journal
+                        .chunks_for(&wf, &node, attempt)?
+                        .into_iter()
+                        .map(Arc::new)
+                        .collect();
                     // FIX12: orçamento de bytes de output POR WORKFLOW.
                     // Estourar é falha tipada do nó — nunca truncar.
                     if let Err(why) =

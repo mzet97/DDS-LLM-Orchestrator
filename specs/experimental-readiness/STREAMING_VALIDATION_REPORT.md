@@ -98,8 +98,15 @@ o default (FIX14).
   `workflow_output_budget_counts_once_and_is_typed`.
 - **Não existe ainda:** limite de **memória do cache** por workflow — o
   `TaskOutput` não carrega `workflow_id`, então o cache só consegue limitar
-  por task e por processo (mudança de contrato, mesma classe do FIX09); e
-  **persistência incremental** de artefato.
+  por task e por processo (mudança de contrato, mesma classe do FIX09).
+- **Implementado em 2026-12-09 (FIX13):** persistência incremental de chunks —
+  a tabela `artifact_chunks` do journal guarda cada chunk de `TaskOutput`
+  (idempotente por `(workflow, nó, tentativa, seq)`); `tick_collect_outputs`
+  roda a cada tick do watcher e a montagem do artefato no `DONE` passa a usar
+  o que está **persistido**, não o que o cache ainda retém. Com isso o limite
+  de 8 192 chunks por task deixa de ser o limite do artefato: o que o cache
+  despejou já está no journal. Teste:
+  `artifact_chunks_are_idempotent_ordered_and_per_attempt`.
 
 ## 5. Relação com O-4b (REQ-O4B-001)
 
