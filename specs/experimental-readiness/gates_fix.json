@@ -378,14 +378,14 @@
     {
       "gate_id": "FIX32",
       "requirement": "testes de regressao",
-      "command": "(inspecao) suites de regressao desta remediation",
+      "command": "(inspecao) suites de regressao + powershell -NoProfile -ExecutionPolicy Bypass -File tools/ws_test.ps1",
       "expected_result": "cada correcao com teste de regressao que falha sem ela e passa com ela",
       "actual_result": "regressoes com vermelho->verde ou controle negativo: republisher do terminal (republish_isolated: DONE=true com ele, DONE=false sem), politica de workflow (5 controles negativos), semantica de content nulo, timeouts distintos (4 cenarios + controle negativo), orcamento de bytes do cache (teto por task e global), coalescencia com AgentDds real (200 -> 5 chunks), lock do journal entre processos, drain do outbox (nada publicado antes do drain). Suites: openrouter 43 lib + 24 mock_server, agent engine_cloud 8, workflow-engine 43 (58 com dds), dds-dataspace cache 12 + lib 15, orchestrator 13 (com dds)",
       "timestamp": "2026-12-09",
       "evidence_path": "specs/experimental-readiness/O4B_REGRESSION_EVIDENCE.md, specs/experimental-readiness/M6_ROBUSTNESS_REPORT.md, specs/experimental-readiness/STREAMING_VALIDATION_REPORT.md",
       "git_commit": "pendente",
       "status": "PASS",
-      "limitations": "o gate completo do workspace nao roda neste host Windows (politica de execucao bloqueia tools/ws_test.ps1); as crates dependentes foram verificadas individualmente (orchestrator, client, frontier-runtime) e o gate Linux estava verde antes desta sessao"
+      "limitations": "o gate do workspace rodou neste host em 2026-12-09 com politica escopada ao processo: 46 secoes, WS_TEST_FAIL=0 e WS_TEST_ENV_BLOCKED=3 (orchestrator-studio default/dds e studio-ssh, por aws-lc-sys/NASM); a feature security NAO e coberta pelo gate e nao pode ser verificada localmente (o CycloneDDS com security exige OpenSSL de desenvolvimento, ausente neste host — o job dds-security do CI instala libssl-dev)"
     },
     {
       "gate_id": "FIX33",
