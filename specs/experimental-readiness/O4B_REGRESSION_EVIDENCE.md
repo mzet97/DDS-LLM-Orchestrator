@@ -47,6 +47,24 @@ do agente anterior e a task fica em RUNNING; o cliente só sai por timeout. Ver
   300 s** e o teste foi **revertido** — sem evidência, não entra no repositório.
   O item continua aberto: falta confirmar se o terminal chega dentro da janela
   e por que a execução excedeu o tempo.
+
+  **Segunda tentativa (mesma data):** o teste foi reescrito com a LIMPEZA
+  (kill do orquestrador + shutdown) **antes** das asserções — para uma
+  falha não deixar processo órfão — e executado em segundo plano com limite
+  de 900 s. O clippy passou e o teste chegou a entrar no laço de espera
+  (imprimiu "A pendurado…" e "reaper real…"), mas **ficou sem saída por
+  mais de dois minutos dentro do laço de observação**, isto é, antes do
+  deadline de 100 s: a travagem está na observação (`all_tasks`/`drain`
+  com o orquestrador externo no ar), não na asserção nem na limpeza.
+  Interrompido, processos encerrados, teste **revertido** de novo.
+
+  **Hipótese a investigar:** com o reaper real em processo separado, o
+  `all_tasks()` do cliente pode bloquear esperando o waitset enquanto o
+  orquestrador publica — os outros variantes do observador não passam por
+  isso porque o requeue é injetado em processo. Uma próxima tentativa deve
+  observar por `subscribe_tasks`/stream em vez de `all_tasks()` em laço,
+  ou usar o harness de processo (`o4b_process`) com A **vivo** em vez de
+  morto.
 - Regressão para **identidade de tentativa no requeue** — ainda não corrigida.
 - Regressão para **confirmação terminal durável pelo engine** — implementada
   em 2026-12-09 (ver §6); falta evidência de ponta a ponta.
