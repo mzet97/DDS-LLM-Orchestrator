@@ -245,7 +245,7 @@ async fn o4b_real_process_kill_and_survivor() {
     // Variante `reaper`: o REAPER REAL (binário do orquestrador) roda em
     // processo separado e decide a reatribuição com `decide_requeue`.
     let mut orch_child: Option<Child> = None;
-    if variant == "reaper" {
+    if variant == "reaper" || variant == "reaper_asserted" {
         let bin_dir = std::path::Path::new(env!("CARGO_BIN_EXE_agent"))
             .parent()
             .expect("dir do bin")
@@ -283,7 +283,7 @@ async fn o4b_real_process_kill_and_survivor() {
 
     // requeue opcional (após staleness), com o writer do orquestrador vivo
     let orch = DataSpace::new(DOMAIN, DataSpace::STRENGTH_ORCHESTRATOR).unwrap();
-    if variant != "none" && variant != "reaper" {
+    if variant != "none" && variant != "reaper" && variant != "reaper_asserted" {
         wait_ms(&observer, 5_000).await;
         if let Ok(tasks) = orq.all_tasks().await {
             if let Some(t) = tasks.iter().find(|t| t.task_id == TASK_ID) {
@@ -333,6 +333,24 @@ async fn o4b_real_process_kill_and_survivor() {
         !observer.log.lock().unwrap().is_empty(),
         "observador não registrou nenhuma amostra"
     );
+
+    // `reaper_asserted` usa o REAPER REAL (orquestrador em processo
+    // separado) e AFIRMA o desfecho: o cliente tem de receber DONE e o
+    // chunk final depois que A morre como processo.
+    //
+    // ATENÇÃO: isto NÃO é a regressão do republisher. Medido em 2026-12-09,
+    // a mesma variante com `AGENT_ENSURE_TERMINAL=0` (republisher
+    // desligado; o filho herda a variável) TAMBÉM passa — o terminal vence
+    // sem republicação. O que a variante comprova é que o caminho real do
+    // orquestrador (requeue COM ownership, strength 200) destrava a task.
+    if variant == "reaper_asserted" {
+        assert!(
+            client_done,
+            "cliente NAO recebeu DONE (task travada apos a morte de A)"
+        );
+        assert!(client_final_chunk, "cliente NAO recebeu o chunk final");
+        println!("reaper real + desfecho afirmado: PASS (DONE + chunk final)");
+    }
 
     if let Some(mut c) = orch_child {
         let _ = c.kill();

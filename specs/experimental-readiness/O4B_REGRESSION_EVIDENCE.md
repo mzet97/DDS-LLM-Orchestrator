@@ -36,7 +36,10 @@ do agente anterior e a task fica em RUNNING; o cliente só sai por timeout. Ver
 
 ## 5. Pendências de regressão
 
-- Regressão para a **task travada** (variante persistente) — ainda não corrigida.
+- Regressão para a **task travada** (variante persistente) — no caminho do
+  orquestrador REAL há agora uma variante com desfecho afirmado que passa
+  (§9); o requeue **sem ownership** (strength 10) do observador continua
+  travando a task.
 - Regressão para **identidade de tentativa no requeue** — ainda não corrigida.
 - Regressão para **confirmação terminal durável pelo engine** — implementada
   em 2026-12-09 (ver §6); falta evidência de ponta a ponta.
@@ -101,6 +104,35 @@ terminal de B perca a arbitragem para um writer **mais forte** que o de B
 (por exemplo, um writer com strength de orquestrador que seja dono da
 instância e cujo liveliness expire depois do write de B) — o harness atual
 não o produz.
+
+## 9. Harness de PROCESSO: reaper real com desfecho afirmado (2026-12-09)
+
+**Nova variante** `O4B_VARIANT=reaper_asserted` em `o4b_process`: o agente A
+é um processo real **morto com `kill`** no meio da inferência, e o **reaper
+real** (binário do orquestrador, em processo separado) decide a
+reatribuição. A variante **afirma** o desfecho: o cliente tem de receber
+`DONE` **e** o chunk final.
+
+Resultado medido (domínio 93, provedor mock em loopback, ~47 s):
+`DONE=true`, `chunk_final=true`, `requests_mock=2` — **PASS**.
+
+**Controle negativo.** A mesma variante com `AGENT_ENSURE_TERMINAL=0`
+(republisher desligado; o processo filho herda a variável) **também
+passou**. Portanto o republisher **não é isolado em nenhum dos dois
+harnesses** (observador, §8; processo, aqui).
+
+**O que a evidência mostra.** O que destrava a task é o **requeue COM
+ownership** (strength 200) feito pelo orquestrador real: com ele, B herda a
+task e o terminal chega ao cliente. O requeue **sem ownership**
+(strength 10, `write_task_without_ownership`) do observador continua
+travando a task — é a causa já descrita em `O4B_ROOT_CAUSE_REPORT.md`.
+
+**Consequência para o FIX08.** A regressão do caminho do republisher
+continua aberta: nos dois cenários medidos o terminal vence sem
+republicação. Isolar o republisher exige um caso em que o write terminal de
+B perca a arbitragem para um writer mais forte que o dele **e** esse writer
+só perca o ownership depois (liveliness/participante), de modo que apenas a
+republicação posterior torne o terminal visível.
 
 ## 7. Desenho proposto para a identidade de tentativa (FIX09) — NÃO aplicado
 
