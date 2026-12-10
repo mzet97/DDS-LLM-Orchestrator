@@ -198,14 +198,14 @@
     {
       "gate_id": "FIX17",
       "requirement": "paridade HTTP offline",
-      "command": "(pendente)",
-      "expected_result": "(a definir no marco correspondente)",
-      "actual_result": "",
+      "command": "python -m unittest tests.test_request_parity && cargo test -p workflow-engine --features dds --test parity_request",
+      "expected_result": "os corpos serializados dos bracos tem o mesmo formato (modelo, roles, ordem, limites, parametros)",
+      "actual_result": "fixture compartilhada (evidence/parity_request_fixture.json) verificada pelos dois lados: engine (build_messages_json) e baselines (provider._payload + assembly.build_messages); comparador com controles negativos (modelo, max_tokens, temperature, top_p, stream, response_format, tools, tool_choice, role, ordem, conteudo) e servidor de captura que registra o corpo sem segredos",
       "timestamp": "2026-12-09",
-      "evidence_path": "",
+      "evidence_path": "crates/workflow-engine/tests/parity_request.rs, baselines/py/tests/test_request_parity.py, baselines/py/baselines/request_capture.py",
       "git_commit": "pendente",
-      "status": "NOT_RUN",
-      "limitations": ""
+      "status": "PASS",
+      "limitations": "a captura ponta a ponta dos tres bracos rodando contra o servidor de captura nao foi executada (exigiria --allow-paid-api com base URL local); o comparador e a fixture cobrem a forma serializada"
     },
     {
       "gate_id": "FIX18",
@@ -425,9 +425,9 @@
     }
   ],
   "summary": {
-    "pass": 8,
+    "pass": 9,
     "fail": 0,
     "blocked": 3,
-    "not_run": 24
+    "not_run": 23
   }
 }
