@@ -27,7 +27,14 @@ Domínios 92 e 93; inferência simulada; nenhuma chamada externa.
 
 Ver `O4B_ROOT_CAUSE_REPORT.md` §3 (linhas do tempo completas) e §4 (causas).
 
-## 4. Pendências de regressão
+## 4. Variante do caminho atual do orquestrador (2026-12-09, revisado)
+
+`requeue_client_persistent` (requeue **sem ownership**, strength 10, writer vivo):
+**nenhuma amostra de requeue aparece** — o write perde a arbitragem para o writer
+do agente anterior e a task fica em RUNNING; o cliente só sai por timeout. Ver
+`O4B_ROOT_CAUSE_REPORT.md` §3.4 e §4.
+
+## 5. Pendências de regressão
 
 - Regressão para a **task travada** (variante persistente) — ainda não corrigida.
 - Regressão para **identidade de tentativa no requeue** — ainda não corrigida.
