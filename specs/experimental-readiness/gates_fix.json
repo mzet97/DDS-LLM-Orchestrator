@@ -270,14 +270,14 @@
     {
       "gate_id": "FIX23",
       "requirement": "licencas individualizadas",
-      "command": "(pendente)",
-      "expected_result": "(a definir no marco correspondente)",
-      "actual_result": "",
+      "command": "(inspecao) specs/experimental-readiness/BENCHMARK_LICENSES.md",
+      "expected_result": "cada artefato selecionado ou candidato com licenca individualizada e fonte primaria; nenhum uso planejado bloqueado por licenca sem tratamento",
+      "actual_result": "71 artefatos individualizados (17 benchmarks/ferramentas, 9 datasets, 11 modelos, 34 bibliotecas/harness), cada linha com fonte primaria (LICENSE no commit congelado, PyPI, Crossref, pagina do editor, HF Hub ou arquivo local vendorizado) e data de verificacao; 62 com licenca afirmada em fonte primaria, 9 NAO VERIFICADA e 4 ausencias verificadas. Dois bloqueios P1 confirmados de forma independente: REALM-Bench sem licenca declarada (license: null na API do GitHub) e GAIA gated com clausula de nao re-compartilhar (gated: auto, sem tag de licenca no Hub). AgentChaos: codigo MIT, obra CC BY-NC-ND 4.0 (NC compativel com uso academico; ND veda adaptar/redistribuir a obra). Nenhuma chamada paga, nenhum dataset baixado, nenhum benchmark executado",
       "timestamp": "2026-12-09",
-      "evidence_path": "",
+      "evidence_path": "specs/experimental-readiness/BENCHMARK_LICENSES.md",
       "git_commit": "pendente",
-      "status": "NOT_RUN",
-      "limitations": ""
+      "status": "BLOCKED",
+      "limitations": "9 itens NAO VERIFICADA (PMLR, KDD, DDS-Perf, GAIA, ChatDoctor-HealthCareMagic, MATH-500, PostgreSQL e 2 modelos proprietarios) e 4 ausencias verificadas; REALM-Bench exige autorizacao escrita dos autores ou reimplementacao declarada; GAIA nao pode ser redistribuido (download autenticado em tempo de execucao); licencas das dependencias TRANSITIVAS nao foram auditadas; a selecao final de benchmarks permanece decisao do autor e do orientador"
     },
     {
       "gate_id": "FIX24",
@@ -427,7 +427,7 @@
   "summary": {
     "pass": 13,
     "fail": 0,
-    "blocked": 8,
-    "not_run": 14
+    "blocked": 9,
+    "not_run": 13
   }
 }
