@@ -278,6 +278,13 @@ async fn o4b_observer_reports_owner_per_reader_on_survivor_inheritance() {
     }
     println!("--- A morto (writer vivo e dono; inferência pendurada) ---");
     loop_a.abort();
+    if variant == "republish_isolated" {
+        // Remove A do mesh de vez (participant descartado): assim, quando o
+        // writer forte for descartado, B é o único writer apto a vencer.
+        hb_a.abort();
+        drop(a);
+        println!("--- A removido do mesh (participant descartado) ---");
+    }
     if variant == "terminal_after_liveliness_expiry" {
         // Sem heartbeat, o liveliness de A expira (~10 s) e o writer
         // dele deixa de ser dono da instância — é a condição que o
@@ -290,11 +297,18 @@ async fn o4b_observer_reports_owner_per_reader_on_survivor_inheritance() {
     let b = Arc::new(AgentDds::new(agent_cfg("o4b-b")).unwrap());
     let _hb_b = b.clone().spawn_heartbeat(Duration::from_secs(5));
     let b2 = b.clone();
+    // `republish_isolated`: inferência lenta dá tempo para o writer forte
+    // tomar o ownership DEPOIS do claim de B e ANTES do terminal.
+    let b_delay = if variant == "republish_isolated" {
+        2_000
+    } else {
+        10
+    };
     let loop_b = tokio::spawn(async move {
         b2.run(Arc::new(SlowEngine {
             label: "B".into(),
             chunks: 3,
-            delay_ms: 10,
+            delay_ms: b_delay,
         }))
         .await
     });
@@ -318,8 +332,54 @@ async fn o4b_observer_reports_owner_per_reader_on_survivor_inheritance() {
             }
         }
     }
-    if variant == "requeue200_ephemeral" || variant == "terminal_after_liveliness_expiry" {
+    if variant == "requeue200_ephemeral"
+        || variant == "terminal_after_liveliness_expiry"
+        || variant == "republish_isolated"
+    {
         drop(orch);
+    }
+
+    if variant == "republish_isolated" {
+        // FIX08: cenário que ISOLA o republisher.
+        // 1) o writer do requeue já foi descartado acima (B pode claimar);
+        // 2) espera B claimar;
+        let claim_deadline = Instant::now() + Duration::from_secs(25);
+        while Instant::now() < claim_deadline {
+            observer.drain();
+            if let Ok(tasks) = orq.all_tasks().await {
+                if let Some(t) = tasks.iter().find(|t| t.task_id == TASK_ID) {
+                    if (t.status == 1 || t.status == 2) && t.assigned_agent == "o4b-b" {
+                        break;
+                    }
+                }
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        // 3) um writer MAIS FORTE (strength 200) toma o ownership da
+        //    instância SEM mudar o status: o terminal de B vai perder;
+        let strong = DataSpace::new(DOMAIN, DataSpace::STRENGTH_ORCHESTRATOR).unwrap();
+        if let Ok(tasks) = orq.all_tasks().await {
+            if let Some(t) = tasks.iter().find(|t| t.task_id == TASK_ID) {
+                let _ = strong.write_task(t.as_ref().clone()).await;
+                println!("--- ownership tomado por writer strength 200 ---");
+            }
+        }
+        // 4) espera o chunk final de B (B publica o terminal e perde);
+        let fin_deadline = Instant::now() + Duration::from_secs(40);
+        while Instant::now() < fin_deadline {
+            observer.drain();
+            if observer.log.lock().unwrap().iter().any(|l| {
+                l.contains("OUTPUT") && l.contains("agent=o4b-b") && l.contains("final=true")
+            }) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        // 5) descarta o writer forte: a partir daqui só o REPUBLISHER de B
+        //    pode tornar o terminal visível ao cliente.
+        // `shutdown` consome o DataSpace (ownership), o que já descarta o writer.
+        let _ = strong.shutdown().await;
+        println!("--- writer forte descartado; so o republisher pode vencer ---");
     }
 
     // janela para B claimar e concluir
@@ -367,6 +427,21 @@ async fn o4b_observer_reports_owner_per_reader_on_survivor_inheritance() {
     // cliente, com o chunk final. Não é a regressão do republisher (ver
     // comentário da variante: o controle negativo com o republisher
     // desligado também passa).
+    if variant == "republish_isolated" {
+        // Cenário que isola o republisher: o terminal de B perdeu a
+        // arbitragem para um writer mais forte, que depois saiu do mesh.
+        // Controle negativo: `AGENT_ENSURE_TERMINAL=0`.
+        assert!(
+            client_done,
+            "republisher: o cliente NAO recebeu DONE (terminal perdido na arbitragem)"
+        );
+        assert!(
+            client_final_chunk,
+            "republisher: o cliente NAO recebeu o chunk final"
+        );
+        println!("REGRESSAO republisher (isolado): PASS (DONE + chunk final)");
+    }
+
     if variant == "terminal_after_liveliness_expiry" {
         assert!(
             client_done,

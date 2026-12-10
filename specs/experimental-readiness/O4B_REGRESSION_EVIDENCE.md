@@ -134,6 +134,35 @@ B perca a arbitragem para um writer mais forte que o dele **e** esse writer
 só perca o ownership depois (liveliness/participante), de modo que apenas a
 republicação posterior torne o terminal visível.
 
+## 10. Cenário que ISOLA o republisher (FIX08) — 2026-12-09
+
+**Variante** `O4B_VARIANT=republish_isolated` (observador, domínio 92):
+
+1. A claima, publica o primeiro chunk e pendura; o participant de A é
+   descartado (A sai do mesh).
+2. Requeue com strength 200 → PENDING; o writer do requeue é descartado.
+3. B claima e infere devagar (3 chunks × 2 s).
+4. Um writer **mais forte** (strength 200) toma o ownership da instância
+   **sem mudar o status** — o terminal de B vai perder a arbitragem.
+5. B conclui e publica o terminal (perde).
+6. O writer forte é descartado (`shutdown`): a partir daí **só o
+   republisher de B** pode tornar o terminal visível.
+
+| Execução | Resultado |
+|---|---|
+| Republisher ligado (default) | `DONE=true chunk_final=true` → **PASS** |
+| `AGENT_ENSURE_TERMINAL=0` (controle negativo) | `DONE=false chunk_final=true` → **FALHA** na asserção de `DONE` |
+
+Este é o primeiro cenário da suíte com **vermelho → verde** para o caminho
+do republisher: sem ele o cliente recebe o chunk final mas **nunca** o
+terminal (`DONE=false`) — exatamente a condição dupla que o O-4b descreve.
+
+**Ressalva de tempo.** O cenário depende de três eventos ordenados (claim
+de B, tomada de ownership antes do terminal, descarte do writer forte logo
+após o chunk final). Medido 1× positivo e 1× negativo em 2026-12-09; a
+inferência lenta de B (2 s por chunk) é o que dá margem para a tomada de
+ownership.
+
 ## 7. Desenho proposto para a identidade de tentativa (FIX09) — NÃO aplicado
 
 **Lacuna que resta.** `TaskOutput` é chaveado por `(task_id, seq_num)` e
