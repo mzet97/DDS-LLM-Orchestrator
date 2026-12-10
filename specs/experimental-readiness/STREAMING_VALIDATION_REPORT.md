@@ -78,9 +78,20 @@ o default (FIX14).
   backpressure explícita e sem perda silenciosa; falha tipada de stream
   incompleto; dedup/ordem/contiguidade na montagem; `CacheBudgetExceeded` na
   admissão do cache.
-- **Não existe ainda:** limite de memória **por workflow** e limite global
-  explícito; persistência incremental de artefato. Fica registrado como
-  pendência de M4 (ER14).
+- **Implementado em 2026-12-09 (FIX12):** tetos EXPLÍCITOS de bytes no
+  cache de `TaskOutput` — `MAX_OUTPUT_BYTES_PER_KEY` (32 MiB por task) e
+  `MAX_OUTPUT_BYTES_TOTAL` (256 MiB por processo) — com rejeição de
+  admissão **tipada** (a amostra não fica legível e a montagem vira
+  `SeqGap`; nunca descarte silencioso), contabilidade por task e global, e
+  métrica de **pico** (`output_bytes_peak`). A troca do mesmo `seq_num`
+  (dedup) conta líquido, para o dedup não ser barrado pelo próprio chunk.
+  O mock `InMemoryDataSpace` espelha os tetos (T-820-07). Evidência:
+  `cargo test -p dds-dataspace --features dds --test cache` → 12 passed
+  (2 novos: teto por task e teto global + pico); lib 15 passed; clippy
+  limpo.
+- **Não existe ainda:** limite de memória **por workflow** (o cache é
+  chaveado por `task_id`; o teto por task e o teto global cobrem o
+  processo, não o workflow) e **persistência incremental** de artefato.
 
 ## 5. Relação com O-4b (REQ-O4B-001)
 

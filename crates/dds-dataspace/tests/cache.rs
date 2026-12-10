@@ -2,8 +2,8 @@
 //!
 //! Aceite: teste concorrente sem corrupção; disputa sem regressão.
 
-use dds_contract::generated::dds_llm_orchestrator::{StudioNodePresence, Task};
-use dds_dataspace::cache::TopicCaches;
+use dds_contract::generated::dds_llm_orchestrator::{StudioNodePresence, Task, TaskOutput};
+use dds_dataspace::cache::{OutputBudget, TopicCaches};
 use std::sync::Arc;
 
 fn make_presence(node_id: &str, last_seen_ns: u64) -> StudioNodePresence {
@@ -46,6 +46,67 @@ fn make_task(id: &str, status: i32, ts: u64) -> Task {
         t_transport_return_ns: 0,
         t_deserialization_ns: 0,
     }
+}
+
+fn budget_output(task: &str, seq: u32, content: &str) -> TaskOutput {
+    TaskOutput {
+        task_id: task.into(),
+        seq_num: seq,
+        content: content.into(),
+        is_final: false,
+        finish_reason: 0,
+        agent_id: "agent-01".into(),
+        token_count: 1,
+        emitted_at_ns: u64::from(seq),
+    }
+}
+
+/// FIX12: teto de bytes POR TASK — a admissão é rejeitada de forma tipada
+/// (a amostra não fica legível) e a rejeição é contabilizada.
+#[test]
+fn output_budget_per_key_rejects_typed_and_is_counted() {
+    let mut caches = TopicCaches::new();
+    caches.set_output_budget(OutputBudget::with_caps(64, 1 << 20));
+
+    // 4 (conteúdo) + 1 (task_id) + 8 (agent_id) + 32 (overhead) = 45 bytes
+    let (_, ok1) = caches.push_output(budget_output("t", 0, "aaaa"));
+    assert!(ok1, "primeiro chunk entra");
+    let (_, ok2) = caches.push_output(budget_output("t", 1, "bbbb"));
+    assert!(!ok2, "acima do teto por task a admissão é rejeitada");
+    assert_eq!(
+        caches.outputs_of("t").len(),
+        1,
+        "rejeitada não fica legível"
+    );
+    assert_eq!(caches.output_bytes_of("t"), 45);
+    assert!(caches.cache_rejections() >= 1, "rejeição contabilizada");
+
+    // o teto é POR TASK: outra task continua entrando
+    let (_, ok3) = caches.push_output(budget_output("u", 0, "cccc"));
+    assert!(ok3);
+}
+
+/// FIX12: teto GLOBAL de bytes — rejeita mesmo com a task abaixo do teto
+/// por task; o pico é medido e `clear_all` zera a contabilidade.
+#[test]
+fn output_budget_global_cap_and_peak() {
+    let mut caches = TopicCaches::new();
+    caches.set_output_budget(OutputBudget::with_caps(1 << 20, 60));
+
+    let (_, ok1) = caches.push_output(budget_output("t", 0, "aaaa"));
+    assert!(ok1);
+    let (_, ok2) = caches.push_output(budget_output("u", 0, "bbbb"));
+    assert!(!ok2, "45 + 45 ultrapassa o teto global de 60");
+    assert_eq!(caches.output_bytes(), 45);
+    assert_eq!(caches.output_bytes_peak(), 45);
+
+    // dedup do MESMO seq_num não dobra a contabilidade
+    let (_, ok3) = caches.push_output(budget_output("t", 0, "aaaa"));
+    assert!(ok3);
+    assert_eq!(caches.output_bytes(), 45);
+
+    caches.clear_all();
+    assert_eq!(caches.output_bytes(), 0, "clear_all zera a contabilidade");
 }
 
 #[test]

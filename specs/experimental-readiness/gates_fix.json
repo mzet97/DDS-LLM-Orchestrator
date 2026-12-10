@@ -140,12 +140,12 @@
       "requirement": "backpressure",
       "command": "cargo test -p dds-dataspace --features dds --test cache -- --test-threads=1",
       "expected_result": "fila e cache com limite explicito; nada e descartado em silencio; memoria limitada por workflow e globalmente",
-      "actual_result": "ja existe: fila bounded no claim loop do agente (4x slots, minimo 16) com backpressure explicita; CacheBudgetExceeded na admissao do cache; despejo dos mais antigos acima de 8192 chunks com falha tipada na montagem; 10 testes de cache verdes. NAO existe: limite de memoria por workflow nem limite global explicito",
+      "actual_result": "implementado: tetos EXPLICITOS de bytes no cache de TaskOutput (32 MiB por task, 256 MiB por processo) com rejeicao de admissao tipada (amostra nao legivel; montagem vira SeqGap), contabilidade por task e global, metrica de pico (output_bytes_peak) e troca liquida no dedup por seq_num; mock InMemoryDataSpace espelha os tetos; 12 testes de cache + 15 lib verdes. Ja existia: fila bounded no claim loop do agente (4x slots, minimo 16) e despejo dos mais antigos acima de 8192 chunks. NAO existe: limite de memoria por WORKFLOW (o cache e chaveado por task_id)",
       "timestamp": "2026-12-09",
       "evidence_path": "specs/experimental-readiness/STREAMING_VALIDATION_REPORT.md (secoes 4 e 6), crates/dds-dataspace/tests/cache.rs",
       "git_commit": "pendente",
       "status": "BLOCKED",
-      "limitations": "falta limite de memoria por workflow e limite global; metricas de pico de memoria nao sao coletadas"
+      "limitations": "falta limite de memoria por workflow (o cache e chaveado por task_id; o teto por task e o global cobrem o processo); o pico de bytes existe no cache mas nao e coletado no manifesto de campanha"
     },
     {
       "gate_id": "FIX13",

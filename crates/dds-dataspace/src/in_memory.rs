@@ -82,6 +82,8 @@ pub struct InMemoryDataSpace {
     tasks: DashMap<String, Arc<Task>>,
     agents: DashMap<String, AgentState>,
     outputs: DashMap<String, Vec<Arc<TaskOutput>>>,
+    /// Contabilidade de bytes dos outputs (FIX12), espelhando o cache real.
+    output_budget: cache::OutputBudget,
     task_tx: broadcast::Sender<Arc<Task>>,
     agent_tx: broadcast::Sender<AgentState>,
     output_tx: broadcast::Sender<Arc<TaskOutput>>,
@@ -161,6 +163,7 @@ impl InMemoryDataSpace {
             tasks: DashMap::new(),
             agents: DashMap::new(),
             outputs: DashMap::new(),
+            output_budget: cache::OutputBudget::default(),
             task_tx,
             agent_tx,
             output_tx,
@@ -349,17 +352,47 @@ impl DataSpaceApi for InMemoryDataSpace {
         // T-820-07: dedup por `(task_id, seq_num)` + cap por chave — espelha
         // `cache::push_output`. Amostra rejeitada pelo cap não é entregue
         // (a stream real só entrega aceita).
-        if accepts_key(&self.outputs, &arc.task_id) {
-            let mut entry = self.outputs.entry(arc.task_id.clone()).or_default();
-            if let Some(existing) = entry.iter_mut().find(|o| o.seq_num == arc.seq_num) {
-                if arc.emitted_at_ns >= existing.emitted_at_ns {
-                    *existing = arc.clone();
-                }
-            } else {
-                push_capped(&mut entry, arc.clone());
-            }
-            let _ = self.output_tx.send(arc);
+        if !accepts_key(&self.outputs, &arc.task_id) {
+            return Ok(());
         }
+        // FIX12: tetos de bytes espelhados do cache real — amostra rejeitada
+        // não é inserida nem entregue. A troca do mesmo `seq_num` conta
+        // líquido (o dedup não pode ser barrado pelo próprio chunk).
+        let chunk_bytes = cache::output_chunk_bytes(&arc);
+        let mut entry = self.outputs.entry(arc.task_id.clone()).or_default();
+        let old_bytes = entry
+            .iter()
+            .find(|o| o.seq_num == arc.seq_num)
+            .map(|o| cache::output_chunk_bytes(o));
+        let fits = match old_bytes {
+            Some(old) => self
+                .output_budget
+                .admits_replacing(&arc.task_id, chunk_bytes, old),
+            None => self.output_budget.admits(&arc.task_id, chunk_bytes),
+        };
+        if !fits {
+            return Ok(());
+        }
+        if let Some(existing) = entry.iter_mut().find(|o| o.seq_num == arc.seq_num) {
+            if arc.emitted_at_ns >= existing.emitted_at_ns {
+                *existing = arc.clone();
+                let old = old_bytes.unwrap_or(0);
+                if old >= chunk_bytes {
+                    self.output_budget.sub(&arc.task_id, old - chunk_bytes);
+                } else {
+                    self.output_budget.add(&arc.task_id, chunk_bytes - old);
+                }
+            }
+        } else {
+            if entry.len() >= cache::MAX_CHUNKS_PER_KEY {
+                let removed = entry.remove(0);
+                self.output_budget
+                    .sub(&arc.task_id, cache::output_chunk_bytes(&removed));
+            }
+            entry.push(arc.clone());
+            self.output_budget.add(&arc.task_id, chunk_bytes);
+        }
+        let _ = self.output_tx.send(arc);
         Ok(())
     }
 

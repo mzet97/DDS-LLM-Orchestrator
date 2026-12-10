@@ -52,6 +52,16 @@ pub(crate) const MAX_CHUNKS_PER_KEY: usize = 8192;
 /// `pub(crate)`: fonte única para o cap espelhado no mock (T-820-07).
 pub(crate) const MAX_TASKS_IN_CACHE: usize = 2048;
 
+/// Teto EXPLÍCITO de bytes por task no cache de `TaskOutput` (FIX12):
+/// 32 MiB — ~8× o stream de 1M tokens (≈4 MB de texto) medido com
+/// coalescência. Antes só havia tetos por CONTAGEM (chunks e chaves).
+pub(crate) const MAX_OUTPUT_BYTES_PER_KEY: usize = 32 * 1024 * 1024;
+
+/// Teto EXPLÍCITO global de bytes do cache de `TaskOutput` (FIX12): 256 MiB
+/// por processo. Estourar rejeita a admissão de forma tipada — nunca
+/// descarta em silêncio nem cresce sem limite.
+pub(crate) const MAX_OUTPUT_BYTES_TOTAL: usize = 256 * 1024 * 1024;
+
 /// Máximo de instalações de Studio no cache de presença (T-890, 19º tópico
 /// `Studio.NodePresence`). Presença é um mapa pequeno por natureza (uma
 /// entrada por instalação, heartbeat sobrescreve a instância @key) — cap
@@ -94,6 +104,128 @@ pub type ArcSystemMetric = Arc<SystemMetric>;
 pub type ArcServerStatus = Arc<ServerStatus>;
 /// T-890: presença de instalação do Studio (19º tópico).
 pub type ArcStudioNodePresence = Arc<StudioNodePresence>;
+
+/// Bytes contabilizados de um chunk de `TaskOutput` (FIX12): conteúdo +
+/// chaves + overhead fixo estimado dos campos escalares.
+pub(crate) fn output_chunk_bytes(o: &TaskOutput) -> usize {
+    o.content.len() + o.task_id.len() + o.agent_id.len() + 32
+}
+
+/// Contabilidade de bytes do cache de `TaskOutput` (FIX12).
+///
+/// Tetos EXPLÍCITOS por task e global. Estourar **rejeita a admissão** de
+/// forma tipada (o chamador recebe `accepted == false` e a montagem do
+/// artefato vira `SeqGap`) — nunca descarta em silêncio. Sob concorrência a
+/// checagem e a atualização não são atômicas entre si: o teto é "soft" por
+/// algumas amostras, o que é aceitável para um limite de proteção de memória.
+pub struct OutputBudget {
+    per_key: FastMap<String, usize>,
+    total: AtomicU64,
+    peak: AtomicU64,
+    per_key_cap: usize,
+    total_cap: usize,
+}
+
+impl Default for OutputBudget {
+    fn default() -> Self {
+        Self::with_caps(MAX_OUTPUT_BYTES_PER_KEY, MAX_OUTPUT_BYTES_TOTAL)
+    }
+}
+
+impl OutputBudget {
+    /// Tetos explícitos (testes usam tetos pequenos; produção usa o default).
+    pub fn with_caps(per_key_cap: usize, total_cap: usize) -> Self {
+        Self {
+            per_key: FastMap::default(),
+            total: AtomicU64::new(0),
+            peak: AtomicU64::new(0),
+            per_key_cap,
+            total_cap,
+        }
+    }
+
+    /// `true` quando o chunk cabe nos dois tetos.
+    pub fn admits(&self, task_id: &str, bytes: usize) -> bool {
+        if bytes > self.per_key_cap {
+            return false;
+        }
+        let cur = self.per_key.get(task_id).map(|v| *v).unwrap_or(0);
+        if cur.saturating_add(bytes) > self.per_key_cap {
+            return false;
+        }
+        self.total
+            .load(Ordering::Relaxed)
+            .saturating_add(bytes as u64)
+            <= self.total_cap as u64
+    }
+
+    /// `true` quando a TROCA de um chunk já presente (`old_bytes`) por um
+    /// novo (`new_bytes`) cabe nos dois tetos — o dedup por `seq_num` não
+    /// pode ser barrado pelo próprio chunk que ele substitui.
+    pub fn admits_replacing(&self, task_id: &str, new_bytes: usize, old_bytes: usize) -> bool {
+        if new_bytes > self.per_key_cap {
+            return false;
+        }
+        let cur = self.per_key.get(task_id).map(|v| *v).unwrap_or(0);
+        let net_key = cur.saturating_sub(old_bytes).saturating_add(new_bytes);
+        if net_key > self.per_key_cap {
+            return false;
+        }
+        let net_total = self
+            .total
+            .load(Ordering::Relaxed)
+            .saturating_sub(old_bytes as u64)
+            .saturating_add(new_bytes as u64);
+        net_total <= self.total_cap as u64
+    }
+
+    pub fn add(&self, task_id: &str, bytes: usize) {
+        *self.per_key.entry(task_id.to_string()).or_insert(0) += bytes;
+        let total = self.total.fetch_add(bytes as u64, Ordering::Relaxed) + bytes as u64;
+        self.peak.fetch_max(total, Ordering::Relaxed);
+    }
+
+    pub fn sub(&self, task_id: &str, bytes: usize) {
+        if let Some(mut e) = self.per_key.get_mut(task_id) {
+            *e = e.saturating_sub(bytes);
+        }
+        let _ = self
+            .total
+            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |cur| {
+                Some(cur.saturating_sub(bytes as u64))
+            });
+    }
+
+    pub fn remove_key(&self, task_id: &str) {
+        if let Some((_, bytes)) = self.per_key.remove(task_id) {
+            let _ = self
+                .total
+                .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |cur| {
+                    Some(cur.saturating_sub(bytes as u64))
+                });
+        }
+    }
+
+    pub fn clear(&self) {
+        self.per_key.clear();
+        self.total.store(0, Ordering::Relaxed);
+    }
+
+    /// Bytes contabilizados no momento.
+    pub fn total(&self) -> u64 {
+        self.total.load(Ordering::Relaxed)
+    }
+
+    /// Pico histórico de bytes (métrica de memória — nunca zera).
+    pub fn peak(&self) -> u64 {
+        self.peak.load(Ordering::Relaxed)
+    }
+
+    /// Bytes contabilizados de uma task.
+    pub fn of(&self, task_id: &str) -> usize {
+        self.per_key.get(task_id).map(|v| *v).unwrap_or(0)
+    }
+}
 
 /// Resultado explícito do upsert de task (RUST-CACHE-006).
 ///
@@ -184,6 +316,9 @@ pub struct TopicCaches {
 
     // Tópico Studio.NodePresence (1 — T-890)
     pub studio_node_presences: FastMap<String, ArcStudioNodePresence>,
+
+    /// Contabilidade de bytes dos outputs (FIX12).
+    output_budget: OutputBudget,
 
     // Contadores de pressão do cache de tasks (RUST-CACHE-006).
     tasks_rejected: AtomicU64,
@@ -291,18 +426,72 @@ impl TopicCaches {
         if !cache_accepts_key(&self.outputs, &arc.task_id) {
             return (self.reject(arc), false);
         }
+        let chunk_bytes = output_chunk_bytes(&arc);
         let mut entry = self.outputs.entry(arc.task_id.clone()).or_default();
+        let old_bytes = entry
+            .iter()
+            .find(|o| o.seq_num == arc.seq_num)
+            .map(|o| output_chunk_bytes(o));
+        // FIX12: tetos EXPLÍCITOS de memória (por task e global), contando a
+        // troca LÍQUIDA quando o mesmo `seq_num` já está no cache — o dedup
+        // não pode ser barrado pelo próprio chunk que substitui. Estourar
+        // rejeita a admissão de forma tipada: a amostra NÃO fica legível.
+        let fits = match old_bytes {
+            Some(old) => self
+                .output_budget
+                .admits_replacing(&arc.task_id, chunk_bytes, old),
+            None => self.output_budget.admits(&arc.task_id, chunk_bytes),
+        };
+        if !fits {
+            tracing::warn!(
+                task_id = %arc.task_id,
+                chunk_bytes,
+                total_bytes = self.output_budget.total(),
+                "cache de outputs: teto de bytes atingido; amostra rejeitada (NAO entregue)"
+            );
+            drop(entry);
+            return (self.reject(arc), false);
+        }
         if let Some(existing) = entry.iter_mut().find(|o| o.seq_num == arc.seq_num) {
             if arc.emitted_at_ns >= existing.emitted_at_ns {
                 *existing = arc.clone();
+                let old = old_bytes.unwrap_or(0);
+                if old >= chunk_bytes {
+                    self.output_budget.sub(&arc.task_id, old - chunk_bytes);
+                } else {
+                    self.output_budget.add(&arc.task_id, chunk_bytes - old);
+                }
             }
         } else {
             if entry.len() >= MAX_CHUNKS_PER_KEY {
-                entry.remove(0);
+                let removed = entry.remove(0);
+                self.output_budget
+                    .sub(&arc.task_id, output_chunk_bytes(&removed));
             }
             entry.push(arc.clone());
+            self.output_budget.add(&arc.task_id, chunk_bytes);
         }
         (arc, true)
+    }
+
+    /// Substitui o orçamento de bytes dos outputs (testes com tetos pequenos).
+    pub fn set_output_budget(&mut self, budget: OutputBudget) {
+        self.output_budget = budget;
+    }
+
+    /// Bytes contabilizados no cache de `TaskOutput` (FIX12).
+    pub fn output_bytes(&self) -> u64 {
+        self.output_budget.total()
+    }
+
+    /// Pico histórico de bytes do cache de `TaskOutput` (métrica de memória).
+    pub fn output_bytes_peak(&self) -> u64 {
+        self.output_budget.peak()
+    }
+
+    /// Bytes contabilizados de uma task.
+    pub fn output_bytes_of(&self, task_id: &str) -> usize {
+        self.output_budget.of(task_id)
     }
 
     pub fn read_task(&self, task_id: &str) -> Option<ArcTask> {
@@ -725,6 +914,7 @@ impl TopicCaches {
             // `terminal_ids` ser computado a partir dele.
             self.tasks.remove(id);
             self.outputs.remove(id);
+            self.output_budget.remove_key(id);
             // LLM results/requests/errors keyed by request_id, not task_id.
             // They share the same UUID in the current codebase.
             self.llm_results.remove(id);
@@ -785,6 +975,7 @@ impl TopicCaches {
         self.tasks.clear();
         self.agents.clear();
         self.outputs.clear();
+        self.output_budget.clear();
         self.system_metrics.clear();
         self.server_status.clear();
         self.llm_requests.clear();
