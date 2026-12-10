@@ -18,8 +18,11 @@ permanecem desabilitadas.
 ## 2. Preparação (offline, pode rodar hoje)
 
 ```bash
-cd src/rust/baselines/py
-python -m baselines.cli plan     --profile development --out <dir>
+# ATENÇÃO: o catálogo é resolvido por caminho relativo ao diretório de
+# execução — a partir de baselines/py, `validate` e `dry-run` falham.
+# Use a forma da seção 7 (raiz do repositório + PYTHONPATH, ou --catalog).
+cd src/rust
+PYTHONPATH=baselines/py python -m baselines.cli plan     --profile development --out <dir>
 python -m baselines.cli validate --profile development
 python -m baselines.cli dry-run  --profile development
 python -m baselines.cli estimate --profile confirmatory --lockfile <lock.json>
