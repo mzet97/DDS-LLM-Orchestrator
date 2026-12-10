@@ -126,14 +126,14 @@
     {
       "gate_id": "FIX11",
       "requirement": "coalescencia SSE",
-      "command": "cargo test -p agent --features dds --lib coalesce",
+      "command": "cargo test -p agent --features dds --lib coalesce && cargo test -p agent --features dds --test coalesce_dds -- --test-threads=1",
       "expected_result": "chunks maiores, sequencia contigua, conteudo identico, final apenas no ultimo",
-      "actual_result": "Coalescer puro com flush do primeiro delta, por tamanho, por tempo e no encerramento; 8 testes (conteudo identico, sequencia contigua, UTF-8, reducao de chunks, total de tokens no final); ligado ao agente por --coalesce-outputs (default OFF)",
+      "actual_result": "Coalescer puro com flush do primeiro delta, por tamanho, por tempo e no encerramento; testes unitarios (conteudo identico, sequencia contigua, UTF-8, reducao de chunks, total de tokens no final); ligado ao agente por --coalesce-outputs (default OFF). Comparacao com AgentDds REAL medida em 2026-12-09 (dominios 95/96, 200 deltas de 64 bytes): 200 chunks sem coalescencia x 5 chunks com target 4096 (reducao de 40x), conteudo montado identico (12 800 bytes), sequencia contigua a partir de 0, exatamente um is_final e o final como ultimo chunk",
       "timestamp": "2026-12-09",
       "evidence_path": "crates/agent/src/coalesce.rs, crates/agent/src/dds.rs",
       "git_commit": "pendente",
       "status": "PASS",
-      "limitations": "comparacao habilitada x desabilitada em nivel DDS (com AgentDds real) ainda nao implementada; metricas de coalescing_delay/peak_memory nao coletadas"
+      "limitations": "coalescing_delay (atraso introduzido pela acumulacao) nao medido; o pico de memoria existe no cache (output_bytes_peak, FIX12) mas nao e coletado no manifesto de campanha; a coalescencia segue opt-in (default OFF)"
     },
     {
       "gate_id": "FIX12",
@@ -169,7 +169,7 @@
       "evidence_path": "specs/experimental-readiness/STREAMING_VALIDATION_REPORT.md (secoes 2, 2.1, 3 e 6), crates/workflow-engine/tests/streaming_resilience.rs",
       "git_commit": "pendente",
       "status": "BLOCKED",
-      "limitations": "fixtures sinteticas (1 token != 1 chunk); comparacao coalescencia ligada x desligada com AgentDds real nao feita; decisao do autor sobre o default da coalescencia"
+      "limitations": "fixtures sinteticas (1 token != 1 chunk); a comparacao com AgentDds real foi feita (200 -> 5 chunks, conteudo identico) e o default da coalesciencia continua OFF — liga-la ou nao para os perfis extended-64k/stress-128k e decisao do autor"
     },
     {
       "gate_id": "FIX15",

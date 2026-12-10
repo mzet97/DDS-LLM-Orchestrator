@@ -108,6 +108,28 @@ desliga) e a causa raiz foi demonstrada em
 O engine passou a ter confirmação terminal durável (journal + outbox, §6
 daquele documento).
 
+## 5.1 Comparação da coalescência ligada × desligada com `AgentDds` real (2026-12-09)
+
+Teste `crates/agent/tests/coalesce_dds.rs` (DDS real, domínios 95 e 96,
+inferência simulada, zero gasto): o mesmo workload de **200 deltas de 64
+bytes** roda duas vezes — sem coalescência e com `target_chunk_bytes = 4096`.
+
+| Configuração | Chunks publicados | Bytes de conteúdo |
+|---|---|---|
+| Sem coalescência | **200** (um por delta) | 12 800 |
+| Com coalescência | **5** | 12 800 |
+
+Redução de **40×** no número de chunks, com **conteúdo montado idêntico**
+e as mesmas garantias verificadas nos dois casos: sequência contígua a
+partir de 0, exatamente um `is_final` e o final como último chunk. Era a
+limitação registrada do FIX11 ("comparação com `AgentDds` real ainda não
+implementada").
+
+O que continua sem medição: `coalescing_delay` (atraso introduzido pela
+acumulação) e o pico de memória por workflow — o cache passou a expor
+`output_bytes_peak` (FIX12), mas ele não é coletado no manifesto de
+campanha.
+
 ## 6. Revalidação 2026-12-09 (neste host, offline)
 
 | Suíte | Resultado |
