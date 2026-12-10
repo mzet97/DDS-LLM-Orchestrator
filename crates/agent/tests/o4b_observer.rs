@@ -209,6 +209,24 @@ async fn wait_ms(obs: &Observer, ms: u64) {
 async fn o4b_observer_reports_owner_per_reader_on_survivor_inheritance() {
     let observer = Observer::new();
 
+    // Variante do requeue (reprodutível por O4B_VARIANT):
+    //   none                      -> sem requeue
+    //   requeue200_ephemeral      -> write_task (strength 200), writer morto logo após
+    //   requeue200_persistent     -> write_task (strength 200), writer vivo ate o fim
+    //   requeue_client_persistent -> write_task_without_ownership (strength 10), writer vivo
+    //   terminal_after_liveliness_expiry
+    //                             -> A perde o liveliness (heartbeat abortado) e o
+    //                                requeue é efêmero (strength 200, writer
+    //                                descartado). Esta variante AFIRMA o desfecho
+    //                                (DONE + chunk final no cliente).
+    //                                ATENÇÃO: ela NÃO isola o republisher — com
+    //                                AGENT_ENSURE_TERMINAL=0 (republisher desligado)
+    //                                o mesmo cenário também passa (controle negativo
+    //                                medido em 2026-12-09), porque o requeue em
+    //                                strength 200 transfere o ownership para B.
+    let variant = std::env::var("O4B_VARIANT").unwrap_or_else(|_| "none".into());
+    println!("--- variante: {variant} ---");
+
     // "Cliente": publica a task e mantém o cache (visão do cliente).
     let orq = DataSpace::new(DOMAIN, DataSpace::STRENGTH_CLIENT).unwrap();
     let mut out_stream = Box::pin(orq.stream_task_outputs());
@@ -220,7 +238,7 @@ async fn o4b_observer_reports_owner_per_reader_on_survivor_inheritance() {
 
     // Agente A: inferência lenta (40 chunks x 400 ms).
     let a = Arc::new(AgentDds::new(agent_cfg("o4b-a")).unwrap());
-    let _hb_a = a.clone().spawn_heartbeat(Duration::from_secs(5));
+    let hb_a = a.clone().spawn_heartbeat(Duration::from_secs(5));
     let a2 = a.clone();
     let loop_a =
         tokio::spawn(async move { a2.run(Arc::new(HangEngine { label: "A".into() })).await });
@@ -260,6 +278,13 @@ async fn o4b_observer_reports_owner_per_reader_on_survivor_inheritance() {
     }
     println!("--- A morto (writer vivo e dono; inferência pendurada) ---");
     loop_a.abort();
+    if variant == "terminal_after_liveliness_expiry" {
+        // Sem heartbeat, o liveliness de A expira (~10 s) e o writer
+        // dele deixa de ser dono da instância — é a condição que o
+        // republisher precisa para vencer a arbitragem.
+        hb_a.abort();
+        println!("--- heartbeat de A abortado (liveliness expira) ---");
+    }
 
     // Agente B entra só após a morte de A.
     let b = Arc::new(AgentDds::new(agent_cfg("o4b-b")).unwrap());
@@ -274,13 +299,6 @@ async fn o4b_observer_reports_owner_per_reader_on_survivor_inheritance() {
         .await
     });
 
-    // Variante do requeue (reprodutível por O4B_VARIANT):
-    //   none                      -> sem requeue
-    //   requeue200_ephemeral      -> write_task (strength 200), writer morto logo após
-    //   requeue200_persistent     -> write_task (strength 200), writer vivo ate o fim
-    //   requeue_client_persistent -> write_task_without_ownership (strength 10), writer vivo
-    let variant = std::env::var("O4B_VARIANT").unwrap_or_else(|_| "none".into());
-    println!("--- variante: {variant} ---");
     wait_ms(&observer, 3_000).await;
     let mut requeued = false;
     let orch = DataSpace::new(DOMAIN, DataSpace::STRENGTH_ORCHESTRATOR).unwrap();
@@ -300,7 +318,7 @@ async fn o4b_observer_reports_owner_per_reader_on_survivor_inheritance() {
             }
         }
     }
-    if variant == "requeue200_ephemeral" {
+    if variant == "requeue200_ephemeral" || variant == "terminal_after_liveliness_expiry" {
         drop(orch);
     }
 
@@ -344,6 +362,19 @@ async fn o4b_observer_reports_owner_per_reader_on_survivor_inheritance() {
         !observer.log.lock().unwrap().is_empty(),
         "observador não registrou nenhuma amostra"
     );
+
+    // Variante com desfecho AFIRMADO: o terminal de B tem de chegar ao
+    // cliente, com o chunk final. Não é a regressão do republisher (ver
+    // comentário da variante: o controle negativo com o republisher
+    // desligado também passa).
+    if variant == "terminal_after_liveliness_expiry" {
+        assert!(
+            client_done,
+            "cliente NAO recebeu DONE (terminal preso na arbitragem)"
+        );
+        assert!(client_final_chunk, "cliente NAO recebeu o chunk final");
+        println!("terminal apos expiracao do liveliness: PASS (DONE + chunk final)");
+    }
 
     loop_b.abort();
     out_feeder.abort();

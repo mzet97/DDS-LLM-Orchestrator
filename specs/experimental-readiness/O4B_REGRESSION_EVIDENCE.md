@@ -78,6 +78,30 @@ testes do runtime cobrem funções puras), então o drain **não tem teste de
 ponta a ponta** — falta a injeção de crash entre a decisão terminal e a
 publicação. FIX10 segue BLOCKED até essa evidência.
 
+## 8. Variante com desfecho afirmado e o limite do republisher (2026-12-09)
+
+**Nova variante** `O4B_VARIANT=terminal_after_liveliness_expiry`: o heartbeat
+de A é abortado (o liveliness de A expira em ~10 s e o writer continua vivo)
+e o requeue é efêmero (strength 200, writer descartado logo após). É a
+primeira variante da suíte que **afirma** o desfecho: o cliente tem de
+receber `DONE` **e** o chunk final.
+
+Resultado medido (domínio 92, inferência simulada, ~51 s): `DONE=true`,
+`chunk_final=true`, `requeue_injetado=true` — **PASS**.
+
+**Controle negativo (importante).** A mesma variante foi rodada com
+`AGENT_ENSURE_TERMINAL=0` (republisher desligado) e **também passou**. Logo
+esta variante **não isola o republisher**: o requeue em strength 200
+transfere o ownership da instância e, com o writer do orquestrador
+descartado, B fica dono — o terminal de B vence sem republicação.
+
+Consequência: **a regressão do caminho do republisher continua aberta**
+(FIX08 BLOCKED). Para isolar o republisher é preciso um cenário em que o
+terminal de B perca a arbitragem para um writer **mais forte** que o de B
+(por exemplo, um writer com strength de orquestrador que seja dono da
+instância e cujo liveliness expire depois do write de B) — o harness atual
+não o produz.
+
 ## 7. Desenho proposto para a identidade de tentativa (FIX09) — NÃO aplicado
 
 **Lacuna que resta.** `TaskOutput` é chaveado por `(task_id, seq_num)` e
