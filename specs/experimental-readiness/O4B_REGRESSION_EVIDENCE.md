@@ -40,6 +40,13 @@ do agente anterior e a task fica em RUNNING; o cliente só sai por timeout. Ver
   orquestrador REAL há agora uma variante com desfecho afirmado que passa
   (§9); o requeue **sem ownership** (strength 10) do observador continua
   travando a task.
+  **Tentativa de 2026-12-09:** foi escrito um teste dedicado (agente A
+  pendurado com heartbeat abortado e writer vivo + reaper real em processo
+  separado, esperando o terminal `FAILED(REASSIGN_NOT_VISIBLE)`/
+  `MAX_RETRIES_EXCEEDED` após o TTL de 60 s). A execução **não completou em
+  300 s** e o teste foi **revertido** — sem evidência, não entra no repositório.
+  O item continua aberto: falta confirmar se o terminal chega dentro da janela
+  e por que a execução excedeu o tempo.
 - Regressão para **identidade de tentativa no requeue** — ainda não corrigida.
 - Regressão para **confirmação terminal durável pelo engine** — implementada
   em 2026-12-09 (ver §6); falta evidência de ponta a ponta.
