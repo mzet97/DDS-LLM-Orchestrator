@@ -186,6 +186,42 @@ pub fn decide_requeue(stale: &Task, fresh: Option<&Task>, owner_alive: bool) -> 
     }
 }
 
+/// Visibilidade de uma reatribuição pendente (O-4b).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReassignVisibility {
+    /// O mesh já reflete o PENDING reatribuído: a entrada pode sair.
+    Visible,
+    /// O TTL estourou sem visibilidade: o requeue não ganhou a arbitragem
+    /// (writer do dono anterior ainda registrado) — desfecho terminal.
+    Expired,
+    /// Ainda dentro do TTL: republicar o PENDING.
+    Pending,
+}
+
+/// Regra pura do republisher (O-4b). `mesh` é a releitura do mesh; `pending` é
+/// a task reatribuída que se tentou publicar; `elapsed` é o tempo desde a
+/// primeira tentativa.
+pub fn decide_reassign_visibility(
+    mesh: Option<&Task>,
+    pending: &Task,
+    elapsed: std::time::Duration,
+    ttl: std::time::Duration,
+) -> ReassignVisibility {
+    if let Some(mesh) = mesh {
+        if mesh.status == 0
+            && mesh.retry_count == pending.retry_count
+            && mesh.assigned_agent.is_empty()
+        {
+            return ReassignVisibility::Visible;
+        }
+    }
+    if elapsed > ttl {
+        ReassignVisibility::Expired
+    } else {
+        ReassignVisibility::Pending
+    }
+}
+
 fn now_ns() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -202,6 +238,72 @@ mod tests {
             status,
             ..Task::default()
         }
+    }
+
+    fn pending_task(retry: u32) -> Task {
+        let mut t = make_task(0);
+        t.retry_count = retry;
+        t
+    }
+
+    #[test]
+    fn reassign_is_visible_when_mesh_matches_the_pending_requeue() {
+        let pending = pending_task(1);
+        let mut mesh = make_task(0);
+        mesh.retry_count = 1;
+        assert_eq!(
+            decide_reassign_visibility(
+                Some(&mesh),
+                &pending,
+                std::time::Duration::from_secs(1),
+                std::time::Duration::from_secs(60)
+            ),
+            ReassignVisibility::Visible
+        );
+    }
+
+    #[test]
+    fn reassign_stays_pending_while_the_previous_owner_holds_the_instance() {
+        let pending = pending_task(1);
+        // mesh ainda mostra o dono anterior (RUNNING, retry antigo)
+        let mut mesh = make_task(2);
+        mesh.retry_count = 0;
+        mesh.assigned_agent = "agente-antigo".to_string();
+        assert_eq!(
+            decide_reassign_visibility(
+                Some(&mesh),
+                &pending,
+                std::time::Duration::from_secs(10),
+                std::time::Duration::from_secs(60)
+            ),
+            ReassignVisibility::Pending
+        );
+    }
+
+    #[test]
+    fn reassign_expires_after_the_ttl_and_requires_a_terminal_outcome() {
+        let pending = pending_task(1);
+        let mut mesh = make_task(2);
+        mesh.assigned_agent = "agente-antigo".to_string();
+        assert_eq!(
+            decide_reassign_visibility(
+                Some(&mesh),
+                &pending,
+                std::time::Duration::from_secs(61),
+                std::time::Duration::from_secs(60)
+            ),
+            ReassignVisibility::Expired
+        );
+        // sem amostra no mesh também expira
+        assert_eq!(
+            decide_reassign_visibility(
+                None,
+                &pending,
+                std::time::Duration::from_secs(61),
+                std::time::Duration::from_secs(60)
+            ),
+            ReassignVisibility::Expired
+        );
     }
 
     #[test]

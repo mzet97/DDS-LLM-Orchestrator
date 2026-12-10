@@ -671,54 +671,55 @@ impl OrchestratorDds {
         let mut done: Vec<String> = Vec::new();
         for e in self.pending_reassignment.iter() {
             let (task_id, (pending, since)) = (e.key().clone(), e.value());
-            let visible = match self.dataspace.read_task_mesh(&task_id) {
-                Ok(Some(mesh)) => {
-                    mesh.status == 0
-                        && mesh.retry_count == pending.retry_count
-                        && mesh.assigned_agent.is_empty()
+            let mesh = self.dataspace.read_task_mesh(&task_id).ok().flatten();
+            match crate::state_machine::decide_reassign_visibility(
+                mesh.as_ref(),
+                pending,
+                since.elapsed(),
+                REASSIGN_VISIBILITY_TTL,
+            ) {
+                crate::state_machine::ReassignVisibility::Visible => {
+                    done.push(task_id);
+                    continue;
                 }
-                _ => false,
-            };
-            if visible {
-                done.push(task_id);
-                continue;
-            }
-            if since.elapsed() > REASSIGN_VISIBILITY_TTL {
-                // O-4b: o requeue NAO ganhou visibilidade (o writer do dono
-                // anterior segue registrado e vence a arbitragem). Sem desfecho,
-                // o cliente fica pendurado ate o timeout. Publica-se entao um
-                // TERMINAL FAILED **com ownership** (strength do orquestrador),
-                // para que o cliente receba estado terminal tipado.
-                let mut terminal = match self.dataspace.read_task_mesh(&task_id) {
-                    Ok(Some(mesh)) => mesh,
-                    _ => pending.clone(),
-                };
-                match crate::state_machine::fail(&mut terminal, "REASSIGN_NOT_VISIBLE") {
-                    Ok(()) => match self.dataspace.write_task(terminal).await {
-                        Ok(()) => tracing::warn!(
-                            task_id = %task_id,
-                            retry = pending.retry_count,
-                            "republisher: reatribuicao sem visibilidade — terminal FAILED publicado com ownership"
-                        ),
+                crate::state_machine::ReassignVisibility::Pending => {}
+                crate::state_machine::ReassignVisibility::Expired => {
+                    // O-4b: o requeue NAO ganhou visibilidade (o writer do dono
+                    // anterior segue registrado e vence a arbitragem). Sem desfecho,
+                    // o cliente fica pendurado ate o timeout. Publica-se entao um
+                    // TERMINAL FAILED **com ownership** (strength do orquestrador),
+                    // para que o cliente receba estado terminal tipado.
+                    let mut terminal = match self.dataspace.read_task_mesh(&task_id) {
+                        Ok(Some(mesh)) => mesh,
+                        _ => pending.clone(),
+                    };
+                    match crate::state_machine::fail(&mut terminal, "REASSIGN_NOT_VISIBLE") {
+                        Ok(()) => match self.dataspace.write_task(terminal).await {
+                            Ok(()) => tracing::warn!(
+                                task_id = %task_id,
+                                retry = pending.retry_count,
+                                "republisher: reatribuicao sem visibilidade — terminal FAILED publicado com ownership"
+                            ),
+                            Err(err) => tracing::warn!(
+                                task_id = %task_id,
+                                error = %err,
+                                "republisher: falha ao publicar o terminal FAILED"
+                            ),
+                        },
                         Err(err) => tracing::warn!(
                             task_id = %task_id,
                             error = %err,
-                            "republisher: falha ao publicar o terminal FAILED"
+                            "republisher: transicao para FAILED invalida — task intocada"
                         ),
-                    },
-                    Err(err) => tracing::warn!(
+                    }
+                    tracing::warn!(
                         task_id = %task_id,
-                        error = %err,
-                        "republisher: transicao para FAILED invalida — task intocada"
-                    ),
+                        retry = pending.retry_count,
+                        "republisher: reatribuição sem visibilidade após TTL — ownership do dono anterior nunca liberado?"
+                    );
+                    done.push(task_id);
+                    continue;
                 }
-                tracing::warn!(
-                    task_id = %task_id,
-                    retry = pending.retry_count,
-                    "republisher: reatribuição sem visibilidade após TTL — ownership do dono anterior nunca liberado?"
-                );
-                done.push(task_id);
-                continue;
             }
             // T-880/EXP4: renova `created_at_ns` a cada re-publicação — sem
             // isto, quando a visibilidade só chega após o lease do writer
