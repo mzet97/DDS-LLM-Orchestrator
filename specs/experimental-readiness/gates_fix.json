@@ -145,7 +145,7 @@
       "evidence_path": "specs/experimental-readiness/STREAMING_VALIDATION_REPORT.md (secoes 4 e 6), crates/dds-dataspace/tests/cache.rs",
       "git_commit": "pendente",
       "status": "BLOCKED",
-      "limitations": "falta limite de memoria por workflow (o cache e chaveado por task_id; o teto por task e o global cobrem o processo); o pico de bytes existe no cache mas nao e coletado no manifesto de campanha"
+      "limitations": "o orcamento por workflow e avaliado quando o engine le os outputs no DONE — nao e backpressure durante o stream; um limite de MEMORIA do cache por workflow exigiria workflow_id no TaskOutput (mudanca de contrato, mesma classe do FIX09); o pico de bytes do cache nao e coletado no manifesto de campanha"
     },
     {
       "gate_id": "FIX13",
