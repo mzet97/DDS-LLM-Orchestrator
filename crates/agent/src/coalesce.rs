@@ -306,6 +306,36 @@ mod tests {
         assert!(last.is_final);
     }
 
+    /// Envelope operacional: com a coalescência ligada, um stream de ~1M tokens
+    /// (≈4 MB de texto) fica muito abaixo do `MAX_CHUNKS_PER_KEY` (8192) e do
+    /// `KeepLast(64)` do reader — o limite deixa de ser o número de chunks.
+    #[test]
+    fn one_million_token_stream_stays_far_below_the_cache_cap() {
+        let t0 = Instant::now();
+        let mut c = Coalescer::new(cfg(), t0);
+        // 1M tokens ~ 4 MB de texto, entregues como deltas de 16 bytes
+        let delta = "x".repeat(16);
+        let mut chunks = 0usize;
+        let mut bytes = 0usize;
+        let mut now = t0;
+        for _ in 0..(4_000_000 / 16) {
+            now += Duration::from_micros(50);
+            for e in c.push(&delta, 4, now) {
+                chunks += 1;
+                bytes += e.content.len();
+            }
+        }
+        if let Some(last) = c.finish() {
+            chunks += 1;
+            bytes += last.content.len();
+        }
+        assert_eq!(bytes, 4_000_000, "nenhum byte perdido");
+        assert!(
+            chunks < 2_000,
+            "chunks publicados ({chunks}) devem ficar muito abaixo de 8192"
+        );
+    }
+
     #[test]
     fn empty_stream_produces_no_final_chunk() {
         let t0 = Instant::now();

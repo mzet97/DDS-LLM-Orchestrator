@@ -34,6 +34,20 @@ Suíte `crates/workflow-engine/tests/streaming_resilience.rs` (9 testes, feature
 | streams concorrentes (2 tasks) | montados independentemente |
 | >8 192 chunks no cache | despeja os **mais antigos**; o que sobra começa em `seq > 0` |
 
+## 2.1 Envelope de capacidade demonstrado (2026-12-09, com coalescência)
+
+| Volume | Sem coalescência | Com coalescência (target 4 096 B) |
+|---|---|---|
+| 128K tokens | 16 384 chunks (acima do cache de 8 192) | ~130 chunks |
+| 1M tokens (~4 MB) | ~131 072 chunks (inviável) | **< 2 000 chunks** (medido) |
+
+A montagem do artefato também foi validada com um stream de ~1M tokens
+(`assembles_a_one_million_token_stream`): conteúdo íntegro, sem truncamento.
+
+**Conclusão:** com a coalescência ligada, o limite deixa de ser o número de
+chunks e passa a ser a **vazão do reader** (o `KeepLast(64)` do RHC continua
+valendo para readers lentos) e a memória do processo.
+
 ## 3. Achado e recomendação
 
 **Achado:** o pipeline **não** suporta hoje streams com mais de 8 192 chunks por

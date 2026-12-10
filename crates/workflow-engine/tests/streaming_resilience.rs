@@ -60,6 +60,19 @@ fn assembles_a_128k_equivalent_stream_from_the_raw_vector() {
     assert_eq!(content.len(), 16_384 * 32);
 }
 
+/// Envelope de capacidade: ~1M tokens montados integralmente a partir de
+/// chunks de 64 bytes (~16 tokens). Com a coalescência ligada o número de
+/// chunks publicados cai para ~1000; aqui o limite é o da montagem, que não
+/// tem teto próprio.
+#[test]
+fn assembles_a_one_million_token_stream() {
+    let chunk_bytes = 64usize;
+    let chunks = 4_000_000usize / chunk_bytes; // ~1M tokens
+    let s = stream("t", chunks as u32, chunk_bytes);
+    let content = assemble_task_output(&s).expect("stream completo");
+    assert_eq!(content.len(), chunks * chunk_bytes);
+}
+
 #[test]
 fn truncated_window_after_cache_eviction_is_a_typed_gap_never_a_silent_truncation() {
     // O cache descartaria os chunks mais antigos; o que sobra começa em
