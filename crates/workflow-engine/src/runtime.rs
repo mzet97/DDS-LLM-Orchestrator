@@ -124,6 +124,10 @@ pub struct RuntimeConfig {
     /// Teto de bytes do prompt montado (template + inputs resolvidos).
     /// Estourar o teto é falha tipada (B3.5) — nunca truncar em silêncio.
     pub max_prompt_bytes: usize,
+    /// FIX12: teto de bytes de `TaskOutput` por WORKFLOW. O cache é
+    /// chaveado por `task_id` (tetos por task e por processo, FIX12 no
+    /// cache); o limite por workflow vive aqui, que conhece task → workflow.
+    pub max_workflow_output_bytes: u64,
 }
 
 impl Default for RuntimeConfig {
@@ -137,6 +141,7 @@ impl Default for RuntimeConfig {
             max_parallelism: None,
             planner_call_microunits: 1,
             max_prompt_bytes: 65_536,
+            max_workflow_output_bytes: 256 * 1024 * 1024, // 256 MiB por workflow
         }
     }
 }
@@ -200,6 +205,8 @@ pub struct EngineRuntime<DS: DataSpaceApi, WS: WorkflowSpaceApi> {
     /// Maior `retry_count` já observado por `task_id` (O-4b): um DONE com
     /// `retry_count` menor é resultado de tentativa obsoleta.
     seen_retry: HashMap<String, u32>,
+    /// FIX12: orçamento de bytes de output por workflow.
+    output_budget: WorkflowOutputBudget,
 }
 
 impl<DS: DataSpaceApi, WS: WorkflowSpaceApi> EngineRuntime<DS, WS> {
@@ -210,6 +217,7 @@ impl<DS: DataSpaceApi, WS: WorkflowSpaceApi> EngineRuntime<DS, WS> {
         planner: Box<dyn Planner>,
         cfg: RuntimeConfig,
     ) -> Self {
+        let output_budget = WorkflowOutputBudget::new(cfg.max_workflow_output_bytes);
         Self {
             dataspace,
             wspace,
@@ -221,6 +229,7 @@ impl<DS: DataSpaceApi, WS: WorkflowSpaceApi> EngineRuntime<DS, WS> {
             in_doubt_marked: HashSet::new(),
             empty_outputs: HashMap::new(),
             seen_retry: HashMap::new(),
+            output_budget,
         }
     }
 
@@ -761,6 +770,27 @@ impl<DS: DataSpaceApi, WS: WorkflowSpaceApi> EngineRuntime<DS, WS> {
                     self.seen_retry.insert(task_id.clone(), task.retry_count);
 
                     let outputs = self.dataspace.read_task_outputs(&task_id).await?;
+                    // FIX12: orçamento de bytes de output POR WORKFLOW.
+                    // Estourar é falha tipada do nó — nunca truncar.
+                    if let Err(why) =
+                        self.output_budget
+                            .account(&wf, &task_id, output_bytes_of(&outputs))
+                    {
+                        tracing::error!(
+                            task_id,
+                            reason = ?why,
+                            "orcamento de bytes de output do workflow excedido"
+                        );
+                        let wfr = self.workflows.get_mut(&wf).expect("wf");
+                        if let Some(pr) = wfr.state.nodes.get_mut(&node) {
+                            pr.failed = true;
+                        }
+                        wfr.terminal = true;
+                        wfr.failed_reason =
+                            Some(format!("orcamento de bytes de output excedido: {why:?}"));
+                        self.publish_state(&wf, 5).await?;
+                        continue;
+                    }
                     // O-4b: chunks de outra tentativa (outro agente) invalidam
                     // o resultado — falha tipada IMEDIATA (esperar não resolve).
                     if let Err(why) =
@@ -1498,6 +1528,79 @@ pub fn is_obsolete_retry(seen_retry: u32, incoming_retry: u32) -> bool {
     incoming_retry < seen_retry
 }
 
+/// FIX12: bytes contabilizados de um conjunto de chunks de `TaskOutput`
+/// (conteúdo + chaves + overhead fixo), mesma conta do cache.
+pub fn output_bytes_of(outputs: &[Arc<TaskOutput>]) -> u64 {
+    outputs
+        .iter()
+        .map(|o| (o.content.len() + o.task_id.len() + o.agent_id.len() + 32) as u64)
+        .sum()
+}
+
+/// Teto de bytes de output do workflow estourado (FIX12).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OutputBudgetExceeded {
+    pub workflow: String,
+    pub task_id: String,
+    pub total: u64,
+    pub limit: u64,
+}
+
+/// Orçamento de bytes de `TaskOutput` por workflow (FIX12).
+///
+/// O cache do dataspace é chaveado por `task_id` e já tem tetos por task e
+/// por processo; o limite por workflow vive no engine, que conhece o
+/// mapeamento task → workflow. Cada task é contada UMA vez (o watcher
+/// relê os outputs enquanto o stream não está completo).
+#[derive(Debug, Default)]
+pub struct WorkflowOutputBudget {
+    limit: u64,
+    per_workflow: HashMap<String, u64>,
+    accounted: HashSet<String>,
+}
+
+impl WorkflowOutputBudget {
+    pub fn new(limit: u64) -> Self {
+        Self {
+            limit,
+            per_workflow: HashMap::new(),
+            accounted: HashSet::new(),
+        }
+    }
+
+    /// Conta os bytes de uma task (uma vez) e devolve o total do workflow;
+    /// estourar o teto é erro tipado — nunca truncar em silêncio.
+    pub fn account(
+        &mut self,
+        workflow: &str,
+        task_id: &str,
+        bytes: u64,
+    ) -> Result<u64, OutputBudgetExceeded> {
+        if !self.accounted.insert(format!("{workflow}:{task_id}")) {
+            return Ok(self.per_workflow.get(workflow).copied().unwrap_or(0));
+        }
+        let total = self.per_workflow.entry(workflow.to_string()).or_insert(0);
+        *total = total.saturating_add(bytes);
+        if *total > self.limit {
+            return Err(OutputBudgetExceeded {
+                workflow: workflow.to_string(),
+                task_id: task_id.to_string(),
+                total: *total,
+                limit: self.limit,
+            });
+        }
+        Ok(*total)
+    }
+
+    pub fn total_of(&self, workflow: &str) -> u64 {
+        self.per_workflow.get(workflow).copied().unwrap_or(0)
+    }
+
+    pub fn limit(&self) -> u64 {
+        self.limit
+    }
+}
+
 /// Serializa `messages_json` preservando papéis, no MESMO formato dos
 /// baselines (`baselines/systems/assembly.py::build_messages`):
 /// `system` opcional + uma mensagem `user` por item (ENTRADA e saídas
@@ -1690,6 +1793,31 @@ mod tests {
         assert!(is_obsolete_retry(2, 1));
         assert!(!is_obsolete_retry(1, 1));
         assert!(!is_obsolete_retry(1, 2));
+    }
+
+    /// FIX12: o orçamento de output por workflow conta cada task UMA vez,
+    /// isola workflows e falha de forma tipada ao estourar o teto.
+    #[test]
+    fn workflow_output_budget_counts_once_and_is_typed() {
+        let mut b = WorkflowOutputBudget::new(100);
+        assert_eq!(b.account("wf1", "t1", 60).unwrap(), 60);
+        // replay da mesma task (o watcher relê os outputs) não conta de novo
+        assert_eq!(b.account("wf1", "t1", 60).unwrap(), 60);
+        // outro workflow é isolado
+        assert_eq!(b.account("wf2", "t9", 90).unwrap(), 90);
+        // estourar o teto do workflow é erro tipado
+        let err = b.account("wf1", "t2", 60).unwrap_err();
+        assert_eq!(err.total, 120);
+        assert_eq!(err.limit, 100);
+        assert_eq!(err.workflow, "wf1");
+        assert_eq!(b.total_of("wf1"), 120, "o total permanece registrado");
+        assert_eq!(b.limit(), 100);
+
+        // bytes por chunk: conteúdo + chaves + overhead fixo (32)
+        let outs = vec![out(0, "abcd", false), out(1, "ef", true)];
+        let expected = (4 + "laya1-t".len() + "agent-01".len() + 32)
+            + (2 + "laya1-t".len() + "agent-01".len() + 32);
+        assert_eq!(output_bytes_of(&outs), expected as u64);
     }
 
     /// FIX10 — drain do outbox de ponta a ponta: um crash entre a decisão

@@ -89,9 +89,17 @@ o default (FIX14).
   `cargo test -p dds-dataspace --features dds --test cache` → 12 passed
   (2 novos: teto por task e teto global + pico); lib 15 passed; clippy
   limpo.
-- **Não existe ainda:** limite de memória **por workflow** (o cache é
-  chaveado por `task_id`; o teto por task e o teto global cobrem o
-  processo, não o workflow) e **persistência incremental** de artefato.
+- **Implementado em 2026-12-09 (FIX12, engine):** orçamento de bytes de
+  output **por workflow** (`WorkflowOutputBudget`, teto padrão de 256 MiB):
+  o cache é chaveado por `task_id`, mas o engine conhece task → workflow;
+  cada task é contada **uma vez** (o watcher relê os outputs enquanto o
+  stream não está completo) e estourar o teto é **falha tipada do nó** —
+  nunca truncar em silêncio. Teste:
+  `workflow_output_budget_counts_once_and_is_typed`.
+- **Não existe ainda:** limite de **memória do cache** por workflow — o
+  `TaskOutput` não carrega `workflow_id`, então o cache só consegue limitar
+  por task e por processo (mudança de contrato, mesma classe do FIX09); e
+  **persistência incremental** de artefato.
 
 ## 5. Relação com O-4b (REQ-O4B-001)
 
