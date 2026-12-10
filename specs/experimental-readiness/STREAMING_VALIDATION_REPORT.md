@@ -17,7 +17,7 @@ teto do cache (8 192) e muito acima do histórico DDS (64) se o reader atrasar.
 
 ## 2. O que foi validado offline (REQ-STREAM-004)
 
-Suíte `crates/workflow-engine/tests/streaming_resilience.rs` (9 testes, feature
+Suíte `crates/workflow-engine/tests/streaming_resilience.rs` (10 testes, feature
 `dds`) e `crates/dds-dataspace/tests/cache.rs` (10 testes). Fixtures
 **sintéticas**: 1 token ≠ 1 chunk (32 bytes ≈ 8 tokens por chunk).
 
@@ -62,6 +62,16 @@ pressão sobre `KeepLast(64)` e mantém o artefato idêntico. Alternativas:
 elevar `MAX_CHUNKS_PER_KEY` com contabilização de memória, ou persistir o
 artefato incrementalmente no engine em vez de ler o cache no `DONE`.
 
+**Estado em 2026-12-09:** a coalescência foi implementada no agente
+(`crates/agent/src/coalesce.rs`, 9 testes) e é **opt-in**
+(`--coalesce-outputs`, **default OFF**) — o default preserva o
+comportamento histórico, então o limite de 8 192 chunks por task continua
+valendo para quem não liga a coalescência. As duas alternativas
+(elevar `MAX_CHUNKS_PER_KEY` com memória contabilizada; persistência
+incremental no engine) **não** foram implementadas. Falta a comparação
+ligada × desligada com `AgentDds` real (FIX11) e a decisão do autor sobre
+o default (FIX14).
+
 ## 4. Backpressure e memória (REQ-STREAM-002/003)
 
 - **Já existe:** fila bounded no claim loop do agente (`4×slots`, mínimo 16) com
@@ -74,13 +84,34 @@ artefato incrementalmente no engine em vez de ler o cache no `DONE`.
 
 ## 5. Relação com O-4b (REQ-O4B-001)
 
-O-4b permanece **não resolvido**: o republisher de estados terminais é no-op e a
-perda está adiante (condição dupla `DONE` + chunk final no cliente; suspeita de
-requeue com `ownership strength 200`). A investigação exige observador
+O-4b permanece **não resolvido** nesta etapa: o republisher de estados terminais
+era no-op e a perda está adiante (condição dupla `DONE` + chunk final no cliente;
+suspeita de requeue com `ownership strength 200`). A investigação exige observador
 instrumentado em processo dedicado — o plano está em
 `specs/905-otimizacao/o4b/README.md`. **Não** houve execução nesta etapa.
 
-## 6. Ressalva
+**Atualização 2026-12-09:** o republisher deixou de ser no-op (republicação
+incondicional do terminal por lease + margem, `AGENT_ENSURE_TERMINAL=0`
+desliga) e a causa raiz foi demonstrada em
+`O4B_ROOT_CAUSE_REPORT.md`; a regressão está em `O4B_REGRESSION_EVIDENCE.md`.
+O engine passou a ter confirmação terminal durável (journal + outbox, §6
+daquele documento).
+
+## 6. Revalidação 2026-12-09 (neste host, offline)
+
+| Suíte | Resultado |
+|---|---|
+| `cargo test -p workflow-engine --features dds --test streaming_resilience -- --test-threads=1` | 10 passed, 0 failed |
+| `cargo test -p dds-dataspace --features dds --test cache -- --test-threads=1` | 10 passed, 0 failed |
+
+Cobertura confirmada: 1K–64K tokens montados; 128K a partir do vetor bruto;
+1M tokens montado; janela truncada após despejo do cache → `SeqGap` tipado;
+duplicados deduplicados; fora de ordem reordenado; buraco → `SeqGap`;
+chunk final ausente e stream cortado por restart → `NoFinalChunk` (nenhum
+artefato parcial); streams concorrentes independentes; despejo dos mais
+antigos acima de 8 192 chunks; `CacheBudgetExceeded` na admissão.
+
+## 7. Ressalva
 
 Estes testes validam **infraestrutura**. Nenhum deles é resultado científico de
 inferência real; nenhum consumiu crédito.
