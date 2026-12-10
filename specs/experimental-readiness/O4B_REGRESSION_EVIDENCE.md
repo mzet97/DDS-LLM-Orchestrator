@@ -77,3 +77,35 @@ nunca era publicada — o observador ficava sem desfecho.
 testes do runtime cobrem funções puras), então o drain **não tem teste de
 ponta a ponta** — falta a injeção de crash entre a decisão terminal e a
 publicação. FIX10 segue BLOCKED até essa evidência.
+
+## 7. Desenho proposto para a identidade de tentativa (FIX09) — NÃO aplicado
+
+**Lacuna que resta.** `TaskOutput` é chaveado por `(task_id, seq_num)` e
+**não carrega `retry_count`**. A validação atual (`MixedAttempts`) rejeita
+chunks de outro `agent_id`, mas **não distingue duas tentativas do MESMO
+agente** no mesmo `task_id`: os chunks colidem na chave e o artefato pode
+misturar execuções. O `request_id` por tentativa (`{task_id}#{retry_count}`)
+existe no agente, mas não chega ao `TaskOutput`.
+
+**Direção recomendada (não confirmada pelo autor):** `seq_num` por
+tentativa, sem mudar o IDL.
+
+| Peça | Mudança |
+|---|---|
+| Agente | `seq_num = retry_count * ATTEMPT_SEQ_STRIDE + i`, com `ATTEMPT_SEQ_STRIDE` grande o bastante para o teto de chunks por tentativa e cabendo em `unsigned long` (u32) |
+| Engine | `assemble_task_output` passa a exigir contiguidade **a partir da base da tentativa** (derivada de `retry_count`), não de 0 |
+| Engine | `validate_attempt_outputs` passa a comparar `agent_id` **e** a base de `seq_num` da tentativa |
+| Cache | os chunks de todas as tentativas dividem a mesma chave `task_id`: o teto de 8 192 chunks e os tetos de bytes (FIX12) passam a contar todas as tentativas — o despejo dos mais antigos atinge primeiro a tentativa obsoleta, o que é aceitável |
+| Consumidores | revisitar quem assume `seq_num` começando em 0: observador do O-4b, driver de benchmarks e testes de dedup |
+
+**Riscos:** muda a semântica de um campo canônico descrito na dissertação
+(contiguidade desde 0, T-820-11); exige revisão dos harnesses; e a base por
+tentativa interage com o dedup por `(task_id, seq_num)` — duas tentativas
+deixam de colidir, que é exatamente o objetivo.
+
+**Estado:** nenhuma linha de código foi alterada. A decisão foi submetida ao
+autor em 2026-12-09 e a resposta foi **selecionada automaticamente por tempo
+esgotado**; como a mudança de contrato é decisão reservada ao autor, ela
+**não foi aplicada**. As alternativas continuam abertas: `task_id` derivado
+por retry (nova task por tentativa), campo `attempt` no IDL (depende do
+`idlc`, ausente neste host) ou manter e documentar o risco residual.

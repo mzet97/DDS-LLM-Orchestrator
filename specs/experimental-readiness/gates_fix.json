@@ -104,12 +104,12 @@
       "requirement": "identidade das tentativas validada",
       "command": "cargo test -p workflow-engine --features dds",
       "expected_result": "resultado de tentativa obsoleta nunca aceito",
-      "actual_result": "validacao no consumidor implementada e testada (MixedAttempts + DONE obsoleto); o caminho de requeue ainda reutiliza task_id",
+      "actual_result": "validacao no consumidor implementada e testada (MixedAttempts + DONE obsoleto); o caminho de requeue ainda reutiliza task_id. Desenho para fechar a lacuna documentado em O4B_REGRESSION_EVIDENCE.md secao 7 (seq_num por tentativa, sem mudar o IDL), NAO aplicado: a decisao foi submetida ao autor e a resposta foi selecionada automaticamente por tempo esgotado; mudanca de contrato e decisao reservada ao autor",
       "timestamp": "2026-12-09",
-      "evidence_path": "crates/workflow-engine/src/runtime.rs",
+      "evidence_path": "crates/workflow-engine/src/runtime.rs, specs/experimental-readiness/O4B_REGRESSION_EVIDENCE.md (secao 7)",
       "git_commit": "pendente",
       "status": "BLOCKED",
-      "limitations": "falta task_id por tentativa no requeue"
+      "limitations": "falta identidade de tentativa no requeue: TaskOutput nao carrega retry_count e duas tentativas do MESMO agente no mesmo task_id ainda colidem; o desenho (seq_num por tentativa) esta documentado mas nao aplicado, pendente de confirmacao do autor"
     },
     {
       "gate_id": "FIX10",

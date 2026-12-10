@@ -260,3 +260,21 @@ decisão de seleção, que pertence ao autor e ao orientador.
 - **Verificações que não puderam ser concluídas** estão listadas em §6 com a
   razão exata. Onde a fonte primária não pôde ser aberta, a célula registra
   **NÃO VERIFICADA** — nenhuma licença foi afirmada por inferência.
+
+---
+
+## 9. Postura padrão registrada (NÃO confirmada pelo autor)
+
+As duas posturas abaixo são a **recomendação técnica padrão** registrada em
+2026-12-09. Elas **não foram confirmadas pelo autor**: a resposta ao
+questionário foi selecionada automaticamente por tempo esgotado e pode ser
+alterada a qualquer momento.
+
+1. **REALM-Bench** — manter como **candidato condicional**: nada do
+   repositório nem das 14 especificações é copiado, versionado ou
+   redistribuído até que exista licença ou autorização escrita. **Nenhum
+   contato com os autores foi feito** (ação externa, fora do escopo
+   automático).
+2. **GAIA** — **não versionar nem redistribuir**; o cenário exige download
+   autenticado no Hub em tempo de execução, e a seção de reprodutibilidade
+   deve declarar que o workload **não é reproduzível offline por terceiros**.
