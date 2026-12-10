@@ -39,3 +39,26 @@ vínculo com os gates FIX. Nenhum item é marcado sem evidência.
   segurança, licenças e adaptadores, margens estatísticas.
 - Ambiente: NASM ausente (3 bloqueios no gate Windows); exclusões de arquivo
   bloqueadas pelo runtime.
+
+## Atualização 2026-12-09 (pós-remediação M1–M8)
+
+A tabela acima é o estado do M0 e fica preservada. Este é o estado
+**verificado** depois da remediação:
+
+| # | Problema | Estado em 2026-12-09 | Evidência |
+|---|---|---|---|
+| 1 | Perda de resultados terminais (O-4b) | **parcial** — causa raiz demonstrada (duas causas); validação de tentativa no consumidor; desfecho terminal quando o requeue não ganha visibilidade; republisher **isolado com vermelho → verde**; confirmação terminal durável (journal + outbox) validada com **kill real**. Abertos: requeue sem ownership (strength 10) e regressão da task travada (duas tentativas frustradas, hipótese registrada) | `O4B_ROOT_CAUSE_REPORT.md`, `O4B_REGRESSION_EVIDENCE.md` |
+| 2 | Capacidade de streaming | **resolvido no engine** — tetos de bytes no cache (32 MiB/task, 256 MiB/processo) com rejeição tipada; orçamento de bytes por workflow; **persistência incremental** de chunks no journal (o limite de 8 192 chunks por task deixou de limitar o artefato); coalescência medida com `AgentDds` real (200 → 5 chunks, conteúdo idêntico). Aberto: limite de **memória do cache** por workflow (exigiria `workflow_id` no `TaskOutput`) | `STREAMING_VALIDATION_REPORT.md` |
+| 3 | Paridade entre os três braços | **resolvido no offline** — mensagens do engine no formato dos baselines; fixture compartilhada verificada pelos dois lados; comparador com controles negativos. Falta a captura ponta a ponta dos três braços | `PARITY_REPORT.md`, `parity_request.rs` |
+| 4 | Controle financeiro global | **resolvido** (M1) | `crates/openrouter/src/ledger.rs` |
+| 5 | Variabilidade de endpoint | **resolvido** — lockfile com 5 endpoints fixados por papel (hash `27cee268…`) | `ENDPOINT_LOCK_REPORT.md` |
+| 6 | Teto de tokens assimétrico | **resolvido** (M2) | `TOKEN_POLICY_REPORT.md` |
+| 7 | CI de segurança × gates por crate | **parcial** — `security.yml` passou a rodar os gates canônicos por crate e a política de workflow foi atualizada (verificador equivalente com 5 controles negativos). Falta um **run real do CI** | `CI_SECURITY_REPORT.md` |
+| 8 | Benchmarks: licenças e limites | **parcial** — 71 artefatos com licença individualizada e fonte primária; dois bloqueios P1 (REALM-Bench sem licença; GAIA com cláusula de não re-compartilhar). Seleção e adaptadores pendentes | `BENCHMARK_LICENSES.md` |
+| 9 | Margens estatísticas e aprovação | **aberto** — margens TOST vazias de propósito; decisão do autor e do orientador | `STATISTICAL_ANALYSIS_PLAN.md` |
+| 10 | Higiene do repositório | **mitigado** — `*.append` no `.gitignore`; staging explícito; sem reescrita de histórico | `.gitignore` |
+
+**Ambiente em 2026-12-09:** NASM ausente (`aws-lc-sys`, 3 bloqueios no gate
+Windows); `tools/ws_test.ps1` exige política de execução escopada ao processo;
+`run-offline` exige `langgraph`/`agent_framework`, não instalados (instalar
+depende de autorização); exclusões de arquivo bloqueadas pelo runtime.
