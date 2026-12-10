@@ -65,9 +65,31 @@ do agente anterior e a task fica em RUNNING; o cliente só sai por timeout. Ver
   observar por `subscribe_tasks`/stream em vez de `all_tasks()` em laço,
   ou usar o harness de processo (`o4b_process`) com A **vivo** em vez de
   morto.
+
+### 5.1 Semântica esperada, lida do código (2026-12-09)
+
+O que o reaper faz está em `crates/orchestrator/src/dds.rs` +
+`state_machine.rs`: `owner_is_alive` compara o `last_seen` do
+`AgentRegistry` com a janela de staleness, e `decide_requeue` devolve
+`SkipLiveOwner` quando o dono está vivo, `SkipTerminal` quando o mesh já
+mostra terminal, e `Requeue` nos demais casos. O requeue é escrito **sem
+ownership** (strength 10) e a entrada vai para `pending_reassignment`;
+passado o TTL de 60 s sem visibilidade, o orquestrador publica
+`FAILED(REASSIGN_NOT_VISIBLE)` **com ownership**.
+
+| Situação | Comportamento esperado | Verificado? |
+|---|---|---|
+| Dono **vivo** (heartbeat na janela) | reaper **não** reatribui (`SkipLiveOwner`): a task fica com o agente pendurado e o cliente espera — é o agente que deve publicar o terminal ou perder o liveliness | não exercitado |
+| Dono **stale** (heartbeat parado) com writer vivo | requeue sem ownership pode perder; após o TTL de 60 s, `FAILED(REASSIGN_NOT_VISIBLE)` com ownership — o cliente tem de sair do hang | **não confirmado** (as duas tentativas não chegaram ao desfecho) |
+| Dono **morto** (processo encerrado) | ownership liberado; o requeue ganha; outro agente claima e publica o terminal | **sim** — `reaper_asserted` (DONE + chunk final, ~47 s) |
+
+A regressão que falta afirmar é a do **meio** (dono stale com writer vivo),
+com janela de ~120 s (staleness + TTL de 60 s + margem) e observação por
+**stream**. Se o terminal não chegar ali, é defeito; se chegar, o item fecha.
+
 - Regressão para **identidade de tentativa no requeue** — ainda não corrigida.
 - Regressão para **confirmação terminal durável pelo engine** — implementada
-  em 2026-12-09 (ver §6); falta evidência de ponta a ponta.
+  em 2026-12-09 (ver §6), com teste de ponta a ponta e com **kill real**.
 
 ## 6. Confirmação terminal durável pelo engine (FIX10) — 2026-12-09
 
