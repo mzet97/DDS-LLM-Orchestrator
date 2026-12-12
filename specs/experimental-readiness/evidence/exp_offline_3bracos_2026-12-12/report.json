@@ -1,0 +1,11 @@
+{
+  "campaign_dir": "/tmp/exp-offline-3bracos",
+  "runs": 120,
+  "completed": 118,
+  "systems": [
+    "dds",
+    "langgraph",
+    "maf"
+  ],
+  "paid_calls": false
+}

@@ -43,7 +43,11 @@ def main() -> int:
     sftp = client.open_sftp()
     try:
         parent = os.path.dirname(os.path.abspath(local_path))
-        os.makedirs(parent, exist_ok=True)
+        try:
+            os.makedirs(parent, exist_ok=True)
+        except FileExistsError:
+            # Rede SMB: makedirs pode acusar WinError 183 mesmo com exist_ok
+            pass
         sftp.get(remote_path, local_path)
         size = os.path.getsize(local_path)
     finally:
