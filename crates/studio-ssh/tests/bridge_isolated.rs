@@ -36,9 +36,9 @@ impl Handler for ProbeServer {
     async fn auth_publickey(
         &mut self,
         user: &str,
-        public_key: &russh::keys::ssh_key::PublicKey,
+        key: russh::server::VerifiedPublicKey<'_>,
     ) -> Result<Auth, Self::Error> {
-        let presented = format!("{user}:{}", public_key.to_openssh().unwrap_or_default());
+        let presented = format!("{user}:{}", key.public_key.to_openssh().unwrap_or_default());
         if self
             .allowed
             .values()

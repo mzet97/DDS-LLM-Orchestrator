@@ -33,9 +33,9 @@ impl Handler for DisposableServer {
     async fn auth_publickey(
         &mut self,
         _user: &str,
-        public_key: &russh::keys::ssh_key::PublicKey,
+        key: russh::server::VerifiedPublicKey<'_>,
     ) -> Result<Auth, Self::Error> {
-        let presented = public_key.to_openssh().unwrap_or_default();
+        let presented = key.public_key.to_openssh().unwrap_or_default();
         if presented.trim() == self.allowed_openssh.trim() {
             Ok(Auth::Accept)
         } else {
