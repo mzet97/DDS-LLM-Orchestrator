@@ -203,6 +203,11 @@ impl DdsClient {
 pub fn seq_gap(seq_nums: impl Iterator<Item = u32>) -> Option<(u32, u32)> {
     let mut seq_nums: Vec<u32> = seq_nums.collect();
     seq_nums.sort_unstable();
+    // A entrega do DDS é at-least-once: a MESMA amostra `(task_id, seq_num)`
+    // pode chegar duas vezes (redelivery/confirmação perdida). O contrato
+    // deduplica por essa chave, então duplicata não é buraco — buraco é
+    // `seq_num` ausente depois do dedup.
+    seq_nums.dedup();
     for (idx, seq) in seq_nums.iter().enumerate() {
         let expected = idx as u32;
         if *seq != expected {
@@ -231,8 +236,18 @@ mod tests {
         assert_eq!(seq_gap([0u32, 1, 3, 4].into_iter()), Some((2, 3)));
         // Primeiro chunk perdido: esperado 0, recebido 1.
         assert_eq!(seq_gap([1u32, 2].into_iter()), Some((0, 1)));
-        // Duplicado também vira "buraco" (posição não bate).
-        assert_eq!(seq_gap([0u32, 1, 1].into_iter()), Some((2, 1)));
+        // Buraco depois de duplicatas: o dedup não esconde chunk perdido.
+        assert_eq!(seq_gap([0u32, 0, 2].into_iter()), Some((1, 2)));
+    }
+
+    /// Entrega at-least-once: duplicata de `(task_id, seq_num)` é dedupada e
+    /// não vira erro (medido no braço DDS: 2 runs em 40 falharam com
+    /// "esperado seq_num 1, recebido 0").
+    #[test]
+    fn seq_gap_tolera_duplicata_at_least_once() {
+        assert_eq!(seq_gap([0u32, 0].into_iter()), None);
+        assert_eq!(seq_gap([0u32, 1, 1].into_iter()), None);
+        assert_eq!(seq_gap([1u32, 0, 1, 0].into_iter()), None);
     }
 }
 
