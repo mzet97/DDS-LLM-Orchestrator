@@ -161,6 +161,10 @@ impl RateLimiter {
         }
     }
 
+    // `fetch_update` foi renomeado para `try_update` no nightly; o stable do
+    // projeto ainda nao expoe o novo nome. O allow mantem os jobs de Miri e
+    // ASan (nightly, `-D warnings`) compilando sem mudar o comportamento.
+    #[allow(deprecated)]
     pub fn try_acquire(&self) -> bool {
         self.refill();
         self.tokens
@@ -170,6 +174,7 @@ impl RateLimiter {
             .is_ok()
     }
 
+    #[allow(deprecated)]
     fn refill(&self) {
         let now = std::time::Instant::now();
         let mut last = match self.last_refill.lock() {

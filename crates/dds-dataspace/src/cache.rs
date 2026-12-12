@@ -185,6 +185,10 @@ impl OutputBudget {
         self.peak.fetch_max(total, Ordering::Relaxed);
     }
 
+    // `fetch_update` foi renomeado para `try_update` no nightly; o stable do
+    // projeto ainda nao expoe o novo nome. O allow mantem os jobs de Miri e
+    // ASan (nightly, `-D warnings`) compilando sem mudar o comportamento.
+    #[allow(deprecated)]
     pub fn sub(&self, task_id: &str, bytes: usize) {
         if let Some(mut e) = self.per_key.get_mut(task_id) {
             *e = e.saturating_sub(bytes);
@@ -196,6 +200,7 @@ impl OutputBudget {
             });
     }
 
+    #[allow(deprecated)]
     pub fn remove_key(&self, task_id: &str) {
         if let Some((_, bytes)) = self.per_key.remove(task_id) {
             let _ = self
