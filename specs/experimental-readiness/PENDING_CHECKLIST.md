@@ -59,7 +59,8 @@ Estado dos gates (2026-12-12): **26 PASS / 0 FAIL / 9 BLOCKED / 0 NOT_RUN**.
   - **2026-12-12:** `benchmarks/protocolbench/` com proveniência, manifesto congelado (33 artefatos), fetch verificado, validador original preservado e `dry_run.py` offline. **Faltam** os adaptadores por braço (DDS/MAF/LangGraph).
 - [x] **B7 · Manifesto de proveniência por artefato (13 campos)** — dono: **eu** · gate FIX29 · depende de **B6**
   - **2026-12-12:** `benchmarks/protocolbench/provenance.json` (13 campos) + `workload/manifest.json` (sha1 e tamanho por artefato).
-- [ ] **B8 · Schema de telemetria do SDD §29** — dono: **eu** · gate ER22
+- [x] **B8 · Schema de telemetria do SDD §29** — dono: **eu** · gate ER22
+  - **2026-12-12:** `crates/agent/src/telemetry.rs` (42 campos canônicos + alias do emissor + validador); 10 testes verdes na VM .62, clippy limpo.
   - Fato: hoje a telemetria do agente é JSONL com allowlist.
 - [x] **B9 · Harness de injeção de falhas offline** — dono: **eu** · gate ER23
   - **2026-12-12:** `baselines/py/baselines/faults.py` + `tests/test_faults.py`; 8 testes verdes na VM .62.

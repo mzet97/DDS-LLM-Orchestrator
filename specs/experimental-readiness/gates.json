@@ -159,9 +159,9 @@
     {
       "id": "ER22",
       "criterion": "telemetria padronizada",
-      "command": "(pendente)",
-      "evidence": "",
-      "status": "NOT_RUN"
+      "command": "cargo test -p agent --lib telemetry",
+      "evidence": "2026-12-12: crates/agent/src/telemetry.rs — schema canonico do SDD §29 (42 campos de REQ-TELEM-001), mapa de alias do emissor atual (model_resolved, prompt_tokens, completion_tokens, cost_microusd, ttft_ms, total_ms, itl_max_us, itl_mean_us), extras documentados (event, source, ts_unix_ns, chunks, failure) e validador validate_line que rejeita linha nao-objeto, campo desconhecido, campo proibido (segredo/credencial) e campo numerico com tipo invalido. A linha emitida hoje por engine_cloud::record_telemetry e aceita por teste (conformidade preservada). 10 testes verdes na VM .62 (8 do schema + 2 de telemetria ja existentes); clippy -D warnings limpo",
+      "status": "PASS"
     },
     {
       "id": "ER23",
