@@ -54,7 +54,8 @@ Estado dos gates (2026-12-12): **26 PASS / 0 FAIL / 9 BLOCKED / 0 NOT_RUN**.
 - [x] **B4 · Captura ponta a ponta das requisições dos três braços** — dono: **eu** · gate FIX17 (residual)
   - **2026-12-12:** `capture_proxy.py` + `capture_report.py` + testes (9 verdes). Os três braços foram executados pelo proxy (12 requisições cada) e a comparação por braço não acusou **nenhuma divergência**. Evidência em `evidence/exp_offline_capture_2026-12-12/`.
   - Fato: a fixture compartilhada e o comparador cobrem a forma serializada; falta capturar o corpo HTTP por braço.
-- [ ] **B5 · Pico de bytes do cache no manifesto de campanha** — dono: **eu** · gate FIX12 (residual)
+- [x] **B5 · Pico de bytes do cache no manifesto de campanha** — dono: **eu** · gate FIX12 (residual)
+  - **2026-12-12:** `DdsClientDds::output_bytes_peak()` expõe o pico do cache de `TaskOutput`; o `submit-one` publica no JSON e o driver consolida em `manifest["dds_output_bytes_peak"]`. Validado na VM .62: manifesto com `dds_output_bytes_peak: 1062`; testes do cliente (5), clippy e fmt verdes.
   - Fato: `output_bytes_peak` existe no cache, mas não é coletado no manifesto.
 - [~] **B6 · Adaptadores de benchmark com dry-run offline** — dono: **eu** · gates FIX27, ER19 · depende de **A5** e **A6**
   - **2026-12-12:** `benchmarks/protocolbench/` com proveniência, manifesto congelado (33 artefatos), fetch verificado, validador original preservado e `dry_run.py` offline. **Faltam** os adaptadores por braço (DDS/MAF/LangGraph).

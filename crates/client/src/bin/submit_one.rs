@@ -76,6 +76,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     "ttfc_ms": r.ttfc_ms,
                     "tokens_prompt": r.tokens_prompt,
                     "tokens_completion": r.tokens_completion,
+                    "output_bytes_peak": client.output_bytes_peak(),
                 })
             );
             if !r.success {

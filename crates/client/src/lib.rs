@@ -284,6 +284,15 @@ pub mod dds_impl {
     }
 
     impl DdsClientDds {
+        /// Pico histórico de bytes do cache de `TaskOutput` deste cliente.
+        ///
+        /// Métrica de memória consumida pelo manifesto de campanha (B5 / residual
+        /// de FIX12): o `submit-one` a publica no JSON de saída e o driver a
+        /// consolida por campanha.
+        pub fn output_bytes_peak(&self) -> u64 {
+            self.dataspace.caches().output_bytes_peak()
+        }
+
         /// Cria o cliente com UM participante no domínio.
         pub fn new(config: ClientConfig) -> Result<Self, ClientError> {
             let runtime = tokio::runtime::Handle::try_current()

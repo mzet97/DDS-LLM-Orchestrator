@@ -324,6 +324,11 @@ async def main_async(args):
                   f"{rec['status']} {rec['t_total_s']:.2f}s", flush=True)
     for f in files.values():
         f.close()
+    if "dds" in systems:
+        # B5 (residual de FIX12): pico de bytes do cache de TaskOutput medido
+        # pelos `submit-one` desta campanha.
+        from baselines.systems import dds_rust
+        manifest["dds_output_bytes_peak"] = dds_rust.PEAK_OUTPUT_BYTES
     (out / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False,
                                                   indent=2))
     print(f"ok: {out}/")

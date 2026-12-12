@@ -24,6 +24,11 @@ from baselines.systems.assembly import (ANALYSIS, CORRECTNESS, REVIEW, SECURITY,
                                         build_messages, load_prompt)
 
 
+# B5 (residual de FIX12): pico de bytes do cache de `TaskOutput` observado
+# nos `submit-one` desta campanha; o driver consolida no manifesto.
+PEAK_OUTPUT_BYTES = 0
+
+
 @dataclass
 class DdsStageTiming:
     latency_ms: int = 0
@@ -67,11 +72,15 @@ class DdsSubmitOne:
         except (ValueError, KeyError, AssertionError) as e:
             raise RuntimeError(f"submit-one stage={stage}: saída inválida ({e}): "
                                f"{stdout.decode(errors='replace')[:200]}") from e
+        peak = int(out.get("output_bytes_peak", 0) or 0)
+        global PEAK_OUTPUT_BYTES
+        PEAK_OUTPUT_BYTES = max(PEAK_OUTPUT_BYTES, peak)
         usage = {"prompt_tokens": int(out.get("tokens_prompt", 0)),
                  "completion_tokens": int(out.get("tokens_completion", 0)),
                  "latency_ms": out.get("latency_ms", 0),
                  "ttfc_ms": out.get("ttfc_ms", 0),
                  "harness_overhead_s": total_s,
+                 "output_bytes_peak": peak,
                  "task_id": out.get("task_id", "")}
         return content, usage
 
