@@ -24,6 +24,21 @@ bash tools/ws_test.sh        # CYCLONEDDS_STATIC=1 é aplicado pelo próprio gat
 
 **Total: 46/46 seções verdes com o lock final.**
 
+## Revalidação após o bump de `rusqlite` (0.41.1) e `russh` (0.65.4)
+
+O gate foi repetido do zero (`cargo clean` + `ws_test.sh`) com o lock final:
+**45 de 46 seções verdes** e **1 falha por instabilidade**:
+
+- `dds-dataspace (dds)` → `backlog_a_stream_unico_reader_rapido` (alvo
+  `llm_result_backlog`) falhou dentro do gate, que rodava com o rebuild completo
+  concorrente.
+- Repetido **3 vezes isoladamente** na mesma VM: **8 passed, 0 failed** em todas
+  (25,25 s cada). O crate `dds-dataspace` não foi alterado nesta rodada e o
+  `hashlink` atualizado pelo `rusqlite` não entra na sua árvore de dependências —
+  ou seja, é **flakiness sob carga**, não regressão.
+
+`cargo audit` no mesmo lock: **0 vulnerabilidades** (12 avisos permitidos).
+
 ## Observação de ambiente
 
 A VM .62 tem 48 GB e o build completo do workspace (com `CARGO_TARGET_DIR`
