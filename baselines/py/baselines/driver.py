@@ -148,6 +148,20 @@ class _Llama:
         return await self._c.acomplete(messages)
 
 
+def _rep_field(rep, name: str):
+    """Campo de um relatório de cenário.
+
+    O braço DDS devolve `dict`; os braços Python devolvem o dataclass
+    `ConcurrencyReport`. A regressão que isto evita: o driver acessava o
+    relatório por chave e quebrava com
+    `'ConcurrencyReport' object is not subscriptable` (medido em 2026-12-12:
+    80 de 120 runs do cenário `concurrency` marcados como falha).
+    """
+    if isinstance(rep, dict):
+        return rep.get(name)
+    return getattr(rep, name, None)
+
+
 async def run_one(system: str, scenario: str, args, port, entry: str,
                   run_idx: int) -> dict:
     wf = WorkflowInput(case_id=args.case,
@@ -199,9 +213,11 @@ async def run_one(system: str, scenario: str, args, port, entry: str,
                 base = {"langgraph": run_concurrency_langgraph,
                         "maf": run_concurrency_maf}[system]
                 rep = await base(wf, port, PROMPTS_DIR, entry, c=args.concurrency)
-            rec.update(completed=rep["completed"], failed=rep["failed"],
-                       makespan_s=rep["makespan_s"],
-                       per_workflow_s=rep["per_workflow_s"], errors=rep["errors"])
+            rec.update(completed=_rep_field(rep, "completed"),
+                       failed=_rep_field(rep, "failed"),
+                       makespan_s=_rep_field(rep, "makespan_s"),
+                       per_workflow_s=_rep_field(rep, "per_workflow_s"),
+                       errors=_rep_field(rep, "errors"))
             r = None
         elif scenario == "recovery":
             if system == "dds":

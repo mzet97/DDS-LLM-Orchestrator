@@ -1,0 +1,11 @@
+{
+  "campaign_dir": "/tmp/exp-forkjoin",
+  "runs": 120,
+  "completed": 120,
+  "systems": [
+    "dds",
+    "langgraph",
+    "maf"
+  ],
+  "paid_calls": false
+}

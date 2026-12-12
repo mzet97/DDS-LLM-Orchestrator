@@ -64,6 +64,30 @@ python -m baselines.analysis --baseline <dir>/maf-seq.jsonl \
 
 ## 5. Ainda não medido
 
-- Cenários `forkjoin` e `concurrency` (mesmos três braços) — em coleta.
 - Caminho ativo do braço DDS (exige provedor pago; não autorizado nesta etapa).
 - Latência com modelo real (campanha confirmatória, bloqueada por decisão).
+
+## 6. Cenário `forkjoin` (três braços, 120/120 runs)
+
+| Braço | n | p50 (s) | p95 (s) | média (s) |
+|---|---|---|---|---|
+| langgraph | 30 | 0,1070 | 0,1197 | 0,1093 |
+| maf | 30 | 0,2480 | 0,2691 | 0,2509 |
+| DDS (legado) | 30 | 0,2248 | 0,3237 | 0,2368 |
+
+Δ HL: langgraph → DDS +0,1201 s (IC90 0,1146–0,1404); maf → langgraph −0,1410 s
+(IC90 −0,1455 a −0,1377). Neste cenário o DDS legado é **mais rápido que o maf**.
+Dataset: `evidence/exp_offline_forkjoin_2026-12-12/`.
+
+## 7. Cenário `concurrency` (três braços, 120/120 runs)
+
+Métrica: makespan do lote com 4 workflows concorrentes.
+
+| Braço | n | p50 (s) | p95 (s) | média (s) |
+|---|---|---|---|---|
+| langgraph | 30 | 0,4050 | 0,4583 | 0,4139 |
+| maf | 30 | 0,5426 | 0,5875 | 0,5485 |
+| DDS (legado) | 30 | 0,5859 | 0,6661 | 0,5823 |
+
+Δ HL: langgraph → DDS +0,1716 s (IC90 0,1468–0,1899); maf → DDS +0,0356 s
+(IC90 0,0142–0,0533). Dataset: `evidence/exp_offline_concurrency_2026-12-12/`.
