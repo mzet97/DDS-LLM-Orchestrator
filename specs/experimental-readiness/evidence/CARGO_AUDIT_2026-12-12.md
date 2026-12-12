@@ -54,6 +54,22 @@ mudança.
    o valor passou a ser gravado como `i64`). `workflow-engine` (journal) e
    `openrouter` (ledger) passaram **sem alteração de código**.
 
+## `cargo deny check` (job `dependencies` do CI)
+
+Com o `cargo audit` em zero, o passo `cargo deny check` — que antes era **pulado**
+porque o audit falhava primeiro — passou a rodar e acusou dois pontos de
+configuração, corrigidos no mesmo dia:
+
+- **licença**: `webpki-roots` 1.0.12 usa `CDLA-Permissive-2.0` (permissiva; raízes
+  TLS embutidas) — adicionada à lista `allow` do `deny.toml`;
+- **advisory**: `chrono` 0.4.45 marcado como *unmaintained* (RUSTSEC-2026-0543),
+  usado em timestamps de telemetria e do journal — ignorado com justificativa,
+  no mesmo padrão dos demais *unmaintained* já registrados.
+
+Verificado na VM .62 com `cargo deny` 0.20.2 e o `deny.toml` sincronizado:
+**advisories ok, bans ok, licenses ok, sources ok**. No CI do commit `83f63e8`,
+`Run cargo audit` e `Run cargo deny check` terminaram em **success**.
+
 ## Avisos sem correção disponível
 
 `chrono`, `ttf-parser`, `zbus_names`, `zvariant` e `zvariant_derive` estão
