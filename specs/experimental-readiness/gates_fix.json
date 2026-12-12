@@ -248,24 +248,24 @@
       "requirement": "CI consistente",
       "command": "python specs/experimental-readiness/tools/check_workflow_policy.py --self-test",
       "expected_result": "security.yml executa os gates canonicos por crate e a politica de workflow continua exigindo todos os gates",
-      "actual_result": "job quality passou a rodar bash tools/ws_clippy.sh e bash tools/ws_test.sh (matriz de configuracoes validas, SDD §27); check-security-workflows.sh atualizado para exigir esses dois comandos; verificador Python equivalente: 24 padroes exigidos, politica OK, 5/5 controles negativos detectados; fmt/clippy/testes do M6 verdes neste host",
-      "timestamp": "2026-12-09",
-      "evidence_path": "specs/experimental-readiness/CI_SECURITY_REPORT.md, .github/workflows/security.yml, scripts/ci/check-security-workflows.sh, specs/experimental-readiness/tools/check_workflow_policy.py",
-      "git_commit": "pendente",
-      "status": "BLOCKED",
-      "limitations": "2026-12-12: o gate canonico por crate foi executado e ficou VERDE na VM .63 (WS_TEST_FAIL=0, WS_TEST_ENV_BLOCKED=0, 46 secoes; evidence/WS_TEST_LINUX_2026-12-12.md), o que remove a ressalva de ambiente Windows. Segue pendente um run real do CI (depende de push) e o job dependencies (cargo audit/cargo deny) nao foi tocado"
+      "actual_result": "job quality roda bash tools/ws_clippy.sh e bash tools/ws_test.sh; check-security-workflows.sh exige esses dois comandos; verificador Python equivalente: 24 padroes exigidos, politica OK, 5/5 controles negativos detectados. 2026-12-12: RUN REAL DO CI executado (commits eb0a39b e 1f90943) — no run 1f90943 os gates canonicos ficaram verdes: fmt, clippy por crate, testes (sem DDS), testes research-only, testes (DDS real, serializado) e, no workflow de seguranca, Clippy por crate + Testes por crate + politica imutavel",
+      "timestamp": "2026-12-12",
+      "evidence_path": "specs/experimental-readiness/evidence/CI_RUN_2026-12-12.md, specs/experimental-readiness/CI_SECURITY_REPORT.md, .github/workflows/security.yml, scripts/ci/check-security-workflows.sh",
+      "git_commit": "1f90943",
+      "status": "PASS",
+      "limitations": "o workflow de seguranca NAO esta todo verde: Miri pure Rust (2 modelos, exit 101), ASan runtime DDS and MCP FFI (exit 101) e cargo audit (exit 1, advisories) seguem vermelhos e estao fora dos gates canonicos; os logs nao sao acessiveis sem permissao de administrador e nao ha run verde anterior no historico para datar essas falhas. O ultimo passo do rust.yml (ws_test.sh) ainda rodava quando esta evidencia foi escrita"
     },
     {
       "gate_id": "FIX22",
       "requirement": "seguranca validada",
       "command": "python specs/experimental-readiness/tools/check_workflow_policy.py --self-test",
       "expected_result": "politica de workflow imutavel verificada e itens de seguranca de M6 fechados",
-      "actual_result": "politica do security.yml validada localmente pelo verificador equivalente (24 padroes, 5 controles negativos); timeouts distintos implementados e testados offline (43 lib + 24 mock_server); lock do journal verificado no Windows entre processos (16 testes); telemetria do caminho cloud sem writers DDS (inspecao)",
-      "timestamp": "2026-12-09",
-      "evidence_path": "specs/experimental-readiness/CI_SECURITY_REPORT.md, specs/experimental-readiness/M6_ROBUSTNESS_REPORT.md, specs/experimental-readiness/tools/check_workflow_policy.py",
-      "git_commit": "pendente",
+      "actual_result": "politica do security.yml validada pelo verificador equivalente (24 padroes, 5 controles negativos); timeouts distintos implementados e testados offline (43 lib + 24 mock_server); lock do journal verificado no Windows entre processos (16 testes); telemetria do caminho cloud sem writers DDS (inspecao). 2026-12-12: run real do CI — job 'Immutable workflow policy' VERDE, 'DDS Security local-only smoke' VERDE (handshake e troca de amostra) e 'Real CycloneDDS loopback, 19 topics, fail-closed MCP' VERDE (contrato de 19 topicos, loopback DDS real, MCP fail-closed, 100 chamadas exatas, sandbox adversarial, claim em memoria)",
+      "timestamp": "2026-12-12",
+      "evidence_path": "specs/experimental-readiness/evidence/CI_RUN_2026-12-12.md, specs/experimental-readiness/CI_SECURITY_REPORT.md, specs/experimental-readiness/M6_ROBUSTNESS_REPORT.md",
+      "git_commit": "1f90943",
       "status": "BLOCKED",
-      "limitations": "2026-12-12: a feature security foi verificada na VM .62 — cargo test -p dds-dataspace --features dds,security --test security_smoke, 2 passed. Seguem pendentes: run real do CI, ConnectTimeout (nao exercitavel offline) e nenhum run contra provedor real"
+      "limitations": "seguem abertos: ConnectTimeout (nao exercitavel offline), nenhum run contra provedor real e os jobs de seguranca Miri (2 modelos) e ASan runtime DDS and MCP FFI vermelhos no CI (exit 101; logs inacessiveis sem permissao de administrador); cargo audit falha por advisories de dependencias"
     },
     {
       "gate_id": "FIX23",

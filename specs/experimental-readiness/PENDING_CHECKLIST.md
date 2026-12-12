@@ -7,7 +7,7 @@ Checklist acionável do que resta da remediação. Cada item tem **dono**,
 **Legenda:** `[ ]` aberto · `[~]` parcial · `[x]` feito
 **Dono:** **você** = decisão sua ou do orientador · **eu** = engenharia · **amb** = ambiente
 
-Estado dos gates (2026-12-12): **25 PASS / 0 FAIL / 10 BLOCKED / 0 NOT_RUN**.
+Estado dos gates (2026-12-12): **26 PASS / 0 FAIL / 9 BLOCKED / 0 NOT_RUN**.
 
 ---
 
