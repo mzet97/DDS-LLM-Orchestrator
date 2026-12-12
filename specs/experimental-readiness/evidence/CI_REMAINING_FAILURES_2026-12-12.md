@@ -42,3 +42,10 @@ com o `unattended-upgrades`).
 diversos crates yanked (`serde` 1.0.229, `pin-project-lite` 0.2.17, entre outros).
 
 **Decisão do autor:** atualizar dependências exige reexecutar o gate completo.
+
+## 4. Confirmação no CI (run `f1fb939`)
+
+Com o `#[allow(deprecated)]` em `fetch_update`, os jobs **Miri pure Rust (2
+modelos)** e **ASan real DDS loopback** ficaram **verdes** no CI. O workflow
+`rust.yml` inteiro terminou em SUCCESS. A única falha restante do workflow de
+segurança é `cargo audit`.
