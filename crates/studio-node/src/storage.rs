@@ -157,7 +157,8 @@ impl SqliteStorage {
         )
         .map_err(|err| NodeError::Storage(format!("sqlite: {err}")))?;
         for (seq, id, op_json) in &rows {
-            stmt.execute(rusqlite::params![seq, id.0, op_json])
+            // rusqlite 0.41 deixou de implementar `ToSql` para `usize`.
+            stmt.execute(rusqlite::params![*seq as i64, id.0, op_json])
                 .map_err(|err| NodeError::Storage(format!("sqlite: {err}")))?;
         }
         tx.commit()

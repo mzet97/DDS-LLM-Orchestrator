@@ -265,7 +265,7 @@
       "evidence_path": "specs/experimental-readiness/evidence/CI_RUN_2026-12-12.md, specs/experimental-readiness/evidence/CARGO_AUDIT_2026-12-12.md, specs/experimental-readiness/CI_SECURITY_REPORT.md, specs/experimental-readiness/M6_ROBUSTNESS_REPORT.md",
       "git_commit": "1f90943",
       "status": "BLOCKED",
-      "limitations": "seguem abertos: ConnectTimeout (nao exercitavel offline), nenhum run contra provedor real e o job cargo-audit and cargo-deny, que falha por advisories de dependencias — reduzidas de 10 para 1 vulnerabilidade (e de 17 para 12 avisos) em 2026-12-12; ver CARGO_AUDIT_2026-12-12.md. Miri e ASan ficaram verdes no run f1fb939"
+      "limitations": "seguem abertos: ConnectTimeout (nao exercitavel offline), nenhum run contra provedor real e o job cargo-audit and cargo-deny, que falha por advisories de dependencias — reduzidas de 10 para 0 vulnerabilidades (e de 17 para 12 avisos) em 2026-12-12; ver CARGO_AUDIT_2026-12-12.md. Miri e ASan ficaram verdes no run f1fb939"
     },
     {
       "gate_id": "FIX23",

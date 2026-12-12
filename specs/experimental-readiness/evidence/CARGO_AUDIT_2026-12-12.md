@@ -5,7 +5,7 @@ Auditoria reproduzida na VM .62 com `cargo audit` (687 dependências).
 | Estado | Vulnerabilidades | Avisos permitidos |
 |---|---|---|
 | Antes (lock de `1cb2173`) | **10** | 17 |
-| Depois (lock final) | **1** | 12 |
+| Depois (lock final) | **0** | 12 |
 
 ## Dependências atualizadas
 
@@ -25,21 +25,34 @@ Auditoria reproduzida na VM .62 com `cargo audit` (687 dependências).
 | rsa | 0.10.0-rc.18 | 0.10.0 | RUSTSEC-2023-0071 |
 | pkcs1 | 0.8.0-rc.4 | 0.8.0 | transitiva de `rsa` |
 | ssh-key | 0.7.0-rc.11 | 0.7.0-rc.12 | transitiva de `russh` |
+| rusqlite | 0.32.1 | 0.41.1 | traz `libsqlite3-sys` >= 0.39 |
+| libsqlite3-sys | 0.30.1 | 0.39.1 | RUSTSEC-2026-0459 |
+| hashlink | 0.9.1 | 0.12.3 | transitiva |
 
-## Vulnerabilidades restantes (não aplicadas)
+## Vulnerabilidades restantes
 
-| Crate | Versão | Correção exigida | Por que não foi aplicada |
-|---|---|---|---|
-| libsqlite3-sys | 0.30.1 | >= 0.39.0 | exige bump de `rusqlite` (hoje `0.32`), que é usado pelo **journal** do `workflow-engine` e pelo **ledger** do `openrouter` — código fail-closed central |
+**Nenhuma.** O último advisory (`libsqlite3-sys` 0.30.1, RUSTSEC-2026-0459) foi
+corrigido migrando `rusqlite` de 0.32 para 0.41.1, que traz `libsqlite3-sys`
+0.39.1. A única adaptação de código foi em `crates/studio-node/src/storage.rs`
+(`usize` deixou de implementar `ToSql`; o valor passou a ser gravado como `i64`).
+`cargo check` e os testes de `workflow-engine`, `openrouter` e `studio-node`
+passaram na VM .62 — o journal e o ledger, que usam `rusqlite`, não precisaram de
+mudança.
 
-`russh` e `rsa` foram corrigidos em 2026-12-12 (bump para `russh` 0.65.4 e `rsa`
-0.10.0), com duas adaptações de assinatura em testes do `studio-ssh` e do
-`orchestrator-studio` (`auth_publickey` passou a receber `VerifiedPublicKey`).
-As cinco seções afetadas (studio-ssh, orchestrator-studio default/dds,
-studio-node default/dds) passaram na VM .62.
+## Histórico da remediação
 
-A única vulnerabilidade restante exige migrar `rusqlite` — o que toca o journal e o
-ledger. Com o prazo do artigo, isso fica como **decisão do autor**.
+1. `cargo update` de `tokio`, `rustix`, `crypto-bigint`, `curve25519-dalek`,
+   `serde_json`, `url`, `p521`, `ecdsa`, `elliptic-curve` e `form_urlencoded`
+   (10 → 3 vulnerabilidades).
+2. `russh` 0.63.3 → 0.65.4 e `rsa` 0.10.0-rc.18 → 0.10.0 (3 → 1), com duas
+   adaptações de assinatura em testes do `studio-ssh` e do
+   `orchestrator-studio` (`auth_publickey` passou a receber `VerifiedPublicKey`).
+   As cinco seções afetadas (studio-ssh, orchestrator-studio default/dds,
+   studio-node default/dds) passaram na VM .62.
+3. `rusqlite` 0.32.1 → 0.41.1 (1 → 0), com uma adaptação em
+   `crates/studio-node/src/storage.rs` (`usize` deixou de implementar `ToSql`;
+   o valor passou a ser gravado como `i64`). `workflow-engine` (journal) e
+   `openrouter` (ledger) passaram **sem alteração de código**.
 
 ## Avisos sem correção disponível
 
