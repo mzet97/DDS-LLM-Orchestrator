@@ -19,7 +19,7 @@ from vm_exec import load_inventory  # mesma pasta
 
 SKIP_DIRS = {"target", ".git", "node_modules", "__pycache__", "dist"}
 MAX_BYTES = 5 * 1024 * 1024
-INCLUDE_TOP = {"Cargo.toml", "Cargo.lock"}
+INCLUDE_TOP = {"Cargo.toml", "Cargo.lock", "deny.toml", ".cargo/audit.toml"}
 
 
 def walk(root: str):

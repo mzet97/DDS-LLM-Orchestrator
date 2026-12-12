@@ -9,6 +9,7 @@ ignore = [
         { id = "RUSTSEC-2026-0192", reason = "unmaintained; parsing local de fontes da GUI (egui)" },
     { id = "RUSTSEC-2026-0370", reason = "unmaintained; zvariant 5.x na pilha zbus da GUI (sem substituto; sem rede não confiável) — revisitar 2027-01" },
     { id = "RUSTSEC-2026-0371", reason = "unmaintained; zbus_names 4.x na pilha zbus da GUI (sem substituto) — revisitar 2027-01" },
+    { id = "RUSTSEC-2026-0543", reason = "unmaintained; chrono 0.4.45 em timestamps de telemetria e journal — sem substituto imediato; revisitar 2027-01" },
 ]
 
 [bans]
@@ -20,6 +21,9 @@ allow = [
   "Apache-2.0",
   "BSD-2-Clause",
   "BSD-3-Clause",
+  # CDLA-Permissive-2.0: webpki-roots (raízes TLS embutidas, sem código de rede
+  # próprio). Permissiva, equivalente a Apache-2.0 para redistribuição.
+  "CDLA-Permissive-2.0",
   "ISC",
   "MIT",
   "Unicode-3.0",
