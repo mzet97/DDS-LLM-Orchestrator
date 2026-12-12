@@ -457,3 +457,135 @@ async fn o4b_observer_reports_owner_per_reader_on_survivor_inheritance() {
     task_feeder.abort();
     orq.shutdown().await.unwrap();
 }
+
+/// FIX08 — a "task travada" (dono **stale** com writer vivo): o reaper real
+/// tenta o requeue sem ownership (strength 10), que perde a arbitragem;
+/// passado o TTL de 60 s, o orquestrador publica `FAILED(REASSIGN_NOT_VISIBLE)`
+/// **com ownership** e o cliente tem de sair do hang.
+///
+/// A observação é por **stream** (`stream_tasks`), nunca por `all_tasks()` em
+/// laço: as duas tentativas anteriores travaram exatamente aí. A limpeza
+/// (kill do orquestrador + shutdown) acontece ANTES das asserções.
+#[tokio::test(flavor = "multi_thread", worker_threads = 8)]
+async fn o4b_stuck_task_gets_a_terminal_instead_of_hanging() {
+    const STUCK_TASK: &str = "o4b-stuck-2";
+
+    let observer = Observer::new();
+    let orq = DataSpace::new(DOMAIN, DataSpace::STRENGTH_CLIENT).unwrap();
+    let mut task_stream = Box::pin(orq.stream_tasks());
+    let task_feeder =
+        tokio::spawn(async move { while task_stream.next().await.is_some() {} });
+    let mut agent_stream = Box::pin(orq.stream_agent_states());
+    let agent_feeder =
+        tokio::spawn(async move { while agent_stream.next().await.is_some() {} });
+    let mut out_stream = Box::pin(orq.stream_task_outputs());
+    let out_feeder = tokio::spawn(async move { while out_stream.next().await.is_some() {} });
+    // segunda assinatura, só para OBSERVAR o terminal (não bloqueia)
+    let mut watch = Box::pin(orq.stream_tasks());
+
+    let a = Arc::new(AgentDds::new(agent_cfg("o4b-stuck-a")).unwrap());
+    let hb_a = a.clone().spawn_heartbeat(Duration::from_secs(5));
+    let a2 = a.clone();
+    let loop_a =
+        tokio::spawn(async move { a2.run(Arc::new(HangEngine { label: "A".into() })).await });
+
+    wait_ms(&observer, 2_500).await;
+    orq.write_task(make_task(STUCK_TASK)).await.unwrap();
+
+    // espera A claimar (via observador, que é não bloqueante)
+    let claim_deadline = Instant::now() + Duration::from_secs(25);
+    while Instant::now() < claim_deadline {
+        observer.drain();
+        if observer
+            .log
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|l| l.contains("TASKS") && l.contains(STUCK_TASK) && l.contains("status=1"))
+        {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    // dono fica STALE (heartbeat parado) com o writer vivo
+    hb_a.abort();
+    loop_a.abort();
+    println!("--- A pendurado: heartbeat abortado, writer vivo e dono ---");
+
+    let bin_dir = std::path::Path::new(env!("CARGO_BIN_EXE_agent"))
+        .parent()
+        .expect("dir do bin")
+        .to_path_buf();
+    let orch_bin = bin_dir.join(if cfg!(windows) {
+        "orchestrator.exe"
+    } else {
+        "orchestrator"
+    });
+    assert!(
+        orch_bin.exists(),
+        "binário do orquestrador ausente em {orch_bin:?} — rode `cargo build -p orchestrator --features dds`"
+    );
+    let mut orch_child = std::process::Command::new(&orch_bin)
+        .args([
+            "--dds-domain",
+            &DOMAIN.to_string(),
+            "--agents-stale-after-ms",
+            "3000",
+            "--registry-interval-ms",
+            "500",
+            "--port",
+            "18092",
+            "--qos-manager",
+            "static",
+        ])
+        // saída herdada: sem ela não dá para saber se o reaper subiu ou por
+        // que não reatribuiu (diagnóstico da task travada)
+        .stdout(std::process::Stdio::inherit())
+        .stderr(std::process::Stdio::inherit())
+        .spawn()
+        .expect("spawn do orquestrador");
+    println!("--- reaper real em processo separado ---");
+
+    // staleness 3 s + TTL de visibilidade 60 s + margem
+    let terminal_deadline = Instant::now() + Duration::from_secs(120);
+    let mut terminal: Option<Arc<Task>> = None;
+    while Instant::now() < terminal_deadline && terminal.is_none() {
+        observer.drain();
+        match tokio::time::timeout(Duration::from_millis(500), watch.next()).await {
+            Ok(Some(t)) => {
+                if t.task_id == STUCK_TASK && (t.status == 3 || t.status == 4) {
+                    terminal = Some(t);
+                }
+            }
+            Ok(None) => break,
+            Err(_) => {}
+        }
+    }
+
+    // LIMPEZA ANTES DAS ASSERÇÕES
+    let _ = orch_child.kill();
+    let _ = orch_child.wait();
+    out_feeder.abort();
+    agent_feeder.abort();
+    task_feeder.abort();
+    let _ = orq.shutdown().await;
+
+    println!("=== linha do tempo ===");
+    for line in observer.log.lock().unwrap().iter() {
+        println!("{line}");
+    }
+    let terminal = terminal.expect(
+        "cliente ficou em HANG: nenhum terminal chegou para a task travada",
+    );
+    println!(
+        "TERMINAL: status={} finish_reason={}",
+        terminal.status, terminal.finish_reason
+    );
+    assert_eq!(terminal.status, 4, "esperava FAILED");
+    assert!(
+        terminal.finish_reason.contains("REASSIGN_NOT_VISIBLE")
+            || terminal.finish_reason.contains("MAX_RETRIES_EXCEEDED"),
+        "razão tipada inesperada: {}",
+        terminal.finish_reason
+    );
+}

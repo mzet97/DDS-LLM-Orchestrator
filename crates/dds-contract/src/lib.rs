@@ -19,6 +19,35 @@
 //!
 //! Compile com `--features dds` para gerar e usar os tipos reais.
 
+/// Convenção de numeração de `TaskOutput` **por tentativa** (FIX09).
+///
+/// `TaskOutput` é chaveado por `(task_id, seq_num)` e **não** carrega
+/// `retry_count`: duas tentativas do mesmo agente no mesmo `task_id`
+/// colidiam na chave e o artefato podia misturar execuções. A numeração
+/// publicada passa a ser por tentativa —
+/// `seq_num = attempt::seq_base(retry_count) + i` — e o engine deriva a base
+/// de `retry_count`, exigindo contiguidade a partir dela.
+///
+/// Não é mudança de IDL: é uma convenção sobre a chave existente.
+pub mod attempt {
+    /// Passo entre tentativas: `1 << 20` (1 048 576).
+    ///
+    /// Maior que o teto de chunks por task (`MAX_CHUNKS_PER_KEY = 8192`) e que
+    /// um stream sem coalescência (~16 384 chunks); com poucos retries, cabe em
+    /// `unsigned long` (u32) com folga.
+    pub const ATTEMPT_SEQ_STRIDE: u32 = 1 << 20;
+
+    /// Base de `seq_num` da tentativa `retry_count`.
+    pub fn seq_base(retry_count: u32) -> u32 {
+        retry_count.saturating_mul(ATTEMPT_SEQ_STRIDE)
+    }
+
+    /// `true` quando `seq` pertence à tentativa de base `base`.
+    pub fn belongs_to_attempt(seq: u32, base: u32) -> bool {
+        seq >= base && seq < base.saturating_add(ATTEMPT_SEQ_STRIDE)
+    }
+}
+
 /// Nomes canônicos dos tópicos (iguais aos do Python/C++). REQ-007.
 pub mod topics {
     /// Complete canonical topic inventory (REQ-708) — 19 entradas desde

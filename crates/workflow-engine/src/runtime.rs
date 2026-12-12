@@ -835,9 +835,14 @@ impl<DS: DataSpaceApi, WS: WorkflowSpaceApi> EngineRuntime<DS, WS> {
                     }
                     // O-4b: chunks de outra tentativa (outro agente) invalidam
                     // o resultado — falha tipada IMEDIATA (esperar não resolve).
-                    if let Err(why) =
-                        validate_attempt_outputs(&outputs, task.assigned_agent.to_string().as_str())
-                    {
+                    // FIX09: a base da tentativa vem do `retry_count` da task; a
+                    // validação e a montagem passam a exigir a numeração dela.
+                    let seq_base = dds_contract::attempt::seq_base(task.retry_count);
+                    if let Err(why) = validate_attempt_outputs_from(
+                        &outputs,
+                        task.assigned_agent.to_string().as_str(),
+                        seq_base,
+                    ) {
                         tracing::error!(
                             task_id,
                             reason = ?why,
@@ -856,7 +861,7 @@ impl<DS: DataSpaceApi, WS: WorkflowSpaceApi> EngineRuntime<DS, WS> {
                     // `TaskOutput` é outro tópico: o DONE pode chegar antes dos
                     // chunks, e o cache pode entregá-los fora de ordem. Sem
                     // nova tentativa o artefato ficaria VAZIO ou TRUNCADO.
-                    let content = match assemble_task_output(&outputs) {
+                    let content = match assemble_task_output_from(&outputs, seq_base) {
                         Ok(c) => c,
                         Err(why) => {
                             let n = {
@@ -1539,6 +1544,13 @@ pub enum OutputIncomplete {
         expected_agent: String,
         foreign_chunks: usize,
     },
+    /// FIX09: chunks de outra TENTATIVA do **mesmo** agente — a base de
+    /// `seq_num` não é a da tentativa esperada. A validação por `agent_id`
+    /// não pega este caso; a numeração por tentativa, sim.
+    WrongAttemptBase {
+        expected_base: u32,
+        foreign_chunks: usize,
+    },
 }
 
 /// Valida que todos os chunks pertencem à tentativa válida.
@@ -1548,6 +1560,26 @@ pub enum OutputIncomplete {
 /// Chunks de outro agente são de tentativa obsoleta: aceitar produz artefato
 /// contaminado (medido no observador do O-4b: A publica `seq=0`, B publica
 /// `seq=1,2` no mesmo `task_id`).
+/// FIX09: valida também a **base de `seq_num`** da tentativa — chunks de
+/// outra tentativa do mesmo agente (base diferente) são rejeitados.
+pub fn validate_attempt_outputs_from(
+    outputs: &[Arc<TaskOutput>],
+    assigned_agent: &str,
+    base: u32,
+) -> Result<(), OutputIncomplete> {
+    let foreign = outputs
+        .iter()
+        .filter(|o| !dds_contract::attempt::belongs_to_attempt(o.seq_num, base))
+        .count();
+    if foreign > 0 {
+        return Err(OutputIncomplete::WrongAttemptBase {
+            expected_base: base,
+            foreign_chunks: foreign,
+        });
+    }
+    validate_attempt_outputs(outputs, assigned_agent)
+}
+
 pub fn validate_attempt_outputs(
     outputs: &[Arc<TaskOutput>],
     assigned_agent: &str,
@@ -1692,7 +1724,13 @@ pub fn build_user_messages(entry: &str, artifacts: &[(String, String)]) -> Vec<S
 /// 3. exige contiguidade a partir de 0 — buraco é stream incompleto;
 /// 4. exige ao menos um chunk `is_final`;
 /// 5. concatena TODOS os chunks.
-pub fn assemble_task_output(outputs: &[Arc<TaskOutput>]) -> Result<String, OutputIncomplete> {
+///
+/// Monta o artefato exigindo contiguidade **a partir da base** da tentativa
+/// (FIX09). Com `base = 0` equivale ao comportamento anterior.
+pub fn assemble_task_output_from(
+    outputs: &[Arc<TaskOutput>],
+    base: u32,
+) -> Result<String, OutputIncomplete> {
     let mut by_seq: BTreeMap<u32, &Arc<TaskOutput>> = BTreeMap::new();
     for o in outputs {
         by_seq.insert(o.seq_num, o);
@@ -1702,10 +1740,10 @@ pub fn assemble_task_output(outputs: &[Arc<TaskOutput>]) -> Result<String, Outpu
     }
     let mut content = String::new();
     let mut has_final = false;
-    // `by_seq` itera em ordem crescente de `seq_num`: o índice é o `seq_num`
-    // esperado (contiguidade desde 0).
-    for (idx, (seq, o)) in by_seq.iter().enumerate() {
-        let expected = u32::try_from(idx).unwrap_or(u32::MAX);
+    // `by_seq` itera em ordem crescente de `seq_num`: o esperado avança a
+    // partir da base da tentativa (contiguidade dentro da tentativa).
+    let mut expected = base;
+    for (seq, o) in by_seq.iter() {
         if *seq != expected {
             return Err(OutputIncomplete::SeqGap {
                 expected,
@@ -1714,11 +1752,18 @@ pub fn assemble_task_output(outputs: &[Arc<TaskOutput>]) -> Result<String, Outpu
         }
         has_final |= o.is_final;
         content.push_str(&o.content);
+        expected = expected.saturating_add(1);
     }
     if !has_final {
         return Err(OutputIncomplete::NoFinalChunk);
     }
     Ok(content)
+}
+
+/// Monta o artefato a partir de `seq_num` 0 (compatibilidade: producers
+/// legados e a primeira tentativa).
+pub fn assemble_task_output(outputs: &[Arc<TaskOutput>]) -> Result<String, OutputIncomplete> {
+    assemble_task_output_from(outputs, 0)
 }
 
 #[cfg(test)]
@@ -1822,6 +1867,81 @@ mod tests {
             out_from(1, "B1", true, "o4b-b"),
         ];
         assert!(validate_attempt_outputs(&chunks, "o4b-b").is_ok());
+    }
+
+    /// FIX09: a base da tentativa deriva do `retry_count` e a montagem exige
+    /// contiguidade a partir dela (não de 0).
+    #[test]
+    fn attempt_base_derives_from_retry_count_and_assembly_starts_at_it() {
+        assert_eq!(dds_contract::attempt::seq_base(0), 0);
+        let base = dds_contract::attempt::seq_base(1);
+        assert_eq!(base, dds_contract::attempt::ATTEMPT_SEQ_STRIDE);
+        assert!(dds_contract::attempt::belongs_to_attempt(base, base));
+        assert!(!dds_contract::attempt::belongs_to_attempt(base - 1, base));
+        assert!(!dds_contract::attempt::belongs_to_attempt(0, base));
+
+        // entregue fora de ordem (pool de writers): monta a partir da base
+        let chunks = vec![
+            out(base + 2, "C", true),
+            out(base, "A", false),
+            out(base + 1, "B", false),
+        ];
+        assert_eq!(
+            assemble_task_output_from(&chunks, base).expect("completo"),
+            "ABC"
+        );
+
+        // buraco DENTRO da tentativa é falha tipada
+        let gap = vec![out(base, "A", false), out(base + 2, "C", true)];
+        assert_eq!(
+            assemble_task_output_from(&gap, base),
+            Err(OutputIncomplete::SeqGap {
+                expected: base + 1,
+                got: base + 2,
+            })
+        );
+
+        // compatibilidade: a primeira tentativa (base 0) e a API antiga
+        let legacy = vec![out(0, "A", false), out(1, "B", true)];
+        assert_eq!(assemble_task_output(&legacy).expect("completo"), "AB");
+        assert_eq!(
+            assemble_task_output_from(&legacy, 0).expect("completo"),
+            "AB"
+        );
+    }
+
+    /// FIX09: chunks de outra TENTATIVA do **mesmo** agente são rejeitados
+    /// pela base de `seq_num` — a validação por `agent_id` não pega este caso.
+    #[test]
+    fn chunks_from_another_attempt_of_the_same_agent_are_rejected() {
+        let base = dds_contract::attempt::seq_base(1);
+        // tentativa anterior (base 0) do MESMO agente
+        let old = vec![
+            out_from(0, "A0", false, "agent-01"),
+            out_from(1, "A1", true, "agent-01"),
+        ];
+        assert_eq!(
+            validate_attempt_outputs_from(&old, "agent-01", base),
+            Err(OutputIncomplete::WrongAttemptBase {
+                expected_base: base,
+                foreign_chunks: 2,
+            })
+        );
+        // a validação antiga (só agent_id) aceita — é exatamente a lacuna
+        assert!(validate_attempt_outputs(&old, "agent-01").is_ok());
+
+        // tentativa correta: base certa e agente certo
+        let current = vec![
+            out_from(base, "B0", false, "agent-01"),
+            out_from(base + 1, "B1", true, "agent-01"),
+        ];
+        assert!(validate_attempt_outputs_from(&current, "agent-01", base).is_ok());
+
+        // base certa, agente errado: continua sendo MixedAttempts
+        assert!(matches!(
+            validate_attempt_outputs_from(&current, "outro-agente", base),
+            Err(OutputIncomplete::MixedAttempts { .. })
+        ));
     }
 
     /// Caminho legado sem `assigned_agent`: a validação é pulada, sem inventar

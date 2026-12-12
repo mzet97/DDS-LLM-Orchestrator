@@ -524,6 +524,11 @@ impl AgentDds {
         // tentativas, o retry re-playa os chunks da tentativa anterior antes
         // dos novos (conteúdo duplicado/fora de ordem no consumidor).
         let request_id = format!("{}#{}", task.task_id, task.retry_count);
+        // FIX09: a numeração publicada é POR TENTATIVA — a chave do contrato
+        // `(task_id, seq_num)` não carrega `retry_count`, então duas tentativas
+        // do mesmo agente colidiam. A base vem do `retry_count` da Task lida no
+        // mesh e é a mesma que o engine deriva para validar.
+        let seq_base = dds_contract::attempt::seq_base(task.retry_count);
         let req = InferRequest {
             request_id,
             messages_json: task.messages_json.clone(),
@@ -560,7 +565,7 @@ impl AgentDds {
                     for e in emitted {
                         let out = TaskOutput {
                             task_id: task_id.clone(),
-                            seq_num: e.seq_num,
+                            seq_num: seq_base.saturating_add(e.seq_num),
                             content: e.content,
                             is_final: e.is_final,
                             // T-820-09: campo i32 unificado do IDL — valores do
@@ -611,7 +616,7 @@ impl AgentDds {
                 if let Some(last) = c.finish() {
                     let out = TaskOutput {
                         task_id: task_id.clone(),
-                        seq_num: last.seq_num,
+                        seq_num: seq_base.saturating_add(last.seq_num),
                         content: last.content,
                         is_final: true,
                         finish_reason: i32::from(orch_common::FinishReason::Completion),

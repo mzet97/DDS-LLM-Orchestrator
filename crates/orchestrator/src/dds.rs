@@ -619,10 +619,24 @@ impl OrchestratorDds {
                             // agente, strength 100+ — ainda registrado até a
                             // destruição do seu writer). Fica no republisher
                             // até o mesh confirmar o PENDING.
-                            self.pending_reassignment.insert(
-                                task.task_id.clone(),
-                                (reassigned.clone(), std::time::Instant::now()),
-                            );
+                            // FIX08: NÃO reiniciar o relógio do TTL. O reaper de
+                            // progresso reatribui a MESMA task estagnada a cada
+                            // tick; se cada reatribuição recriasse a entrada com
+                            // `Instant::now()`, o TTL de 60 s nunca expiraria e o
+                            // terminal `FAILED(REASSIGN_NOT_VISIBLE)` nunca sairia
+                            // — o cliente ficaria em hang (medido: 120 s sem
+                            // terminal, com requeue a cada 500 ms).
+                            let keep_clock = self
+                                .pending_reassignment
+                                .get(&task.task_id)
+                                .map(|e| e.0.retry_count == reassigned.retry_count)
+                                .unwrap_or(false);
+                            if !keep_clock {
+                                self.pending_reassignment.insert(
+                                    task.task_id.clone(),
+                                    (reassigned.clone(), std::time::Instant::now()),
+                                );
+                            }
                         } else {
                             tracing::warn!(
                                 task_id = %task.task_id,

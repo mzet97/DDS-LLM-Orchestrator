@@ -36,10 +36,17 @@ def walk(root: str):
             specs_tools = rel.replace(os.sep, "/").startswith(
                 "specs/frontier-dag-luna/tools"
             )
+            # FIX09/W5: a evidência da prontidão experimental é lida por testes
+            # (fixture de paridade, contrato do ledger, lockfile experimental),
+            # então precisa acompanhar o código na VM.
+            specs_evidence = rel.replace(os.sep, "/").startswith(
+                "specs/experimental-readiness/evidence"
+            )
             if (
                 top in {"crates", "config", "tools", "baselines"}
                 or rel in INCLUDE_TOP
                 or specs_tools
+                or specs_evidence
             ):
                 yield os.path.join(dirpath, name), rel
 
