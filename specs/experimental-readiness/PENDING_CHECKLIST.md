@@ -51,7 +51,8 @@ Estado dos gates (2026-12-12): **26 PASS / 0 FAIL / 9 BLOCKED / 0 NOT_RUN**.
   - Próxima ação: decidir com você se é defeito a corrigir ou se basta o caminho real — e documentar.
 - [ ] **B3 · Backpressure durante o stream** — dono: **eu** · gate FIX12
   - Fato: o orçamento por workflow é avaliado quando o engine lê os outputs no DONE; não é backpressure na chegada.
-- [ ] **B4 · Captura ponta a ponta das requisições dos três braços** — dono: **eu** · gate FIX17 (residual)
+- [~] **B4 · Captura ponta a ponta das requisições dos três braços** — dono: **eu** · gate FIX17 (residual)
+  - **2026-12-12:** `baselines/py/baselines/backends/capture_proxy.py` (registra `path`, `user_agent` e a forma canônica de `request_capture.normalize`, repassando ao upstream) + `tests/test_capture_proxy.py`; 9 testes verdes na VM .62. **Falta** rodar os três braços através do proxy e gerar a comparação por braço.
   - Fato: a fixture compartilhada e o comparador cobrem a forma serializada; falta capturar o corpo HTTP por braço.
 - [ ] **B5 · Pico de bytes do cache no manifesto de campanha** — dono: **eu** · gate FIX12 (residual)
   - Fato: `output_bytes_peak` existe no cache, mas não é coletado no manifesto.
