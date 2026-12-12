@@ -1,0 +1,4 @@
+# Artefatos vendorizados do ProtocolBench: preservar os bytes exatamente
+# (a integridade e verificada por git blob sha1 em dry_run.py).
+validators/upstream/performance_metrics.py -text
+validators/upstream/LICENSE -text

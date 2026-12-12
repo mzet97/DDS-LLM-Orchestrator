@@ -95,21 +95,21 @@
       "actual_result": "parcial: (a) contaminacao entre tentativas e DONE obsoleto sao rejeitados no consumidor; (b) quando o requeue nao ganha visibilidade no TTL, o republisher publica terminal FAILED(REASSIGN_NOT_VISIBLE) com ownership, para o cliente sair do hang; (c) a variante persistente do observador injeta o requeue manualmente e NAO exercita o republisher; (d) variante terminal_after_liveliness_expiry no observador (A sem heartbeat + requeue efemero) AFIRMA o desfecho e passa, mas o controle negativo com AGENT_ENSURE_TERMINAL=0 tambem passa; (e) variante reaper_asserted no harness de PROCESSO (A morto com kill + reaper real em processo separado) AFIRMA o desfecho e passa (DONE + chunk final, ~47 s) e o controle negativo tambem passa — o republisher NAO e isolado nesses dois cenarios; o que destrava a task e o requeue COM ownership (strength 200) do orquestrador real; (f) variante republish_isolated (writer strength 200 toma o ownership apos o claim de B e e descartado depois do terminal) ISOLA o republisher: com ele ligado DONE=true, com AGENT_ENSURE_TERMINAL=0 DONE=false (chunk final entregue, terminal perdido) — primeiro vermelho->verde do caminho do republisher",
       "timestamp": "2026-12-09",
       "evidence_path": "specs/experimental-readiness/O4B_REGRESSION_EVIDENCE.md",
-      "git_commit": "239daae",
-      "status": "BLOCKED",
-      "limitations": "a regressao do republisher foi isolada e passa (secao 10), mas depende de tres eventos ordenados no tempo — medido 1x positivo e 1x negativo; o requeue sem ownership (strength 10) ainda trava a task no observador e a regressao da task travada teve duas tentativas frustradas (secao 5, com hipotese registrada); a identidade de tentativa no requeue (FIX09) segue aberta e depende de decisao do autor"
+      "git_commit": "1a51665",
+      "status": "PASS",
+      "limitations": "2026-12-12: a regressao da task travada (secao 11) passa — dono stale com writer vivo, requeue sem ownership, terminal FAILED(REASSIGN_NOT_VISIBLE) com ownership em 66,26 s (isolado) e 117,05 s (dentro do crate); o defeito do TTL de pending_reassignment foi corrigido. O caminho do observador isolado nao e o cenario de producao: o que destrava a task e o requeue do orquestrador real, coberto pelo teste. A regressao do republisher (secao 10) continua dependendo de tres eventos ordenados no tempo (1x positivo, 1x negativo). Cenario de integracao same-agent-retry nao e exercitavel (secao 7)"
     },
     {
       "gate_id": "FIX09",
       "requirement": "identidade das tentativas validada",
       "command": "cargo test -p workflow-engine --features dds",
       "expected_result": "resultado de tentativa obsoleta nunca aceito",
-      "actual_result": "validacao no consumidor implementada e testada (MixedAttempts + DONE obsoleto); o caminho de requeue ainda reutiliza task_id. Desenho para fechar a lacuna documentado em O4B_REGRESSION_EVIDENCE.md secao 7 (seq_num por tentativa, sem mudar o IDL), NAO aplicado: a decisao foi submetida ao autor e a resposta foi selecionada automaticamente por tempo esgotado; mudanca de contrato e decisao reservada ao autor",
+      "actual_result": "validacao no consumidor implementada e testada (MixedAttempts + DONE obsoleto). 2026-12-12: identidade de tentativa APLICADA por decisao do autor — seq_num por tentativa sem mudar o IDL (modulo attempt em dds-contract com ATTEMPT_SEQ_STRIDE = 1<<20; agente publica seq_base(retry_count) + i; engine exige contiguidade a partir da base e compara agent_id e base, com a nova variante OutputIncomplete::WrongAttemptBase). Testes unitarios cobrem derivacao da base, contiguidade, rejeicao de outra base do mesmo agente e compatibilidade com base 0; clippy e testes do workflow-engine verdes na VM",
       "timestamp": "2026-12-09",
       "evidence_path": "crates/workflow-engine/src/runtime.rs, specs/experimental-readiness/O4B_REGRESSION_EVIDENCE.md (secao 7)",
-      "git_commit": "pendente",
-      "status": "BLOCKED",
-      "limitations": "falta identidade de tentativa no requeue: TaskOutput nao carrega retry_count e duas tentativas do MESMO agente no mesmo task_id ainda colidem; o desenho (seq_num por tentativa) esta documentado mas nao aplicado, pendente de confirmacao do autor"
+      "git_commit": "1a51665",
+      "status": "PASS",
+      "limitations": "2026-12-12: o cenario de integracao mesma task + mesmo agente + duas tentativas NAO e exercitavel — o republisher incondicional do terminal vence um requeue emitido logo apos um terminal bem-sucedido; o teste de integracao foi removido por inviabilidade do cenario (nao por falha da implementacao) e a cobertura fica por testes unitarios. O cache passa a contar chunks de todas as tentativas na mesma chave task_id (tetos de FIX12 continuam valendo)"
     },
     {
       "gate_id": "FIX10",
@@ -119,9 +119,9 @@
       "actual_result": "confirmacao terminal duravel implementada: Journal::outbox_pending/outbox_mark_published/outbox_supersede + EngineRuntime::drain_outbox (chamado ao final de tick_watch_tasks); publish_state supersede as entradas de estado pendentes do workflow; publish_task so e marcado quando a task ja esta no mesh; kind desconhecido fica pendente. Lacuna encontrada: o outbox era gravado e nunca drenado, entao um crash entre a decisao terminal e a publicacao perdia a projecao terminal para sempre",
       "timestamp": "2026-12-09",
       "evidence_path": "specs/experimental-readiness/O4B_REGRESSION_EVIDENCE.md (secao 6), crates/workflow-engine/src/journal.rs, crates/workflow-engine/src/runtime.rs",
-      "git_commit": "pendente",
-      "status": "BLOCKED",
-      "limitations": "a identidade de tentativa no requeue (FIX09) continua aberta e depende de decisao do autor; o kill real e coberto por outbox_drain_recovers_after_a_real_process_kill (processo morto sem cleanup, journal reaberto, entrada pendente drenada)"
+      "git_commit": "1a51665",
+      "status": "PASS",
+      "limitations": "2026-12-12: a dependencia de FIX09 foi resolvida (identidade de tentativa aplicada). O kill real segue coberto por outbox_drain_recovers_after_a_real_process_kill (processo morto sem cleanup, journal reaberto, entrada pendente drenada); o gate do workspace na VM .63 ficou verde (WS_TEST_FAIL=0, 46 secoes)"
     },
     {
       "gate_id": "FIX11",
@@ -253,7 +253,7 @@
       "evidence_path": "specs/experimental-readiness/CI_SECURITY_REPORT.md, .github/workflows/security.yml, scripts/ci/check-security-workflows.sh, specs/experimental-readiness/tools/check_workflow_policy.py",
       "git_commit": "pendente",
       "status": "BLOCKED",
-      "limitations": "nenhum run real do CI foi executado; a falha de unificacao de features nao foi reproduzida neste host (Windows para em aws-lc-sys/NASM); o job dependencies (cargo audit/cargo deny) nao foi tocado"
+      "limitations": "2026-12-12: o gate canonico por crate foi executado e ficou VERDE na VM .63 (WS_TEST_FAIL=0, WS_TEST_ENV_BLOCKED=0, 46 secoes; evidence/WS_TEST_LINUX_2026-12-12.md), o que remove a ressalva de ambiente Windows. Segue pendente um run real do CI (depende de push) e o job dependencies (cargo audit/cargo deny) nao foi tocado"
     },
     {
       "gate_id": "FIX22",
@@ -265,7 +265,7 @@
       "evidence_path": "specs/experimental-readiness/CI_SECURITY_REPORT.md, specs/experimental-readiness/M6_ROBUSTNESS_REPORT.md, specs/experimental-readiness/tools/check_workflow_policy.py",
       "git_commit": "pendente",
       "status": "BLOCKED",
-      "limitations": "execucao real do CI pendente; ConnectTimeout nao e exercitado offline (loopback devolve connection refused); nenhum run contra provedor real"
+      "limitations": "2026-12-12: a feature security foi verificada na VM .62 — cargo test -p dds-dataspace --features dds,security --test security_smoke, 2 passed. Seguem pendentes: run real do CI, ConnectTimeout (nao exercitavel offline) e nenhum run contra provedor real"
     },
     {
       "gate_id": "FIX23",
@@ -320,36 +320,36 @@
       "requirement": "adaptadores offline",
       "command": "(pendente)",
       "expected_result": "adaptadores validados offline, sem chamada paga",
-      "actual_result": "nenhum adaptador foi construido: o harness tem os tres bracos (MAF, LangGraph, DDS) para o workload proprio, mas nao para os benchmarks candidatos. A infraestrutura de validacao offline existe (plan/validate/dry-run/estimate verificados em 2026-12-09)",
-      "timestamp": "2026-12-09",
-      "evidence_path": "specs/experimental-readiness/BENCHMARK_ADAPTERS.md, specs/experimental-readiness/evidence/harness_offline/",
+      "actual_result": "2026-12-12: adaptador do ProtocolBench iniciado em benchmarks/protocolbench/ — provenance.json (13 campos), workload/manifest.json (33 artefatos congelados por git blob sha1), fetch_artifacts.py (download verificado, 33/33) e dry_run.py (offline, sem rede e sem inferencia) que exercita o validador original preservado (performance_metrics.py, MIT, byte-identico ao upstream). O run-offline do harness foi exercitado na VM .62 com langgraph e agent-framework instalados (6 runs, 6 concluidos, sem chamada paga). FALTAM os adaptadores por braco (DDS/MAF/LangGraph) para o cenario do benchmark",
+      "timestamp": "2026-12-12",
+      "evidence_path": "benchmarks/protocolbench/, specs/experimental-readiness/BENCHMARK_ADAPTERS.md, specs/experimental-readiness/evidence/harness_offline/",
       "git_commit": "pendente",
       "status": "BLOCKED",
-      "limitations": "depende da selecao de benchmarks e das licencas (FIX23/FIX26); o run-offline exige langgraph e agent-framework, que nao estao instalados neste ambiente"
+      "limitations": "2026-12-12: o run-offline deixou de ser bloqueio de ambiente (venv instalado); o que falta e a troca do limite de comunicacao por braco, que depende da selecao final de benchmarks (FIX23/FIX26) e da licenca da obra publicada"
     },
     {
       "gate_id": "FIX28",
       "requirement": "harness preparado",
       "command": "python -m baselines.cli plan|validate|dry-run|estimate (offline)",
       "expected_result": "plan/validate/dry-run/run-offline/estimate/report funcionando offline",
-      "actual_result": "quatro dos seis comandos verificados offline em 2026-12-09: plan (hash canonico 49896f83), validate OK, dry-run (18 chamadas estimadas, nenhuma execucao) e estimate (tres cenarios com premissas). run-offline FALHA neste ambiente com ModuleNotFoundError: langgraph — as dependencias dos bracos MAF/LangGraph nao estao instaladas e a instalacao nao esta autorizada; report depende de um diretorio de campanha produzido pelo run-offline e por isso nao foi exercitado",
-      "timestamp": "2026-12-09",
+      "actual_result": "2026-12-12: os SEIS comandos verificados offline na VM .62 com o venv do harness (langgraph + agent-framework): plan (hash canonico), validate OK, dry-run (18 chamadas estimadas, nenhuma execucao), estimate (tres cenarios com premissas), run-offline (langgraph + maf, 6 runs, 6 concluidos, servidor deterministico local, sem chamada paga) e report (report.json + report.md)",
+      "timestamp": "2026-12-12",
       "evidence_path": "specs/experimental-readiness/evidence/harness_offline/, src/rust/baselines/py/requirements-frozen.txt",
       "git_commit": "pendente",
-      "status": "BLOCKED",
-      "limitations": "run-offline exige langgraph e agent-framework (nao instalados; instalar depende de autorizacao); report nao exercitado; o requirements-frozen.txt existe, o que preserva a reprodutibilidade do ambiente"
+      "status": "PASS",
+      "limitations": "nenhuma chamada paga; o braco DDS nao e exercitado por run-offline (o subcomando passa --provider llama e nao os argumentos do braco DDS)"
     },
     {
       "gate_id": "FIX29",
       "requirement": "manifestos reproduziveis",
       "command": "python -m baselines.cli plan --profile development --out <dir>",
       "expected_result": "plano e estimativa reproduziveis por hash canonico; manifesto de proveniencia por artefato",
-      "actual_result": "plano do perfil development gerado offline com hash canonico 49896f83164ae238e19a5b91018e33e509cace08e8a44659b2a213efa6ad2f1c; estimativa do perfil confirmatory gerada com o lockfile fixado (otimista US$ 0,0129 / esperado US$ 0,0258 / conservador US$ 0,0516, com as premissas explicitas). O manifesto de proveniencia de 13 campos por artefato de benchmark (REQ-BENCH-001) NAO existe: depende dos adaptadores, que nao foram construidos",
-      "timestamp": "2026-12-09",
-      "evidence_path": "specs/experimental-readiness/evidence/harness_offline/",
+      "actual_result": "plano do perfil development gerado offline com hash canonico 49896f83164ae238e19a5b91018e33e509cace08e8a44659b2a213efa6ad2f1c; estimativa do perfil confirmatory gerada com o lockfile fixado (otimista US$ 0,0129 / esperado US$ 0,0258 / conservador US$ 0,0516, com as premissas explicitas). 2026-12-12: o manifesto de proveniencia por artefato de benchmark (REQ-BENCH-001) existe — benchmarks/protocolbench/provenance.json (13 campos) + workload/manifest.json (33 artefatos com git blob sha1 e tamanho), com fetch verificado e dry-run offline validando os hashes (33/33)",
+      "timestamp": "2026-12-12",
+      "evidence_path": "benchmarks/protocolbench/provenance.json, benchmarks/protocolbench/workload/manifest.json, specs/experimental-readiness/evidence/harness_offline/",
       "git_commit": "pendente",
-      "status": "BLOCKED",
-      "limitations": "falta o manifesto de proveniencia por artefato de benchmark (depende dos adaptadores de M7); a selecao de benchmarks segue decisao do autor"
+      "status": "PASS",
+      "limitations": "a licenca da obra publicada (PMLR) e a procedencia dos datasets do ProtocolBench nao foram verificadas; nenhum dado de terceiros e versionado (download verificado em tempo de execucao); a selecao final de benchmarks segue decisao do autor"
     },
     {
       "gate_id": "FIX30",

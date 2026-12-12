@@ -7,13 +7,14 @@ Checklist acionável do que resta da remediação. Cada item tem **dono**,
 **Legenda:** `[ ]` aberto · `[~]` parcial · `[x]` feito
 **Dono:** **você** = decisão sua ou do orientador · **eu** = engenharia · **amb** = ambiente
 
-Estado dos gates: **20 PASS / 0 FAIL / 15 BLOCKED / 0 NOT_RUN**.
+Estado dos gates (2026-12-12): **25 PASS / 0 FAIL / 10 BLOCKED / 0 NOT_RUN**.
 
 ---
 
 ## A. Decisões suas (destravam o resto)
 
-- [ ] **A1 · Identidade de tentativa no requeue** — dono: **você** · gates FIX09, FIX10
+- [x] **A1 · Identidade de tentativa no requeue** — dono: **você** · gates FIX09, FIX10
+  - **2026-12-12:** decidido e APLICADO (`seq_num` por tentativa, sem mudar o IDL); ver `O4B_REGRESSION_EVIDENCE.md` §7.
   - Fato: `TaskOutput` é chaveado por `(task_id, seq_num)` e **não carrega `retry_count`**; duas tentativas do **mesmo agente** no mesmo `task_id` ainda colidem e o artefato pode misturar execuções.
   - Opções: (a) `seq_num` por tentativa — desenho pronto em `O4B_REGRESSION_EVIDENCE.md` §7, sem mudar o IDL; (b) `task_id` derivado por retry; (c) campo `attempt` no IDL (exige `idlc`, ausente no host); (d) manter e documentar o risco residual.
   - Quando você decidir: eu implemento e fecho FIX09 e FIX10.
@@ -30,7 +31,8 @@ Estado dos gates: **20 PASS / 0 FAIL / 15 BLOCKED / 0 NOT_RUN**.
 - [ ] **A6 · Licenças de REALM-Bench e GAIA** — dono: **você** · gates FIX23, FIX26
   - REALM-Bench: **sem licença declarada** (`license: null`) — pedir autorização escrita aos autores ou reimplementar declarando como trabalho próprio.
   - GAIA: cláusula de **não re-compartilhar**, mesmo em repositório privado — não versionar; download autenticado em tempo de execução.
-- [ ] **A7 · Autorizar `langgraph`/`agent_framework` numa VM** — dono: **você** · gates FIX27, FIX28
+- [x] **A7 · Autorizar `langgraph`/`agent_framework` numa VM** — dono: **você** · gates FIX27, FIX28
+  - **2026-12-12:** venv `~/.cache/tese-venv-harness` na VM .63 com `langgraph` e `agent-framework` instalados.
   - Fato: o `run-offline` do harness exige os dois; não estão instalados e instalar depende de autorização. O `report` não foi exercitado.
 - [ ] **A8 · Tetos de tokens no wire** — dono: **você**
   - Fato: hoje só na política (sem IDL). Manter na política ou instalar `idlc` e levar ao contrato.
@@ -39,10 +41,12 @@ Estado dos gates: **20 PASS / 0 FAIL / 15 BLOCKED / 0 NOT_RUN**.
 
 ## B. Engenharia que eu executo
 
-- [~] **B1 · Regressão da "task travada"** — dono: **eu** (na VM .63) · gate FIX08
+- [x] **B1 · Regressão da "task travada"** — dono: **eu** (na VM .63) · gate FIX08
+  - **2026-12-12:** teste com observação por stream; defeito do TTL do `pending_reassignment` corrigido; terminal `FAILED(REASSIGN_NOT_VISIBLE)` em 66,26 s. Ver §11.
   - Fato: duas tentativas frustradas no host Windows (a 2ª travou no laço de observação). Especificação em `O4B_REGRESSION_EVIDENCE.md` §5.1: dono **stale** com writer vivo → requeue sem ownership → após TTL de 60 s, `FAILED(REASSIGN_NOT_VISIBLE)` com ownership.
   - Próxima ação: rodar na VM .63 com observação por **stream** (não `all_tasks()` em laço) e janela de ~120 s. Se o terminal chegar, o item fecha; se não, é defeito.
-- [ ] **B2 · Requeue sem ownership (strength 10)** — dono: **eu** · gate FIX08
+- [x] **B2 · Requeue sem ownership (strength 10)** — dono: **eu** · gate FIX08
+  - **2026-12-12:** o caminho real (reaper em processo separado, requeue sem ownership, terminal após TTL) está coberto pelo teste de B1; o observador isolado não é o cenário de produção.
   - Fato: no observador, esse caminho ainda trava a task; o caminho real do orquestrador (strength 200) funciona (`reaper_asserted`).
   - Próxima ação: decidir com você se é defeito a corrigir ou se basta o caminho real — e documentar.
 - [ ] **B3 · Backpressure durante o stream** — dono: **eu** · gate FIX12
@@ -51,13 +55,16 @@ Estado dos gates: **20 PASS / 0 FAIL / 15 BLOCKED / 0 NOT_RUN**.
   - Fato: a fixture compartilhada e o comparador cobrem a forma serializada; falta capturar o corpo HTTP por braço.
 - [ ] **B5 · Pico de bytes do cache no manifesto de campanha** — dono: **eu** · gate FIX12 (residual)
   - Fato: `output_bytes_peak` existe no cache, mas não é coletado no manifesto.
-- [ ] **B6 · Adaptadores de benchmark com dry-run offline** — dono: **eu** · gates FIX27, ER19 · depende de **A5** e **A6**
-- [ ] **B7 · Manifesto de proveniência por artefato (13 campos)** — dono: **eu** · gate FIX29 · depende de **B6**
+- [~] **B6 · Adaptadores de benchmark com dry-run offline** — dono: **eu** · gates FIX27, ER19 · depende de **A5** e **A6**
+  - **2026-12-12:** `benchmarks/protocolbench/` com proveniência, manifesto congelado (33 artefatos), fetch verificado, validador original preservado e `dry_run.py` offline. **Faltam** os adaptadores por braço (DDS/MAF/LangGraph).
+- [x] **B7 · Manifesto de proveniência por artefato (13 campos)** — dono: **eu** · gate FIX29 · depende de **B6**
+  - **2026-12-12:** `benchmarks/protocolbench/provenance.json` (13 campos) + `workload/manifest.json` (sha1 e tamanho por artefato).
 - [ ] **B8 · Schema de telemetria do SDD §29** — dono: **eu** · gate ER22
   - Fato: hoje a telemetria do agente é JSONL com allowlist.
 - [ ] **B9 · Harness de injeção de falhas offline** — dono: **eu** · gate ER23
 - [ ] **B10 · Infraestrutura estatística** — dono: **eu** · gate ER24 · depende de **A4**
-- [ ] **B11 · Sincronizar `specs/experimental-readiness/` para a VM** — dono: **eu**
+- [x] **B11 · Sincronizar `specs/experimental-readiness/` para a VM** — dono: **eu**
+  - **2026-12-12:** `vm_sync.py` copia também `specs/experimental-readiness/evidence`.
   - Fato: o `vm_sync.py` copia `specs/frontier-dag-luna/` mas não `specs/experimental-readiness/` (onde está a fixture de paridade).
 
 ---
@@ -66,7 +73,8 @@ Estado dos gates: **20 PASS / 0 FAIL / 15 BLOCKED / 0 NOT_RUN**.
 
 - [ ] **C1 · Run real do CI** — dono: **amb/você** · gates FIX21, FIX22
   - Fato: nada foi confirmado em CI. O job `dependencies` (`cargo audit` / `cargo deny`) não foi tocado. Depende de push.
-- [ ] **C2 · Feature `security` verificada localmente** — dono: **amb** · gate FIX22
+- [x] **C2 · Feature `security` verificada localmente** — dono: **amb** · gate FIX22
+  - **2026-12-12:** `cargo test -p dds-dataspace --features dds,security --test security_smoke` na VM .62 → 2 passed.
   - Fato: exige OpenSSL de desenvolvimento; ausente no host Windows (`Could NOT find OpenSSL`). O job `dds-security` do CI instala `libssl-dev` no Ubuntu; a VM .63 já teve `libssl-dev` instalado.
 - [ ] **C3 · `ConnectTimeout` contra provedor real** — dono: **amb** · gate FIX22 (residual)
   - Fato: não é exercitável offline (loopback devolve "connection refused").

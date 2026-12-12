@@ -226,7 +226,7 @@ após o chunk final). Medido 1× positivo e 1× negativo em 2026-12-09; a
 inferência lenta de B (2 s por chunk) é o que dá margem para a tomada de
 ownership.
 
-## 7. Desenho proposto para a identidade de tentativa (FIX09) — NÃO aplicado
+## 7. Identidade de tentativa (FIX09) — APLICADO em 2026-12-12
 
 **Lacuna que resta.** `TaskOutput` é chaveado por `(task_id, seq_num)` e
 **não carrega `retry_count`**. A validação atual (`MixedAttempts`) rejeita
@@ -251,9 +251,62 @@ tentativa, sem mudar o IDL.
 tentativa interage com o dedup por `(task_id, seq_num)` — duas tentativas
 deixam de colidir, que é exatamente o objetivo.
 
-**Estado:** nenhuma linha de código foi alterada. A decisão foi submetida ao
-autor em 2026-12-09 e a resposta foi **selecionada automaticamente por tempo
-esgotado**; como a mudança de contrato é decisão reservada ao autor, ela
-**não foi aplicada**. As alternativas continuam abertas: `task_id` derivado
-por retry (nova task por tentativa), campo `attempt` no IDL (depende do
-`idlc`, ausente neste host) ou manter e documentar o risco residual.
+**Estado (2026-12-12):** decisão do autor = `seq_num` por tentativa, sem
+mudar o IDL. **Aplicado**:
+
+- `crates/dds-contract/src/lib.rs`: novo módulo `attempt` com
+  `ATTEMPT_SEQ_STRIDE = 1 << 20`, `seq_base(retry_count)` e
+  `belongs_to_attempt(seq, base)`;
+- `crates/agent/src/dds.rs`: os dois pontos de publicação passam a publicar
+  `seq_num = seq_base(task.retry_count) + e.seq_num`;
+- `crates/workflow-engine/src/runtime.rs`: `assemble_task_output_from` e
+  `validate_attempt_outputs_from` exigem contiguidade **a partir da base da
+  tentativa** (derivada de `retry_count`) e comparam `agent_id` **e** a base;
+  nova variante `OutputIncomplete::WrongAttemptBase`; o ramo DONE deriva a
+  base de `task.retry_count`;
+- testes unitários: derivação da base, contiguidade a partir da base,
+  rejeição de outra base do mesmo agente e compatibilidade com base 0.
+
+**Limitação registrada:** o cenário de integração "mesma task, mesmo agente,
+duas tentativas" **não é exercitável** — o republisher incondicional do
+terminal vence um requeue emitido logo após um terminal bem-sucedido. A
+numeração por tentativa fica coberta por testes unitários; o teste de
+integração foi removido por inviabilidade do cenário, não por falha da
+implementação.
+
+## 11. Regressão da "task travada" (FIX08) — 2026-12-12
+
+**Cenário.** Dono **stale** (heartbeat abortado) com writer vivo → o reaper real
+reatribui sem ownership (strength 10) → passado o TTL de 60 s, o republisher
+publica `FAILED(REASSIGN_NOT_VISIBLE)` **com ownership** e o cliente sai do
+hang.
+
+**Teste.** `crates/agent/tests/o4b_observer.rs::o4b_stuck_task_gets_a_terminal_instead_of_hanging`
+— observação por **stream** (`stream_tasks`), nunca por `all_tasks()` em laço
+(foi onde as duas tentativas anteriores travaram); a limpeza (kill do
+orquestrador + shutdown) acontece **antes** das asserções.
+
+**Defeito encontrado e corrigido** em `crates/orchestrator/src/dds.rs`: o reaper
+de progresso reatribuía a MESMA task estagnada a cada tick (500 ms) e
+**reiniciava o relógio do TTL** em `pending_reassignment`; com isso os 60 s
+nunca expiravam e o terminal nunca saía (medido: 120 s sem terminal, com
+requeue a cada 500 ms). A correção só (re)insere a entrada quando o
+`retry_count` muda, preservando o instante original.
+
+**Evidência (VM .63, 2026-12-12).** `TERMINAL: status=4 finish_reason=REASSIGN_NOT_VISIBLE`;
+teste ok em 66,26 s (execução isolada do alvo) e 117,05 s (dentro do crate
+`agent` completo, `AGENT_EXIT=0`).
+
+## 12. Interferência de domínio DDS entre VMs (ambiente, não código)
+
+Rodando o **mesmo** alvo de teste nas VMs .62 e .63 **simultaneamente**,
+`agent_claim_process_complete_e2e` (domínio 90) falhou **nas duas** com
+`completed_total` = 4 em vez de 10: os testes usam os mesmos `task_id` e
+`agent_id`, e o CycloneDDS das VMs usa multicast na mesma rede — os
+participantes se descobrem e os contadores se misturam. O mesmo alvo, rodado
+**sozinho** na .63, passa (8,81 s).
+
+**Regra operacional:** um único host com testes DDS por vez. Isso também
+explica a falha transitória de `mcp-gateway (dds)` observada no gate de
+2026-12-12 (`policy_lifecycle_controls_real_dds_filesystem_side_effects` passou
+isolado em 2,16 s e voltou a passar no gate seguinte).
