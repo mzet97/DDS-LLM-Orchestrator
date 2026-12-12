@@ -46,8 +46,12 @@ jobs:
       - name: "testes (caminho research-only: luna-planner/research-openai)"
         run: cargo test -p luna-planner --features research-openai
 
+      # A regressao da task travada (o4b_observer) sobe o orquestrador REAL em
+      # processo separado; `cargo test -p agent` nao constroi esse binario.
       - name: testes (DDS real, serializado, dominio isolado)
-        run: cargo test -p agent -p frontier-runtime -p dds-dataspace --features dds -- --test-threads=1
+        run: |
+          cargo build -p orchestrator --features dds
+          cargo test -p agent -p frontier-runtime -p dds-dataspace --features dds -- --test-threads=1
 
       # G24: TODAS as crates, por crate (default/dds/research-openai). Sem
       # `--workspace`, que unifica features e quebra os testes do space v2.

@@ -19,6 +19,18 @@ cd "$(dirname "$0")/.."
 ENV_RE='aws-lc-sys|NASM command not found|failed to create directory|failed to run custom build command|linker .* not found|No space left on device|os error 28'
 fail=0
 env_blocked=0
+
+# Testes de PROCESSO (o4b_observer, o4b_process) sobem o orquestrador REAL em
+# processo separado; `cargo test -p agent` NAO constroi esse binario. Sem isto
+# um checkout limpo falha com "binario do orquestrador ausente".
+if [ -f crates/orchestrator/Cargo.toml ]; then
+  echo "=== build: orchestrator (dds) ==="
+  if ! CYCLONEDDS_STATIC=1 cargo build -p orchestrator --features dds; then
+    echo "FALHOU: build orchestrator (dds)"
+    fail=$((fail + 1))
+  fi
+fi
+
 for dir in crates/*/; do
   c="$(basename "$dir")"
   [ -f "$dir/Cargo.toml" ] || continue
