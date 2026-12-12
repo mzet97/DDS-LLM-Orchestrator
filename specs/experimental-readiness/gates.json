@@ -166,9 +166,9 @@
     {
       "id": "ER23",
       "criterion": "falhas reproduziveis offline",
-      "command": "(pendente)",
-      "evidence": "",
-      "status": "NOT_RUN"
+      "command": "python -m pytest baselines/py/tests/test_faults.py -q",
+      "evidence": "2026-12-12: baselines/py/baselines/faults.py — agenda deterministica por indice de chamada (FaultSpec) sobre o handler do servidor deterministico (http_503, connection_reset, truncated_body) e eixo de servico de LLM via FaultyPort; run_offline_fault_probe sobe o servidor em 127.0.0.1 e registra os resultados. 8 testes verdes na VM .62 (venv do harness), sem rede externa, sem DDS e sem chamada paga",
+      "status": "PASS"
     },
     {
       "id": "ER24",

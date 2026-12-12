@@ -61,7 +61,8 @@ Estado dos gates (2026-12-12): **26 PASS / 0 FAIL / 9 BLOCKED / 0 NOT_RUN**.
   - **2026-12-12:** `benchmarks/protocolbench/provenance.json` (13 campos) + `workload/manifest.json` (sha1 e tamanho por artefato).
 - [ ] **B8 · Schema de telemetria do SDD §29** — dono: **eu** · gate ER22
   - Fato: hoje a telemetria do agente é JSONL com allowlist.
-- [ ] **B9 · Harness de injeção de falhas offline** — dono: **eu** · gate ER23
+- [x] **B9 · Harness de injeção de falhas offline** — dono: **eu** · gate ER23
+  - **2026-12-12:** `baselines/py/baselines/faults.py` + `tests/test_faults.py`; 8 testes verdes na VM .62.
 - [ ] **B10 · Infraestrutura estatística** — dono: **eu** · gate ER24 · depende de **A4**
 - [x] **B11 · Sincronizar `specs/experimental-readiness/` para a VM** — dono: **eu**
   - **2026-12-12:** `vm_sync.py` copia também `specs/experimental-readiness/evidence`.
