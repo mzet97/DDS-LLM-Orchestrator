@@ -473,11 +473,9 @@ async fn o4b_stuck_task_gets_a_terminal_instead_of_hanging() {
     let observer = Observer::new();
     let orq = DataSpace::new(DOMAIN, DataSpace::STRENGTH_CLIENT).unwrap();
     let mut task_stream = Box::pin(orq.stream_tasks());
-    let task_feeder =
-        tokio::spawn(async move { while task_stream.next().await.is_some() {} });
+    let task_feeder = tokio::spawn(async move { while task_stream.next().await.is_some() {} });
     let mut agent_stream = Box::pin(orq.stream_agent_states());
-    let agent_feeder =
-        tokio::spawn(async move { while agent_stream.next().await.is_some() {} });
+    let agent_feeder = tokio::spawn(async move { while agent_stream.next().await.is_some() {} });
     let mut out_stream = Box::pin(orq.stream_task_outputs());
     let out_feeder = tokio::spawn(async move { while out_stream.next().await.is_some() {} });
     // segunda assinatura, só para OBSERVAR o terminal (não bloqueia)
@@ -574,9 +572,8 @@ async fn o4b_stuck_task_gets_a_terminal_instead_of_hanging() {
     for line in observer.log.lock().unwrap().iter() {
         println!("{line}");
     }
-    let terminal = terminal.expect(
-        "cliente ficou em HANG: nenhum terminal chegou para a task travada",
-    );
+    let terminal =
+        terminal.expect("cliente ficou em HANG: nenhum terminal chegou para a task travada");
     println!(
         "TERMINAL: status={} finish_reason={}",
         terminal.status, terminal.finish_reason
