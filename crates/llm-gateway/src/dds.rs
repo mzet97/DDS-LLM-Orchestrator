@@ -14,7 +14,7 @@ use dds_contract::cloud_inference::dds_llm_cloud_v2::{
     CloudInferenceError, CloudInferenceRequest, CloudInferenceResult, CloudProviderStatus,
 };
 use dds_contract::generated::dds_llm_orchestrator::{
-    SecurityPolicySnapshot, SecurityPolicyUpdate,
+    ExecutionTraceEvent, SecurityPolicySnapshot, SecurityPolicyUpdate,
 };
 use dds_contract::generated::orchestrator::ServerStatus;
 use dds_contract::{cloud_inference_topics, topics};
@@ -33,6 +33,7 @@ pub struct LlmGatewayDds {
     err_writer: Arc<DataWriter<CloudInferenceError>>,
     status_writer: Arc<DataWriter<CloudProviderStatus>>,
     legacy_status_writer: Arc<DataWriter<ServerStatus>>,
+    trace_writer: Arc<DataWriter<ExecutionTraceEvent>>,
     policy_snap_reader: DataReader<SecurityPolicySnapshot>,
     policy_upd_reader: DataReader<SecurityPolicyUpdate>,
 }
@@ -67,6 +68,7 @@ impl LlmGatewayDds {
         let qos_status = profiles::server_status().context("qos status")?;
         let qos_policy_snap = profiles::policy_snapshot().context("qos policy_snapshot")?;
         let qos_policy_upd = profiles::policy_update().context("qos policy_update")?;
+        let qos_trace = profiles::trace().context("qos trace")?;
 
         let req_topic = Topic::<CloudInferenceRequest>::with_qos(
             &participant,
@@ -103,6 +105,11 @@ impl LlmGatewayDds {
             topics::SECURITY_POLICY_UPDATE,
             Some(&qos_policy_upd),
         )?;
+        let trace_topic = Topic::<ExecutionTraceEvent>::with_qos(
+            &participant,
+            topics::EXECUTION_TRACE,
+            Some(&qos_trace),
+        )?;
 
         let req_reader =
             DataReader::with_qos(&subscriber, &req_topic, Some(&qos_llm)).context("req_reader")?;
@@ -115,6 +122,9 @@ impl LlmGatewayDds {
         let legacy_status_writer =
             DataWriter::with_qos(&publisher, &legacy_status_topic, Some(&qos_status))
                 .context("legacy_status_writer")?;
+        let trace_writer =
+            DataWriter::with_qos(&publisher, &trace_topic, Some(&qos_trace))
+                .context("trace_writer")?;
         let policy_snap_reader =
             DataReader::with_qos(&subscriber, &snap_topic, Some(&qos_policy_snap))
                 .context("policy_snap_reader")?;
@@ -130,6 +140,7 @@ impl LlmGatewayDds {
             err_writer: Arc::new(err_writer),
             status_writer: Arc::new(status_writer),
             legacy_status_writer: Arc::new(legacy_status_writer),
+            trace_writer: Arc::new(trace_writer),
             policy_snap_reader,
             policy_upd_reader,
         })
@@ -208,26 +219,100 @@ impl LlmGatewayDds {
                             let svc = Arc::clone(&self.service);
                             let res_writer = Arc::clone(&self.res_writer);
                             let err_writer = Arc::clone(&self.err_writer);
+                            let trace_writer = Arc::clone(&self.trace_writer);
                             tokio::spawn(async move {
                                 let req_id = req.request_id.clone();
+                                let trace_id = if !req.workflow_id.is_empty() {
+                                    req.workflow_id.clone()
+                                } else if !req.task_id.is_empty() {
+                                    req.task_id.clone()
+                                } else {
+                                    req.request_id.clone()
+                                };
+                                let gateway_id = svc.status().gateway_id;
+                                let _ = trace_writer.write(&ExecutionTraceEvent {
+                                    trace_id: trace_id.clone(),
+                                    seq_num: 1,
+                                    event_type: 62, // LLM_GATEWAY_DISPATCHED
+                                    task_id: req.task_id.clone(),
+                                    request_id: req_id.clone(),
+                                    agent_id: req.agent_id.clone(),
+                                    component_id: gateway_id.clone(),
+                                    component_type: 2, // LLM_GATEWAY
+                                    payload_json: serde_json::json!({
+                                        "model": req.model_name,
+                                        "stream": req.stream,
+                                        "has_tools": !req.tools_json.trim().is_empty(),
+                                    })
+                                    .to_string(),
+                                    timestamp_ns: crate::providers::now_ns(),
+                                });
+
+                                let mut final_summary: Option<serde_json::Value> = None;
                                 let outcome = svc
                                     .handle_request(&req, &mut |chunk| {
+                                        if chunk.is_final {
+                                            final_summary = Some(serde_json::json!({
+                                                "generation_id": chunk.generation_id,
+                                                "model_used": chunk.model_used,
+                                                "provider_used": chunk.provider_used,
+                                                "tokens_prompt": chunk.tokens_prompt,
+                                                "tokens_completion": chunk.tokens_completion,
+                                                "cost_microusd": chunk.cost_known.then_some(chunk.cost_microusd),
+                                                "finish_reason": chunk.finish_reason,
+                                            }));
+                                        }
                                         res_writer.write(&chunk).map_err(|e| e.to_string())
                                     })
                                     .await;
-                                if let Err(err) = outcome {
-                                    tracing::warn!(
-                                        request_id = %req_id,
-                                        code = err.error_code,
-                                        kind = %err.error_kind,
-                                        "llm-gateway retornando CloudInferenceError"
-                                    );
-                                    if let Err(we) = err_writer.write(&err) {
-                                        tracing::error!(
+                                match outcome {
+                                    Ok(()) => {
+                                        let _ = trace_writer.write(&ExecutionTraceEvent {
+                                            trace_id,
+                                            seq_num: 2,
+                                            event_type: 63, // LLM_GATEWAY_COMPLETED
+                                            task_id: req.task_id.clone(),
+                                            request_id: req_id,
+                                            agent_id: req.agent_id.clone(),
+                                            component_id: gateway_id,
+                                            component_type: 2,
+                                            payload_json: final_summary
+                                                .unwrap_or_else(|| serde_json::json!({}))
+                                                .to_string(),
+                                            timestamp_ns: crate::providers::now_ns(),
+                                        });
+                                    }
+                                    Err(err) => {
+                                        tracing::warn!(
                                             request_id = %req_id,
-                                            error = %we,
-                                            "falha ao publicar CloudInferenceError"
+                                            code = err.error_code,
+                                            kind = %err.error_kind,
+                                            "llm-gateway retornando CloudInferenceError"
                                         );
+                                        let _ = trace_writer.write(&ExecutionTraceEvent {
+                                            trace_id,
+                                            seq_num: 2,
+                                            event_type: if err.error_code == 403 { 30 } else { 64 },
+                                            task_id: req.task_id.clone(),
+                                            request_id: req_id.clone(),
+                                            agent_id: req.agent_id.clone(),
+                                            component_id: gateway_id,
+                                            component_type: 2,
+                                            payload_json: serde_json::json!({
+                                                "error_code": err.error_code,
+                                                "error_kind": err.error_kind,
+                                                "provider": err.provider,
+                                            })
+                                            .to_string(),
+                                            timestamp_ns: crate::providers::now_ns(),
+                                        });
+                                        if let Err(we) = err_writer.write(&err) {
+                                            tracing::error!(
+                                                request_id = %req_id,
+                                                error = %we,
+                                                "falha ao publicar CloudInferenceError"
+                                            );
+                                        }
                                     }
                                 }
                             });

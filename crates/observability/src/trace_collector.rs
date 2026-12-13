@@ -6,14 +6,18 @@ use dashmap::DashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-/// Evento de trace processado.
+/// Evento de trace processado (preserva cadeia de correlação completa:
+/// `trace_id` → `task_id` → `request_id` → `agent_id` → `component_id`).
 #[derive(Debug, Clone)]
 pub struct TraceEvent {
     pub trace_id: String,
     pub seq_num: u32,
     pub event_type: i32,
     pub task_id: String,
+    pub request_id: String,
     pub agent_id: String,
+    pub component_id: String,
+    pub component_type: i32,
     pub payload_json: String,
     pub timestamp_ns: u64,
 }
@@ -46,7 +50,10 @@ impl TraceCollector {
             seq_num: event.seq_num,
             event_type: event.event_type,
             task_id: event.task_id.clone(),
+            request_id: event.request_id.clone(),
             agent_id: event.agent_id.clone(),
+            component_id: event.component_id.clone(),
+            component_type: event.component_type,
             payload_json: event.payload_json.clone(),
             timestamp_ns: event.timestamp_ns,
         };
@@ -116,7 +123,10 @@ impl TraceCollector {
                     "seq_num": event.seq_num,
                     "event_type": event.event_type,
                     "task_id": event.task_id,
+                    "request_id": event.request_id,
                     "agent_id": event.agent_id,
+                    "component_id": event.component_id,
+                    "component_type": event.component_type,
                     "payload_json": event.payload_json,
                     "timestamp_ns": event.timestamp_ns,
                 });
@@ -206,6 +216,8 @@ mod tests {
         let first: serde_json::Value = serde_json::from_str(lines[0]).unwrap();
         assert_eq!(first["trace_id"], "t1");
         assert_eq!(first["seq_num"], 0);
+        assert!(first.get("request_id").is_some());
+        assert!(first.get("component_id").is_some());
     }
 
     /// REQ/T-820-04: dois flushes não duplicam linhas — o arquivo contém
