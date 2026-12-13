@@ -1,5 +1,5 @@
 {
-  "version": 3,
+  "version": 4,
   "rules": {
     "llm_inference": {
       "allowed_agents": [
@@ -13,7 +13,7 @@
         "CodeReviewAgent": {
           "allowed_model_policies": ["BALANCED", "CRITICAL"],
           "allowed_security_levels": ["PUBLIC", "INTERNAL"],
-          "allowed_providers": ["openrouter", "local-cuda", "local-amd", "local-metal"],
+          "allowed_providers": ["openrouter"],
           "default_model": "deepseek/deepseek-v4-flash",
           "max_tokens_per_request": 4096,
           "max_temperature": 0.3
@@ -21,7 +21,7 @@
         "EmbeddedSystemsAgent": {
           "allowed_model_policies": ["BALANCED", "CRITICAL"],
           "allowed_security_levels": ["PUBLIC", "INTERNAL", "CONFIDENTIAL"],
-          "allowed_providers": ["local-cuda", "local-amd", "local-metal"],
+          "allowed_providers": ["openrouter"],
           "default_model": "deepseek/deepseek-v4-pro",
           "max_tokens_per_request": 8192,
           "max_temperature": 0.2
@@ -29,7 +29,7 @@
         "DocumentationAgent": {
           "allowed_model_policies": ["LOW_COST", "BALANCED"],
           "allowed_security_levels": ["PUBLIC"],
-          "allowed_providers": ["openrouter", "local-cuda", "local-amd", "local-metal"],
+          "allowed_providers": ["openrouter"],
           "default_model": "google/gemini-3-flash-preview",
           "max_tokens_per_request": 8192,
           "max_temperature": 0.5
@@ -69,13 +69,13 @@
     },
     "security_routing": {
       "PUBLIC": {
-        "allowed_providers": ["openrouter", "local-cuda", "local-amd", "local-metal"]
+        "allowed_providers": ["openrouter"]
       },
       "INTERNAL": {
-        "allowed_providers": ["openrouter", "local-cuda", "local-amd", "local-metal"]
+        "allowed_providers": ["openrouter"]
       },
       "CONFIDENTIAL": {
-        "allowed_providers": ["local-cuda", "local-amd", "local-metal"]
+        "allowed_providers": []
       }
     },
     "tool_call": {

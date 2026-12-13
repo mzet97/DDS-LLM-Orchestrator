@@ -9,9 +9,9 @@
 //!   [`PolicyDocument::check_tool_call`] (regra `rules.tool_call`:
 //!   `agent_tool_allowlist` e `high_risk_tools`).
 //!
-//! Defaults quando a regra está ausente (como no Python): documento vazio
-//! (`{}`) libera tudo ("ALLOW_ALL"); com a regra presente, agente sem
-//! entrada é NEGADO (equivale ao `default_action: "DENY"` do policies.json).
+//! Defaults de segurança (Governance Plane — Fase 3): **deny-by-default**.
+//! Um documento vazio (`{}`) NEGA todas as requisições (`NO_POLICY_DENY_BY_DEFAULT`),
+//! assim como agentes sem entrada explícita na regra.
 //!
 //! Extensão Rust (sem contraparte Python — o Python nunca consumiu
 //! `SecurityPolicyUpdate`): [`PolicyDocument::apply_delta`] aplica deltas
@@ -27,7 +27,8 @@ use crate::error::PolicyError;
 pub enum PolicyDecision {
     /// Permitido por regra explícita ("OK" no Python).
     Allowed,
-    /// Permitido por ausência de política configurada ("ALLOW_ALL" no Python).
+    /// Variante mantida apenas por compatibilidade de enum; sob `deny-by-default`
+    /// nunca é emitida pelo avaliador.
     AllowedNoPolicy,
     /// Negado — carrega o motivo (mesmo formato das mensagens do Python).
     Denied(String),
@@ -59,7 +60,7 @@ impl PolicyDocument {
         })
     }
 
-    /// Documento vazio — mesmo efeito de `_cached_policy = {}` (ALLOW_ALL).
+    /// Documento vazio — sob Governance Plane `deny-by-default`, nega todas as chamadas.
     pub fn empty() -> Self {
         Self {
             raw: Value::Object(serde_json::Map::new()),
@@ -99,7 +100,7 @@ impl PolicyDocument {
             Err(error) => return PolicyDecision::Denied(error.to_string()),
         };
         if self.is_empty() {
-            return PolicyDecision::AllowedNoPolicy;
+            return PolicyDecision::Denied("NO_POLICY_DENY_BY_DEFAULT".into());
         }
 
         let llm_rules = self.raw.get("rules").and_then(|r| r.get("llm_inference"));
@@ -157,11 +158,14 @@ impl PolicyDocument {
         }
         let llm_rules = self.raw.get("rules").and_then(|r| r.get("llm_inference"));
         let agent_policy = resolve_agent_policy(llm_rules, agent_id);
-        let agent_providers = str_list(agent_policy, "allowed_providers");
-        if !agent_providers.is_empty() && !agent_providers.contains(&provider) {
-            return PolicyDecision::Denied(format!(
-                "POLICY_DENIED: Agente {agent_id} nao pode usar provider={provider}"
-            ));
+        let agent_providers_val = agent_policy.and_then(|p| p.get("allowed_providers"));
+        if agent_providers_val.is_some() {
+            let agent_providers = str_list_direct(agent_providers_val);
+            if !agent_providers.contains(&provider) {
+                return PolicyDecision::Denied(format!(
+                    "POLICY_DENIED: Agente {agent_id} nao pode usar provider={provider}"
+                ));
+            }
         }
 
         let sec_routing = self
@@ -169,12 +173,15 @@ impl PolicyDocument {
             .get("rules")
             .and_then(|r| r.get("security_routing"))
             .and_then(|s| s.get(security_level.name()));
-        let sec_providers = str_list(sec_routing, "allowed_providers");
-        if !sec_providers.is_empty() && !sec_providers.contains(&provider) {
-            return PolicyDecision::Denied(format!(
-                "POLICY_DENIED: Nivel {} nao permite provider={provider}",
-                security_level.name()
-            ));
+        let sec_providers_val = sec_routing.and_then(|s| s.get("allowed_providers"));
+        if sec_providers_val.is_some() {
+            let sec_providers = str_list_direct(sec_providers_val);
+            if !sec_providers.contains(&provider) {
+                return PolicyDecision::Denied(format!(
+                    "POLICY_DENIED: Nivel {} nao permite provider={provider}",
+                    security_level.name()
+                ));
+            }
         }
 
         PolicyDecision::Allowed
@@ -222,7 +229,7 @@ impl PolicyDocument {
     /// `mcp_gateway._process` (regra `rules.tool_call`).
     pub fn check_tool_call(&self, agent_id: &str, tool_name: &str) -> PolicyDecision {
         if self.is_empty() {
-            return PolicyDecision::AllowedNoPolicy;
+            return PolicyDecision::Denied("NO_POLICY_DENY_BY_DEFAULT".into());
         }
 
         let tool_rules = self.raw.get("rules").and_then(|r| r.get("tool_call"));
