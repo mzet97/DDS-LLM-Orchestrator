@@ -140,6 +140,84 @@ impl PolicyDocument {
         PolicyDecision::Allowed
     }
 
+    /// Valida se `provider` é autorizado pela política do agente e pelo
+    /// roteamento de segurança (`rules.security_routing.<LEVEL>.allowed_providers`).
+    /// Sem lista explícita de provedores configurada na regra do agente, nega (fail-closed).
+    pub fn check_llm_provider(
+        &self,
+        agent_id: &str,
+        security_level: SecurityLevel,
+        provider: &str,
+    ) -> PolicyDecision {
+        if self.is_empty() {
+            return PolicyDecision::Denied("NO_POLICY_DENY_BY_DEFAULT".into());
+        }
+        if provider.trim().is_empty() {
+            return PolicyDecision::Denied("POLICY_DENIED: provider vazio".into());
+        }
+        let llm_rules = self.raw.get("rules").and_then(|r| r.get("llm_inference"));
+        let agent_policy = resolve_agent_policy(llm_rules, agent_id);
+        let agent_providers = str_list(agent_policy, "allowed_providers");
+        if !agent_providers.is_empty() && !agent_providers.contains(&provider) {
+            return PolicyDecision::Denied(format!(
+                "POLICY_DENIED: Agente {agent_id} nao pode usar provider={provider}"
+            ));
+        }
+
+        let sec_routing = self
+            .raw
+            .get("rules")
+            .and_then(|r| r.get("security_routing"))
+            .and_then(|s| s.get(security_level.name()));
+        let sec_providers = str_list(sec_routing, "allowed_providers");
+        if !sec_providers.is_empty() && !sec_providers.contains(&provider) {
+            return PolicyDecision::Denied(format!(
+                "POLICY_DENIED: Nivel {} nao permite provider={provider}",
+                security_level.name()
+            ));
+        }
+
+        PolicyDecision::Allowed
+    }
+
+    /// Valida limites operacionais por agente (`max_tokens_per_request`, `max_temperature`)
+    /// quando declarados em `rules.llm_inference.agent_policies`.
+    pub fn check_llm_limits(
+        &self,
+        agent_id: &str,
+        max_tokens: u32,
+        temperature: f32,
+    ) -> PolicyDecision {
+        if self.is_empty() {
+            return PolicyDecision::Denied("NO_POLICY_DENY_BY_DEFAULT".into());
+        }
+        let llm_rules = self.raw.get("rules").and_then(|r| r.get("llm_inference"));
+        let agent_policy = resolve_agent_policy(llm_rules, agent_id);
+
+        if let Some(limit) = agent_policy
+            .and_then(|p| p.get("max_tokens_per_request"))
+            .and_then(Value::as_u64)
+        {
+            if u64::from(max_tokens) > limit {
+                return PolicyDecision::Denied(format!(
+                    "POLICY_DENIED: max_tokens={max_tokens} excede limite {limit} do agente {agent_id}"
+                ));
+            }
+        }
+
+        if let Some(max_temp) = agent_policy
+            .and_then(|p| p.get("max_temperature"))
+            .and_then(Value::as_f64)
+        {
+            if !temperature.is_finite() || f64::from(temperature) > max_temp + 1e-6 {
+                return PolicyDecision::Denied(format!(
+                    "POLICY_DENIED: temperature={temperature} excede limite {max_temp} do agente {agent_id}"
+                ));
+            }
+        }
+
+        PolicyDecision::Allowed
+    }
     /// Avalia uma chamada de ferramenta — porte do bloco de cached policy do
     /// `mcp_gateway._process` (regra `rules.tool_call`).
     pub fn check_tool_call(&self, agent_id: &str, tool_name: &str) -> PolicyDecision {
@@ -200,6 +278,24 @@ impl PolicyDocument {
             ))),
         }
     }
+}
+
+/// Resolve a entrada de `agent_policies` por match exato ou prefixo `<role>-`.
+fn resolve_agent_policy<'v>(llm_rules: Option<&'v Value>, agent_id: &str) -> Option<&'v Value> {
+    let allowed_agents = str_list(llm_rules, "allowed_agents");
+    let agent_policies = llm_rules
+        .and_then(|r| r.get("agent_policies"))
+        .and_then(Value::as_object);
+    let mut agent_policy = agent_policies.and_then(|m| m.get(agent_id));
+    if agent_policy.is_none_or(is_falsy_rule) {
+        for prefix in &allowed_agents {
+            if has_agent_suffix(agent_id, prefix) {
+                agent_policy = agent_policies.and_then(|m| m.get(*prefix));
+                break;
+            }
+        }
+    }
+    agent_policy
 }
 
 /// `agent_id.startswith(prefix + "-")` do Python (instâncias de um role).

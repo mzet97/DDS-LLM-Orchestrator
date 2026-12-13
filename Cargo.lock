@@ -3255,14 +3255,24 @@ name = "llm-gateway"
 version = "0.1.0"
 dependencies = [
  "ahash",
+ "anyhow",
  "async-trait",
+ "clap",
+ "cyclonedds",
  "dashmap",
  "dds-contract",
  "dds-dataspace",
+ "futures-core",
+ "futures-util",
+ "openrouter",
  "orch-common",
+ "policy-engine",
+ "serde",
+ "serde_json",
  "thiserror 1.0.69",
  "tokio",
  "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]

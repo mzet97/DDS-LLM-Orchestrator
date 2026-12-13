@@ -153,6 +153,30 @@ pub mod workflow_v3_topics {
     pub const NODE_TIERS: &str = "Workflow.NodeTiers";
 }
 
+/// Tópicos do overlay Cloud Inference Plane (Fase 1 — módulo `dds_llm_cloud_v2`).
+/// Overlay aditivo: NÃO altera os 19 tópicos canônicos (`topics::ALL`).
+pub mod cloud_inference_topics {
+    pub const ALL: [&str; 4] = [
+        CLOUD_REQUEST,
+        CLOUD_RESULT,
+        CLOUD_ERROR,
+        CLOUD_PROVIDER_STATUS,
+    ];
+    pub const CLOUD_REQUEST: &str = "LLM.CloudRequest";
+    pub const CLOUD_RESULT: &str = "LLM.CloudResult";
+    pub const CLOUD_ERROR: &str = "LLM.CloudError";
+    pub const CLOUD_PROVIDER_STATUS: &str = "LLM.ProviderStatus";
+}
+
+/// Códigos de `finish_reason` do overlay `CloudInferenceV2`.
+pub mod cloud_finish_reason {
+    pub const NONE: i32 = 0;
+    pub const STOP: i32 = 1;
+    pub const LENGTH: i32 = 2;
+    pub const TOOL_CALLS: i32 = 3;
+    pub const ERROR: i32 = 4;
+}
+
 pub use qos::{
     all_profiles, qos_profile, DurabilityKind, HistoryKind, LivelinessKind, OnlineKnobs,
     OwnershipKind, ReliabilityKind, StructuralQos, UnknownProfile,
@@ -250,6 +274,24 @@ pub mod workflow_v3 {
     #[allow(non_camel_case_types, non_snake_case, dead_code)]
     pub mod dds_llm_workflow_v3 {
         include!("workflow_mock_v3.rs");
+    }
+}
+
+/// Tipos do `CloudInferenceV2.idl` (Fase 1 — Cloud Inference Plane DDS-First).
+#[cfg(feature = "dds")]
+pub mod cloud_inference {
+    #![allow(unused_imports, dead_code, non_camel_case_types, non_snake_case)]
+    #![allow(clippy::empty_line_after_outer_attr)]
+
+    include!(concat!(env!("OUT_DIR"), "/CloudInferenceV2.rs"));
+}
+
+/// Mock do `CloudInferenceV2.idl` para build sem `dds`.
+#[cfg(not(feature = "dds"))]
+pub mod cloud_inference {
+    #[allow(non_camel_case_types, non_snake_case, dead_code)]
+    pub mod dds_llm_cloud_v2 {
+        include!("cloud_inference_mock.rs");
     }
 }
 

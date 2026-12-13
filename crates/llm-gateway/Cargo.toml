@@ -4,22 +4,37 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
-description = "Gateway LLM: roteia requisições a provedores (local C++ / cloud), multi-worker real. Substitui llm_gateway/."
+description = "Cloud Inference Plane Gateway: media requisições LLM sobre DDS para provedores cloud (OpenRouter) com governança fail-closed, rate-limit, circuit breaker e ledger."
 
 [dependencies]
 dds-dataspace = { version = "=0.1.0", path = "../dds-dataspace" }
 dds-contract = { version = "=0.1.0", path = "../dds-contract" }
 orch-common = { version = "=0.1.0", path = "../orch-common" }
+openrouter = { version = "=0.1.0", path = "../openrouter" }
+policy-engine = { version = "=0.1.0", path = "../policy-engine" }
+cyclonedds = { workspace = true, optional = true }
 tokio = { workspace = true }
 tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
 thiserror = { workspace = true }
+anyhow = { workspace = true }
 async-trait = "0.1"
+clap = { version = "4", features = ["derive"] }
 dashmap = { workspace = true }
 ahash = { workspace = true }
+futures-core = "0.3"
+futures-util = "0.3"
+serde = { workspace = true }
+serde_json = { workspace = true }
 
 [features]
 default = []
-dds = ["dds-dataspace/dds", "dds-contract/dds"]
+dds = ["dep:cyclonedds", "dds-dataspace/dds", "dds-contract/dds", "policy-engine/dds"]
+security = ["dds", "cyclonedds/security", "dds-dataspace/security", "dds-contract/security"]
+
+[[bin]]
+name = "llm-gateway"
+path = "src/main.rs"
 
 [lints]
 workspace = true

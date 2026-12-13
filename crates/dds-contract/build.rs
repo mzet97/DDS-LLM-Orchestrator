@@ -36,12 +36,14 @@ fn main() {
     let idl_wp = resolve(&manifest_dir, "idl/WorkflowPlanning.idl");
     let idl_wp_v2 = resolve(&manifest_dir, "idl/WorkflowPlanningV2.idl");
     let idl_wp_v3 = resolve(&manifest_dir, "idl/WorkflowPlanningV3.idl");
+    let idl_cloud_v2 = resolve(&manifest_dir, "idl/CloudInferenceV2.idl");
 
     println!("cargo:rerun-if-changed={}", idl_dds.display());
     println!("cargo:rerun-if-changed={}", idl_v4.display());
     println!("cargo:rerun-if-changed={}", idl_wp.display());
     println!("cargo:rerun-if-changed={}", idl_wp_v2.display());
     println!("cargo:rerun-if-changed={}", idl_wp_v3.display());
+    println!("cargo:rerun-if-changed={}", idl_cloud_v2.display());
     println!(
         "cargo:rerun-if-changed={}",
         idl_wp_v2.with_extension("c").display()
@@ -79,6 +81,8 @@ fn main() {
     compile_idl(&idl_wp_v2, &out_dir, "WorkflowPlanningV2", false);
     // W4: overlay de tier/modelo (modulo dds_llm_workflow_v3), autocontido.
     compile_idl(&idl_wp_v3, &out_dir, "WorkflowPlanningV3", false);
+    // Fase 1 (Cloud-Native DDS-First): overlay do Cloud Inference Plane.
+    compile_idl(&idl_cloud_v2, &out_dir, "CloudInferenceV2", false);
 
     for (file, module, types, c_file) in [
         (
@@ -142,6 +146,17 @@ fn main() {
             "dds_llm_workflow_v3",
             &["TierDirective", "WorkflowNodeTiers"][..],
             idl_wp_v3.with_extension("c"),
+        ),
+        (
+            "CloudInferenceV2.rs",
+            "dds_llm_cloud_v2",
+            &[
+                "CloudInferenceRequest",
+                "CloudInferenceResult",
+                "CloudInferenceError",
+                "CloudProviderStatus",
+            ][..],
+            idl_cloud_v2.with_extension("c"),
         ),
     ] {
         let path = out_dir.join(file);

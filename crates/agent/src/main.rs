@@ -53,8 +53,9 @@ struct Args {
     #[arg(long, default_value = "text")]
     specialization: String,
 
-    /// Engine: cloud (OpenRouter, default cloud-only), dds/http (inferencia
-    /// local ARQUIVADA, exige --allow-local-inference), ou mock (teste).
+    /// Engine: dds-gateway (DDS-first via llm-gateway cloud), cloud (OpenRouter
+    /// direto), http (backend deterministico offline, exige --allow-local-inference),
+    /// dds (legado), ou mock (teste).
     #[arg(long, default_value = "cloud")]
     engine: String,
     /// Libera os engines de inferencia local arquivados (dds | http).
@@ -173,12 +174,12 @@ fn effective_provider_constraint(
     engine: &str,
 ) -> Result<ProviderConstraint> {
     match (explicit, engine) {
-        (Some(ProviderConstraint::LocalOnly), "cloud") => anyhow::bail!(
-            "--engine cloud com --provider-constraint local-only e contraditorio: \
-             o agente publicaria LOCAL_ONLY enquanto faz egress externo"
+        (Some(ProviderConstraint::LocalOnly), "cloud" | "dds-gateway") => anyhow::bail!(
+            "--engine {engine} com --provider-constraint local-only e contraditorio: \
+             o agente publicaria LOCAL_ONLY no caminho cloud-native"
         ),
         (Some(c), _) => Ok(c),
-        (None, "cloud") => Ok(ProviderConstraint::CloudOnly),
+        (None, "cloud" | "dds-gateway") => Ok(ProviderConstraint::CloudOnly),
         (None, _) => Ok(ProviderConstraint::LocalOnly),
     }
 }
@@ -459,6 +460,93 @@ async fn main() -> Result<()> {
 
             runtime.run(engine).await?;
         }
+        "dds-gateway" => {
+            use agent::engine_dds_cloud::{DdsCloudGatewayEngine, DdsCloudTurnModel};
+            let turn_timeout = std::time::Duration::from_millis(args.tool_call_timeout_ms.max(120_000));
+            #[cfg(feature = "security")]
+            let mut gw_engine = if args.dds_secure {
+                let dir = args
+                    .dds_security_dir
+                    .as_deref()
+                    .map(std::path::Path::new)
+                    .ok_or_else(|| {
+                        anyhow::anyhow!("--dds-security-dir obrigatorio com --dds-secure")
+                    })?;
+                let sec = security_config_from_dir(dir)?;
+                DdsCloudGatewayEngine::new_secure(
+                    args.dds_domain,
+                    &sec,
+                    args.agent_id.clone(),
+                    provider_constraint,
+                    turn_timeout,
+                )?
+            } else {
+                DdsCloudGatewayEngine::new(
+                    args.dds_domain,
+                    args.agent_id.clone(),
+                    provider_constraint,
+                    turn_timeout,
+                )?
+            };
+            #[cfg(not(feature = "security"))]
+            let mut gw_engine = DdsCloudGatewayEngine::new(
+                args.dds_domain,
+                args.agent_id.clone(),
+                provider_constraint,
+                turn_timeout,
+            )?;
+
+            if let Some(tpath) = &args.telemetry_jsonl {
+                gw_engine = gw_engine
+                    .with_telemetry_jsonl(std::path::Path::new(tpath))
+                    .map_err(|e| anyhow::anyhow!("telemetry-jsonl {tpath}: {e}"))?;
+            }
+            let gw_engine = Arc::new(gw_engine);
+
+            if let Some(tools_path) = &args.tools_file {
+                let raw = std::fs::read_to_string(tools_path)
+                    .map_err(|e| anyhow::anyhow!("tools-file {tools_path}: {e}"))?;
+                let specs: Vec<agent::tool_loop::ToolSpec> = serde_json::from_str(&raw)
+                    .map_err(|e| anyhow::anyhow!("tools-file {tools_path}: {e}"))?;
+                let map = agent::tool_loop::tool_bus_map(&specs);
+                let telemetry = match &args.tool_telemetry_jsonl {
+                    Some(tpath) => Some(Arc::new(std::sync::Mutex::new(
+                        std::fs::OpenOptions::new()
+                            .create(true)
+                            .append(true)
+                            .open(tpath)
+                            .map_err(|e| anyhow::anyhow!("tool-telemetry {tpath}: {e}"))?,
+                    ))),
+                    None => None,
+                };
+                let executor = agent::dds::DdsToolExecutor::new(
+                    Arc::clone(runtime.dataspace()),
+                    args.agent_id.clone(),
+                    std::time::Duration::from_millis(args.tool_call_timeout_ms),
+                    telemetry,
+                );
+                let executor = agent::tool_loop::MappingExecutor::new(executor, map);
+                let n_tools = specs.len();
+                runtime.set_tools(agent::dds::ToolRuntime {
+                    model: Arc::new(DdsCloudTurnModel {
+                        engine: Arc::clone(&gw_engine),
+                    }),
+                    executor: Arc::new(executor),
+                    cfg: agent::tool_loop::ToolLoopConfig {
+                        max_turns: args.tool_max_turns,
+                        call_timeout_ms: args.tool_call_timeout_ms,
+                    },
+                    specs,
+                })?;
+                tracing::info!(
+                    tools = n_tools,
+                    max_turns = args.tool_max_turns,
+                    "loop de ferramentas ligado (via DDS llm-gateway)"
+                );
+            }
+
+            runtime.run(gw_engine).await?;
+        }
         "http" => {
             use agent::engine_http::HttpEngine;
             if !args.allow_local_inference {
@@ -488,7 +576,7 @@ async fn main() -> Result<()> {
             runtime.run(engine).await?;
         }
         other => anyhow::bail!(
-            "--engine inválido: '{other}' (valores válidos: cloud | dds | http | mock)"
+            "--engine inválido: '{other}' (valores válidos: dds-gateway | cloud | dds | http | mock)"
         ),
     }
 

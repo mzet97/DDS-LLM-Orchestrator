@@ -24,12 +24,17 @@
 //! Compile com `--features dds` para o runtime CycloneDDS real.
 
 pub mod cache;
+pub mod distributed;
 pub mod engine;
 pub mod error;
 pub mod rules;
 pub mod service;
 
 pub use cache::PolicyCache;
+pub use distributed::{
+    DenialReason, DistributedPolicy, DistributedPolicyDecision, PolicyIngestError,
+    DEFAULT_FUTURE_SKEW, DEFAULT_POLICY_ID, DEFAULT_POLICY_MAX_AGE,
+};
 pub use engine::{
     security_level_name, InvalidSecurityLevel, LocalPolicyEngine, SecurityLevel, ToolCallStatus,
 };

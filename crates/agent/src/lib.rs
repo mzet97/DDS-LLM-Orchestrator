@@ -14,6 +14,7 @@ pub mod claim;
 pub mod coalesce;
 pub mod engine;
 pub mod engine_cloud;
+pub mod engine_dds_cloud;
 pub mod engine_http;
 pub mod heartbeat;
 pub mod telemetry;
