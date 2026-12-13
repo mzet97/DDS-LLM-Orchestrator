@@ -205,6 +205,8 @@ def make_port(system: str, args, seed: int):
                 campaign_id=getattr(args, "campaign_id", None),
                 ledger_profile=getattr(args, "ledger_profile", None),
                 budget_microusd=args.budget_microusd,
+                tools_file=getattr(args, "dds_tools_file", None),
+                agents_file=getattr(args, "dds_agents_file", None),
             ))
         return TimingPort(DdsSubmitOne(args.dds_bin, args.dds_domain, args.model,
                                        max_tokens=args.max_tokens,
@@ -473,6 +475,10 @@ def main():
     p.add_argument("--dds-env", action="append", default=[],
                    help="KEY=VALUE repassado ao luna-run (repetivel; ex.: "
                         "LD_LIBRARY_PATH=/opt/cyclonedds/lib)")
+    p.add_argument("--dds-tools-file",
+                   help="JSON de ferramentas MCP repassado ao luna-run (--tools-file)")
+    p.add_argument("--dds-agents-file",
+                   help="JSON de catalogo de agentes repassado ao luna-run (--agents)")
     p.add_argument("--mcp-server-python",
                    help="python do servidor MCP (venv própria); com "
                         "--mcp-root liga as tools reais nos braços Python")

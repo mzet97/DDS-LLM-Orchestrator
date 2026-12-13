@@ -220,6 +220,10 @@ class ActiveConfig:
     ledger: str | None = None
     campaign_id: str | None = None
     ledger_profile: str | None = None
+    # Catalogos sanitizados repassados ao `luna-run` (--tools-file / --agents)
+    # para que o GPT Luna enxergue agentes e ferramentas read-only disponiveis.
+    tools_file: str | None = None
+    agents_file: str | None = None
 
 
 @dataclass
@@ -321,6 +325,30 @@ class DdsActiveClient:
             "--max-parallelism", str(cfg.max_parallelism),
             "--max-prompt-bytes", str(cfg.max_prompt_bytes),
         ]
+        if cfg.tools_file:
+            cmd += ["--tools-file", cfg.tools_file]
+        if cfg.agents_file:
+            cmd += ["--agents", cfg.agents_file]
+        elif cfg.planner == "luna":
+            # Sem --agents explicito, gera inventario minimo sanitizado das
+            # capabilities ativas para que o GPT Luna nao rejeite por catalogo vazio.
+            default_agents = work / "agents.json"
+            default_agents.write_text(
+                json.dumps([
+                    {
+                        "agent_id": "camp-a1",
+                        "capabilities": [
+                            "analysis",
+                            "code_review",
+                            "security_audit",
+                            "summarization",
+                            "general",
+                        ],
+                    }
+                ]),
+                encoding="utf-8",
+            )
+            cmd += ["--agents", str(default_agents)]
         if cfg.ledger:
             cmd += ["--ledger", cfg.ledger]
             if cfg.campaign_id:

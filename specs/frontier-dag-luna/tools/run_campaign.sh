@@ -122,6 +122,7 @@ cd "$REPO/baselines/py"
   --dds-mode "$DDS_MODE" --dds-planner "$DDS_PLANNER" \
   --dds-bin "$TARGET/debug/submit-one" --luna-run-bin "$TARGET/debug/luna-run" \
   --dds-domain "$DOMAIN" --dds-timeout-s "$DDS_TIMEOUT_S" \
+  --dds-tools-file "$SANDBOX/tools.json" \
   --dds-agent-telemetry "$OUT/agent-telemetry.jsonl" \
   --out "$OUT" 2>&1 | tail -40
 

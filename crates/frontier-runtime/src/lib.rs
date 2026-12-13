@@ -27,7 +27,7 @@ use luna_planner::backend::MockBackend;
 use luna_planner::backend_openrouter::{MockBackendV2, OpenRouterLunaBackend, PlannerBackendV2};
 use luna_planner::compiler_v2::CompiledPlanV2;
 use luna_planner::plan_meta::{approval_state_for, to_plan_meta, PlanMetaContext};
-use luna_planner::prompt::AgentEntry;
+use luna_planner::prompt::{AgentEntry, ToolEntry};
 use luna_planner::proposal::PlanProposal;
 use luna_planner::proposal_v2::PlanProposalV2;
 use luna_planner::request::{AdminPolicy, WorkflowRequest};
@@ -83,6 +83,7 @@ pub struct FrontierRunConfig {
     pub max_retries: u32,
     pub timeout_ms: u64,
     pub agents: Vec<AgentEntry>,
+    pub tools: Vec<ToolEntry>,
     pub timeout_s: u64,
     pub expect: usize,
     /// Catálogo de modelos (tier -> modelo). Obrigatório no caminho v2.
@@ -131,6 +132,7 @@ impl Default for FrontierRunConfig {
             max_retries: 0,
             timeout_ms: 60_000,
             agents: vec![],
+            tools: vec![],
             timeout_s: 300,
             expect: 1,
             catalog_path: PathBuf::from("config/models.openrouter.toml"),
@@ -281,6 +283,7 @@ where
                 backend,
                 AdapterConfigV2 {
                     agents: cfg.agents.clone(),
+                    tools: cfg.tools.clone(),
                     // Mesma política do intent publicado: o teto agregado tem
                     // de bater nos dois lados (compilador x validador do DAG).
                     policy: {

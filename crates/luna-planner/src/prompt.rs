@@ -39,6 +39,37 @@ pub struct ToolEntry {
     pub effects: Vec<String>,
 }
 
+/// Carrega um catálogo de ferramentas sanitizado (aceita tanto o formato
+/// gerado por `make_tools_file.py` (`name`/`bus_name`/`description`) quanto
+/// o formato nativo `{"tool_id", "effects"}`). Nenhuma credencial ou schema
+/// arbitrário é repassado ao planejador.
+pub fn parse_tools_file(raw: &str) -> Result<Vec<ToolEntry>, String> {
+    let entries: Vec<serde_json::Value> =
+        serde_json::from_str(raw).map_err(|e| format!("tools-file JSON invalido: {e}"))?;
+    let mut out = Vec::with_capacity(entries.len());
+    for item in entries {
+        let tool_id = item
+            .get("bus_name")
+            .or_else(|| item.get("tool_id"))
+            .or_else(|| item.get("name"))
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| "entrada sem bus_name/tool_id/name no tools-file".to_string())?
+            .to_string();
+
+        let effects = match item.get("effects").and_then(|v| v.as_array()) {
+            Some(arr) => arr
+                .iter()
+                .filter_map(|v| v.as_str().map(str::to_string))
+                .collect(),
+            None => vec!["read_only".to_string()],
+        };
+        out.push(ToolEntry { tool_id, effects });
+    }
+    Ok(out)
+}
+
 /// Limites administrativos do runtime.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Limits {

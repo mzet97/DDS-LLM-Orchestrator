@@ -87,6 +87,7 @@ async fn main() -> Result<()> {
         ..Default::default()
     };
     let mut agents_file: Option<PathBuf> = None;
+    let mut tools_file: Option<PathBuf> = None;
     let mut proposal_file: Option<PathBuf> = None;
     let mut seed: Option<FrontierSeed> = None;
 
@@ -99,6 +100,9 @@ async fn main() -> Result<()> {
                 intent_file = Some(PathBuf::from(next_arg(&mut args, "--intent-file")))
             }
             "--agents" => agents_file = Some(PathBuf::from(next_arg(&mut args, "--agents"))),
+            "--tools-file" => {
+                tools_file = Some(PathBuf::from(next_arg(&mut args, "--tools-file")))
+            }
             "--calibration-pin" => {
                 cfg.calibration_pin = Some(next_arg(&mut args, "--calibration-pin"))
             }
@@ -183,6 +187,12 @@ async fn main() -> Result<()> {
                     .unwrap_or_default(),
             })
             .collect();
+    }
+
+    if let Some(path) = &tools_file {
+        let raw = std::fs::read_to_string(path)?;
+        cfg.tools = luna_planner::prompt::parse_tools_file(&raw)
+            .map_err(|e| anyhow::anyhow!("--tools-file {}: {e}", path.display()))?;
     }
 
     cfg.planner = match planner.as_str() {

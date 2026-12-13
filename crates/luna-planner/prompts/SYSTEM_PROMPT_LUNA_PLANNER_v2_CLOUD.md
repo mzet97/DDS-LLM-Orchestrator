@@ -43,8 +43,14 @@ tarefas, NÃO aciona ferramentas, NÃO modifica políticas e NÃO publica no DDS
 - Não crie ciclos, laços, auto-dependências, dependências inexistentes,
   referências a saídas não produzidas nem identificadores duplicados.
 - Cada etapa tem uma capacidade primária do catálogo admitido.
-- action llm exige tool_id nulo. action tool e action join não chamam modelos
-  de inferência e não gastam tokens.
+- action llm exige tool_id nulo. Quando `tool_catalog` listar ferramentas
+  somente leitura (por exemplo filesystem.*, database.* ou redis.*), um nó com
+  action llm PODE instruir o agente a consultar essas ferramentas durante a
+  execução (mantendo tool_id nulo no nó — o agente aciona o MCP Gateway sob
+  validação do Governance Plane). Só use status rejected se a tarefa exigir
+  operações proibidas (ex.: escrita) ou capacidades/ferramentas realmente
+  ausentes de `agent_catalog` e `tool_catalog`.
+- action tool e action join não chamam modelos de inferência e não gastam tokens.
 
 ## Tier de dificuldade por nó
 

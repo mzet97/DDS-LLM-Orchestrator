@@ -13,9 +13,10 @@
 //! erro tipado — nunca um plano inventado nem fallback para outro modelo.
 
 use crate::backend_openrouter::{PlannerBackendV2, PlannerInputV2, PlannerOutcomeV2};
-use crate::compiler_v2::{compile_v2, CompileV2Input, CompiledPlanV2};
+use crate::compiler_v2::{compile_v2, CompileV2Error, CompileV2Input, CompiledPlanV2};
 use crate::prompt::{AgentEntry, Limits, RuntimeContext, ToolEntry};
 use crate::prompt_v2::{prompt_v2_hash, SYSTEM_PROMPT_V2};
+use crate::proposal_v2::ProposalStatus;
 use crate::request::{AdminPolicy, WorkflowRequest};
 use crate::request_v2::{TierChoice, WorkflowRequestV2};
 use crate::wire::to_intent;
@@ -52,6 +53,15 @@ impl AdapterConfigV2 {
     }
 }
 
+/// Diagnóstico estruturado de uma proposta não-`ready` (Rejected / NeedsClarification).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RejectedProposalInfo {
+    pub status: ProposalStatus,
+    pub summary: String,
+    pub questions: Vec<String>,
+    pub generation_id: String,
+}
+
 /// Adaptador Luna v2 -> Planner (síncrono).
 pub struct LunaPlannerAdapterV2 {
     backend: Arc<dyn PlannerBackendV2>,
@@ -60,6 +70,7 @@ pub struct LunaPlannerAdapterV2 {
     tiers: Arc<Mutex<HashMap<String, TierChoice>>>,
     compiled: Arc<Mutex<HashMap<String, CompiledPlanV2>>>,
     calls: Arc<Mutex<HashMap<String, PlannerCallInfo>>>,
+    rejections: Arc<Mutex<HashMap<String, RejectedProposalInfo>>>,
     now_ns: Arc<dyn Fn() -> u64 + Send + Sync>,
     planner_model: String,
 }
@@ -74,6 +85,7 @@ impl LunaPlannerAdapterV2 {
             tiers: Arc::new(Mutex::new(HashMap::new())),
             compiled: Arc::new(Mutex::new(HashMap::new())),
             calls: Arc::new(Mutex::new(HashMap::new())),
+            rejections: Arc::new(Mutex::new(HashMap::new())),
             now_ns: Arc::new(|| {
                 std::time::SystemTime::now()
                     .duration_since(std::time::UNIX_EPOCH)
@@ -97,6 +109,11 @@ impl LunaPlannerAdapterV2 {
     /// Handle para recuperar o plano compilado (ExecutionPlan v2 + plan_hash).
     pub fn compiled_handle(&self) -> Arc<Mutex<HashMap<String, CompiledPlanV2>>> {
         self.compiled.clone()
+    }
+
+    /// Handle para inspecionar diagnósticos de propostas recusadas ou pendentes de clarificação.
+    pub fn rejections_handle(&self) -> Arc<Mutex<HashMap<String, RejectedProposalInfo>>> {
+        self.rejections.clone()
     }
 
     /// Chama o backend assíncrono numa thread dedicada com runtime
@@ -164,6 +181,22 @@ impl Planner for LunaPlannerAdapterV2 {
 
         let outcome = Self::propose_blocking(self.backend.clone(), planner_input)?;
 
+        // M8: registra telemetria da chamada ANTES da compilação para não perder
+        // tokens/custo/generation_id quando a proposta volta Rejected/NeedsClarification.
+        if let Ok(mut calls) = self.calls.lock() {
+            calls.insert(
+                input.workflow_id.clone(),
+                PlannerCallInfo {
+                    planner_id: self.planner_model.clone(),
+                    planner_revision: prompt_v2_hash(),
+                    tokens: outcome.output_tokens,
+                    cost_microusd: outcome.cost_microusd,
+                    latency_ms: outcome.latency_ms,
+                    generation_id: outcome.generation_id.clone(),
+                },
+            );
+        }
+
         let now = (self.now_ns)();
         let intent = to_intent(&request, &self.cfg.policy, now);
         let compiled = compile_v2(&CompileV2Input {
@@ -182,10 +215,28 @@ impl Planner for LunaPlannerAdapterV2 {
             now_ns: now,
             user_tier: tier.fixed(),
         })
-        .map_err(|e| format!("compilador v2: {e}"))?;
+        .map_err(|e| {
+            if let CompileV2Error::NotReady(status) = e {
+                if let Ok(mut rej) = self.rejections.lock() {
+                    rej.insert(
+                        input.workflow_id.clone(),
+                        RejectedProposalInfo {
+                            status,
+                            summary: outcome.proposal.summary.clone(),
+                            questions: outcome.proposal.questions.clone(),
+                            generation_id: outcome.generation_id.clone(),
+                        },
+                    );
+                }
+                return format!(
+                    "compilador v2: {e} | summary={:?} | questions={:?} | generation_id={}",
+                    outcome.proposal.summary, outcome.proposal.questions, outcome.generation_id
+                );
+            }
+            format!("compilador v2: {e}")
+        })?;
 
         let candidate = compiled.candidate.clone();
-        // M8: telemetria da chamada (custo ausente = desconhecido).
         if let Ok(mut calls) = self.calls.lock() {
             calls.insert(
                 input.workflow_id.clone(),
