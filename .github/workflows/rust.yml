@@ -23,6 +23,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # Cache de registry e target (o gate por crate recompila o workspace em
+      # tres configuracoes; sem cache, o passo de clippy sozinho passou de
+      # 50 min no runner). Action fixada por SHA, como exige a politica.
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6
+        with:
+          key: stable-rust-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+
       # Sem action de toolchain: o runner ubuntu-latest ja traz Rust stable
       # com rustfmt e clippy, e a politica do repositorio exige actions
       # fixadas por SHA (o `dtolnay/rust-toolchain@stable` falhou no 1o run).
