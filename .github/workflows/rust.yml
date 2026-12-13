@@ -10,12 +10,16 @@ on:
 env:
   CARGO_TERM_COLOR: always
   CYCLONEDDS_STATIC: "1"
+  # Sem debug info: o build do workspace cabe no runner e o gate por crate
+  # termina dentro do timeout (com debug, o passo de testes DDS passou de 60 min).
+  CARGO_PROFILE_TEST_DEBUG: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
 
 jobs:
   rust:
     name: "fmt, clippy por crate e testes (por crate)"
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
 
