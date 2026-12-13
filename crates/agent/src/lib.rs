@@ -17,6 +17,7 @@ pub mod engine_cloud;
 pub mod engine_http;
 pub mod heartbeat;
 pub mod telemetry;
+pub mod tool_loop;
 
 #[cfg(feature = "dds")]
 pub mod dds;

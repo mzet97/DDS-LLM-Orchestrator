@@ -72,12 +72,14 @@ fn req(model: &str) -> ChatRequest {
         messages: vec![ChatMessage {
             role: "user".into(),
             content: "oi".into(),
+            ..Default::default()
         }],
         response_format: None,
         max_tokens: Some(64),
         temperature: None,
         stream: false,
         provider: None,
+        ..Default::default()
     }
 }
 

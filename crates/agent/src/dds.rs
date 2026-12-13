@@ -7,11 +7,15 @@
 //! - Heartbeat dedicado: `AgentState` a cada 5 s (Liveliness ManualByTopic, lease 10 s).
 
 use crate::claim::{self, ClaimConfig};
-use crate::engine::{Engine, InferRequest};
+use crate::engine::{Chunk, Engine, EngineError, InferRequest};
+use crate::tool_loop::{
+    classify_tool_call, ToolCallState, ToolExecutor, ToolLoopConfig, ToolSpec, TurnContext,
+    TurnModel,
+};
 use crate::heartbeat::SlotGuard;
 use crate::{Agent, AgentConfig};
 use anyhow::Result;
-use dds_contract::generated::dds_llm_orchestrator::{Task, TaskOutput};
+use dds_contract::generated::dds_llm_orchestrator::{Task, TaskOutput, ToolCallRequest};
 use dds_dataspace::api::DataSpaceApi;
 use dds_dataspace::writer_pool::{WriteRequest, WriterPool};
 use dds_dataspace::DataSpace;
@@ -75,6 +79,170 @@ pub struct AgentDds {
     /// M3: coalescência de deltas do streaming (`None` = um chunk por delta,
     /// comportamento histórico).
     coalescing: Option<crate::coalesce::CoalescingConfig>,
+    /// Loop de ferramentas (function calling) OPT-IN; `None` = caminho
+    /// histórico de streaming, intocado.
+    tools: std::sync::OnceLock<ToolRuntime>,
+}
+
+/// Runtime de ferramentas do agente: modelo de turno, executor e specs.
+pub struct ToolRuntime {
+    pub model: Arc<dyn TurnModel>,
+    pub executor: Arc<dyn ToolExecutor>,
+    pub cfg: ToolLoopConfig,
+    pub specs: Vec<ToolSpec>,
+}
+
+/// Executor de ferramentas sobre o barramento: publica `ToolCall.Request`
+/// (SEM ownership) e faz polling da MESMA instância até um estado terminal.
+pub struct DdsToolExecutor {
+    space: Arc<DataSpace>,
+    requester_id: String,
+    timeout: Duration,
+    poll: Duration,
+    telemetry: Option<Arc<std::sync::Mutex<std::fs::File>>>,
+}
+
+impl DdsToolExecutor {
+    pub fn new(
+        space: Arc<DataSpace>,
+        requester_id: String,
+        timeout: Duration,
+        telemetry: Option<Arc<std::sync::Mutex<std::fs::File>>>,
+    ) -> Self {
+        Self {
+            space,
+            requester_id,
+            timeout,
+            poll: Duration::from_millis(50),
+            telemetry,
+        }
+    }
+
+    /// Uma linha JSONL por chamada (allowlist: sem argumentos e sem resultado).
+    fn record(
+        &self,
+        call_id: &str,
+        tool_name: &str,
+        ok: bool,
+        duration_ms: u64,
+        error: Option<&str>,
+    ) {
+        let Some(file) = &self.telemetry else { return };
+        let Ok(mut f) = file.lock() else { return };
+        let line = serde_json::json!({
+            "event": "tool_call",
+            "source": "agent",
+            "ts_unix_ns": now_ns(),
+            "call_id": call_id,
+            "tool_name": tool_name,
+            "ok": ok,
+            "duration_ms": duration_ms,
+            "error": error,
+        });
+        use std::io::Write;
+        let _ = writeln!(f, "{line}");
+        let _ = f.flush();
+    }
+}
+
+impl ToolExecutor for DdsToolExecutor {
+    fn call<'a>(
+        &'a self,
+        call_id: &'a str,
+        tool_name: &'a str,
+        arguments_json: &'a str,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<String, String>> + Send + 'a>> {
+        Box::pin(async move {
+            let started = Instant::now();
+            let call = ToolCallRequest {
+                call_id: call_id.to_string(),
+                request_id: call_id.to_string(),
+                requester_id: self.requester_id.clone(),
+                tool_name: tool_name.to_string(),
+                arguments_json: arguments_json.to_string(),
+                security_level: 0, // PUBLIC
+                status: 0,         // PENDING
+                ..ToolCallRequest::default()
+            };
+            if let Err(e) = self.space.write_tool_call_without_ownership(call).await {
+                let msg = format!("falha ao publicar ToolCall.Request: {e}");
+                self.record(
+                    call_id,
+                    tool_name,
+                    false,
+                    started.elapsed().as_millis() as u64,
+                    Some(&msg),
+                );
+                return Err(msg);
+            }
+            let deadline = Instant::now() + self.timeout;
+            loop {
+                match self.space.read_tool_call_mesh(call_id) {
+                    Ok(Some(current)) => match classify_tool_call(&current) {
+                        ToolCallState::Pending | ToolCallState::Executing => {}
+                        ToolCallState::Completed(result) => {
+                            self.record(
+                                call_id,
+                                tool_name,
+                                true,
+                                started.elapsed().as_millis() as u64,
+                                None,
+                            );
+                            return Ok(result);
+                        }
+                        ToolCallState::Denied(msg) => {
+                            let msg = format!("negado: {msg}");
+                            self.record(
+                                call_id,
+                                tool_name,
+                                false,
+                                started.elapsed().as_millis() as u64,
+                                Some(&msg),
+                            );
+                            return Err(msg);
+                        }
+                        ToolCallState::Failed(msg) => {
+                            self.record(
+                                call_id,
+                                tool_name,
+                                false,
+                                started.elapsed().as_millis() as u64,
+                                Some(&msg),
+                            );
+                            return Err(msg);
+                        }
+                    },
+                    Ok(None) => {}
+                    Err(e) => {
+                        let msg = format!("falha ao ler ToolCall.Request: {e}");
+                        self.record(
+                            call_id,
+                            tool_name,
+                            false,
+                            started.elapsed().as_millis() as u64,
+                            Some(&msg),
+                        );
+                        return Err(msg);
+                    }
+                }
+                if Instant::now() >= deadline {
+                    let msg = format!(
+                        "timeout de {} ms aguardando resultado de {tool_name}",
+                        self.timeout.as_millis()
+                    );
+                    self.record(
+                        call_id,
+                        tool_name,
+                        false,
+                        started.elapsed().as_millis() as u64,
+                        Some(&msg),
+                    );
+                    return Err(msg);
+                }
+                tokio::time::sleep(self.poll).await;
+            }
+        })
+    }
 }
 
 impl AgentDds {
@@ -110,6 +278,7 @@ impl AgentDds {
             adaptive: None,
             deferred: std::sync::Mutex::new(Vec::new()),
             coalescing: None,
+            tools: std::sync::OnceLock::new(),
         })
     }
 
@@ -129,6 +298,58 @@ impl AgentDds {
     pub fn with_coalescing(mut self, cfg: crate::coalesce::CoalescingConfig) -> Self {
         self.coalescing = Some(cfg);
         self
+    }
+
+    /// Liga o loop de ferramentas (opt-in, uma única vez por processo).
+    pub fn set_tools(&self, rt: ToolRuntime) -> Result<()> {
+        self.tools
+            .set(rt)
+            .map_err(|_| anyhow::anyhow!("tools ja configurado neste agente"))?;
+        Ok(())
+    }
+
+    /// Conduz o laço de turnos com ferramentas de uma task e devolve o chunk
+    /// final (a resposta consolidada) com os tokens somados de todos os turnos.
+    async fn run_tool_turns(
+        &self,
+        rt: &ToolRuntime,
+        task: &Task,
+        request_id: &str,
+    ) -> std::result::Result<Chunk, String> {
+        let messages = crate::tool_loop::parse_conversation(&task.messages_json)
+            .map_err(|e| e.to_string())?;
+        let defs: Vec<openrouter::ToolDefinition> =
+            rt.specs.iter().map(|s| s.definition()).collect();
+        let ctx = TurnContext {
+            request_id: request_id.to_string(),
+            model_name: task.model_name.clone(),
+            temperature: task.temperature,
+            max_tokens: task.max_tokens,
+        };
+        let outcome = crate::tool_loop::run_tool_loop(
+            &*rt.model,
+            &*rt.executor,
+            &rt.cfg,
+            &ctx,
+            messages,
+            &defs,
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+        tracing::info!(
+            task_id = %task.task_id,
+            turns = outcome.turns,
+            tool_calls = outcome.calls.len(),
+            ok_calls = outcome.calls.iter().filter(|c| c.ok).count(),
+            "loop de tools concluido"
+        );
+        Ok(Chunk {
+            content: outcome.content,
+            seq_num: 0,
+            is_final: true,
+            tokens_prompt: u32::try_from(outcome.prompt_tokens).unwrap_or(u32::MAX),
+            tokens_completion: u32::try_from(outcome.completion_tokens).unwrap_or(u32::MAX),
+        })
     }
 
     /// Filtro combinado: legado + barreira (se ativa). Usado ANTES do
@@ -530,7 +751,7 @@ impl AgentDds {
         // mesh e é a mesma que o engine deriva para validar.
         let seq_base = dds_contract::attempt::seq_base(task.retry_count);
         let req = InferRequest {
-            request_id,
+            request_id: request_id.clone(),
             messages_json: task.messages_json.clone(),
             model_name: task.model_name.clone(),
             temperature: task.temperature,
@@ -540,9 +761,24 @@ impl AgentDds {
         };
 
         let start = Instant::now();
-        let mut stream = engine.infer_stream(req);
         let mut failed: Option<String> = None;
         let mut final_ack = None;
+        // Com ferramentas: o laço de turnos produz UM chunk final (a resposta
+        // consolidada). Sem ferramentas: o streaming histórico, intocado.
+        let mut stream: std::pin::Pin<
+            Box<dyn futures_core::Stream<Item = std::result::Result<Chunk, EngineError>> + Send>,
+        > = match self.tools.get() {
+            Some(rt) => match self.run_tool_turns(rt, task, &request_id).await {
+                Ok(chunk) => Box::pin(futures_util::stream::iter(vec![Ok(chunk)])),
+                Err(e) => {
+                    failed = Some(e);
+                    Box::pin(futures_util::stream::iter(
+                        Vec::<std::result::Result<Chunk, EngineError>>::new(),
+                    ))
+                }
+            },
+            None => engine.infer_stream(req),
+        };
 
         // M3: com coalescência, a numeração publicada é própria e contígua a
         // partir de 0; o `is_final` sai só no encerramento.

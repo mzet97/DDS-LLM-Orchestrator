@@ -88,6 +88,21 @@ struct Args {
     #[arg(long)]
     telemetry_jsonl: Option<String>,
 
+    /// Arquivo JSON com as ferramentas oferecidas ao modelo (function
+    /// calling). Sem ele, o agente usa só o streaming histórico.
+    #[arg(long)]
+    tools_file: Option<String>,
+    /// Teto de turnos (chamadas ao modelo) por task no laço de ferramentas.
+    #[arg(long, default_value_t = 6)]
+    tool_max_turns: u32,
+    /// Teto de tempo de uma chamada de ferramenta (publicar → resultado).
+    #[arg(long, default_value_t = 60_000)]
+    tool_call_timeout_ms: u64,
+    /// JSONL com uma linha por chamada de ferramenta (allowlist: sem
+    /// argumentos e sem resultado).
+    #[arg(long)]
+    tool_telemetry_jsonl: Option<String>,
+
     /// llama-server HTTP URL (for http engine)
     #[arg(long, default_value = "http://localhost:8082")]
     llama_url: String,
@@ -396,7 +411,53 @@ async fn main() -> Result<()> {
                 engine = engine.with_telemetry_jsonl(std::path::Path::new(path))?;
                 tracing::info!(path = %path, "telemetria cloud em JSONL");
             }
-            runtime.run(Arc::new(engine)).await?;
+            let engine = Arc::new(engine);
+
+            // Function calling (opt-in): o laço de turnos publica
+            // ToolCall.Request no barramento e devolve o resultado ao modelo.
+            if let Some(path) = &args.tools_file {
+                let json = std::fs::read_to_string(path)
+                    .map_err(|e| anyhow::anyhow!("tools-file {path}: {e}"))?;
+                let specs = agent::tool_loop::load_tool_specs(&json)
+                    .map_err(|e| anyhow::anyhow!("{e}"))?;
+                let map = agent::tool_loop::bus_name_map(&specs);
+                let telemetry = match &args.tool_telemetry_jsonl {
+                    Some(tpath) => Some(Arc::new(std::sync::Mutex::new(
+                        std::fs::OpenOptions::new()
+                            .create(true)
+                            .append(true)
+                            .open(tpath)
+                            .map_err(|e| anyhow::anyhow!("tool-telemetry {tpath}: {e}"))?,
+                    ))),
+                    None => None,
+                };
+                let executor = agent::dds::DdsToolExecutor::new(
+                    Arc::clone(runtime.dataspace()),
+                    args.agent_id.clone(),
+                    std::time::Duration::from_millis(args.tool_call_timeout_ms),
+                    telemetry,
+                );
+                let executor = agent::tool_loop::MappingExecutor::new(executor, map);
+                let n_tools = specs.len();
+                runtime.set_tools(agent::dds::ToolRuntime {
+                    model: Arc::new(agent::engine_cloud::CloudTurnModel {
+                        engine: Arc::clone(&engine),
+                    }),
+                    executor: Arc::new(executor),
+                    cfg: agent::tool_loop::ToolLoopConfig {
+                        max_turns: args.tool_max_turns,
+                        call_timeout_ms: args.tool_call_timeout_ms,
+                    },
+                    specs,
+                })?;
+                tracing::info!(
+                    tools = n_tools,
+                    max_turns = args.tool_max_turns,
+                    "loop de ferramentas ligado"
+                );
+            }
+
+            runtime.run(engine).await?;
         }
         "http" => {
             use agent::engine_http::HttpEngine;

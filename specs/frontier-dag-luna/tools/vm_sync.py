@@ -19,7 +19,16 @@ from vm_exec import load_inventory  # mesma pasta
 
 SKIP_DIRS = {"target", ".git", "node_modules", "__pycache__", "dist"}
 MAX_BYTES = 5 * 1024 * 1024
-INCLUDE_TOP = {"Cargo.toml", "Cargo.lock", "deny.toml", ".cargo/audit.toml"}
+INCLUDE_TOP = {
+    "Cargo.toml",
+    "Cargo.lock",
+    "deny.toml",
+    ".cargo/audit.toml",
+    ".env",
+    # artefatos citados pela carga real (caso real-04) e pelo sandbox
+    "README.md",
+    "AGENTS.md",
+}
 
 
 def walk(root: str):
@@ -30,7 +39,8 @@ def walk(root: str):
             rel = os.path.normpath(os.path.join(rel_dir, name))
             if rel.startswith(".."):
                 continue
-            top = rel.split(os.sep)[0]
+            rel_posix = rel.replace(os.sep, "/")
+            top = rel_posix.split("/")[0]
             # crates/ (codigo), config/ (catalogo de modelos) e tools/
             # (scripts de gate) sao necessarios para compilar/testar.
             specs_tools = rel.replace(os.sep, "/").startswith(
@@ -44,7 +54,7 @@ def walk(root: str):
             )
             if (
                 top in {"crates", "config", "tools", "baselines"}
-                or rel in INCLUDE_TOP
+                or rel_posix in INCLUDE_TOP
                 or specs_tools
                 or specs_evidence
             ):

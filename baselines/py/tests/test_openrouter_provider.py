@@ -241,5 +241,99 @@ class NullContentTest(unittest.TestCase):
             OpenRouterClient._parse_completion(body)
 
 
+class ToolCallingTest(unittest.IsolatedAsyncioTestCase):
+    """Function calling: payload com tools e resposta com tool_calls estruturadas."""
+
+    def _tool_body(self, tool_calls, content=None, cost=0.0005, model=MODEL):
+        return {
+            "id": "gen-t",
+            "model": model,
+            "choices": [{"message": {"content": content, "tool_calls": tool_calls},
+                         "finish_reason": "tool_calls"}],
+            "usage": {"prompt_tokens": 11, "completion_tokens": 3,
+                      "total_tokens": 14, "cost": cost},
+        }
+
+    async def test_payload_carrega_tools_e_tool_choice(self):
+        captured: dict = {}
+
+        async def handler(request: httpx.Request) -> httpx.Response:
+            captured.update(json.loads(request.content))
+            return httpx.Response(200, json=self._tool_body([], content="ok"))
+
+        c = _client(handler)
+        tools = [{"type": "function",
+                  "function": {"name": "filesystem_read_file",
+                               "description": "le um arquivo",
+                               "parameters": {"type": "object",
+                                              "properties": {}}}}]
+        await c.achat([{"role": "user", "content": "oi"}], tools=tools,
+                       tool_choice="auto")
+        self.assertEqual(captured["tools"][0]["type"], "function")
+        self.assertEqual(captured["tools"][0]["function"]["name"],
+                         "filesystem_read_file")
+        self.assertEqual(captured["tool_choice"], "auto")
+
+    async def test_sem_tools_o_payload_nao_muda(self):
+        captured: dict = {}
+
+        async def handler(request: httpx.Request) -> httpx.Response:
+            captured.update(json.loads(request.content))
+            return httpx.Response(200, json=_ok_body())
+
+        c = _client(handler)
+        content, usage = await c.acomplete([{"role": "user", "content": "oi"}])
+        self.assertEqual(content, "ok")
+        self.assertEqual(usage["prompt_tokens"], 10)
+        self.assertNotIn("tools", captured)
+        self.assertNotIn("tool_choice", captured)
+
+    async def test_achat_devolve_tool_calls_estruturadas(self):
+        calls = [{"id": "call_1", "type": "function",
+                  "function": {"name": "filesystem_read_file",
+                               "arguments": '{"path": "a.txt"}'}}]
+
+        async def handler(request: httpx.Request) -> httpx.Response:
+            return httpx.Response(200, json=self._tool_body(calls))
+
+        c = _client(handler)
+        content, usage, tool_calls = await c.achat(
+            [{"role": "user", "content": "oi"}], tools=[{"type": "function"}])
+        self.assertEqual(content, "")
+        self.assertEqual(len(tool_calls), 1)
+        self.assertEqual(tool_calls[0]["id"], "call_1")
+        self.assertEqual(tool_calls[0]["type"], "function")
+        self.assertEqual(tool_calls[0]["function"]["name"], "filesystem_read_file")
+        self.assertEqual(tool_calls[0]["function"]["arguments"], '{"path": "a.txt"}')
+        self.assertEqual(usage["prompt_tokens"], 11)
+        self.assertEqual(usage["cost_microusd"], 500)
+
+    async def test_argumentos_em_objeto_viram_string_json(self):
+        calls = [{"id": "call_1", "type": "function",
+                  "function": {"name": "redis_get",
+                               "arguments": {"key": "k1"}}}]
+
+        async def handler(request: httpx.Request) -> httpx.Response:
+            return httpx.Response(200, json=self._tool_body(calls))
+
+        c = _client(handler)
+        _content, _usage, tool_calls = await c.achat(
+            [{"role": "user", "content": "oi"}], tools=[{"type": "function"}])
+        self.assertEqual(tool_calls[0]["function"]["arguments"], '{"key":"k1"}')
+
+    async def test_tool_call_sem_texto_nao_e_erro_de_content_nulo(self):
+        calls = [{"id": "call_1", "type": "function",
+                  "function": {"name": "redis_get", "arguments": "{}"}}]
+
+        async def handler(request: httpx.Request) -> httpx.Response:
+            return httpx.Response(200, json=self._tool_body(calls))
+
+        c = _client(handler)
+        content, _usage, tool_calls = await c.achat(
+            [{"role": "user", "content": "oi"}], tools=[{"type": "function"}])
+        self.assertEqual(content, "")
+        self.assertEqual(len(tool_calls), 1)
+
+
 if __name__ == "__main__":
     unittest.main()

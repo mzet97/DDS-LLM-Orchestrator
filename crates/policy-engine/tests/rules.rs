@@ -167,11 +167,54 @@ fn tool_sem_policy_configurada_allow_all() {
     );
 }
 
+// ── campanha (agentes `camp-*`, tools somente leitura) ───────────────────
+
+#[test]
+fn agente_da_campanha_autorizado_so_para_tools_de_leitura() {
+    let d = doc();
+    // inferência em PUBLIC é autorizada pelo prefixo `camp`
+    assert_eq!(d.check_llm_request("camp-a1", 0), PolicyDecision::Allowed);
+    for tool in [
+        "filesystem.read_file",
+        "filesystem.list_directory",
+        "filesystem.search_text",
+        "database.list_tables",
+        "database.describe_table",
+        "database.query",
+        "redis.get",
+        "redis.scan",
+        "redis.type",
+        "redis.info",
+    ] {
+        assert_eq!(
+            d.check_tool_call("camp-a1", tool),
+            PolicyDecision::Allowed,
+            "{tool} deveria ser permitida"
+        );
+    }
+    // escrita e tools fora da lista continuam negadas
+    assert!(matches!(
+        d.check_tool_call("camp-a1", "filesystem.write_file"),
+        PolicyDecision::Denied(_)
+    ));
+    assert!(matches!(
+        d.check_tool_call("camp-a1", "database.execute"),
+        PolicyDecision::Denied(_)
+    ));
+    // agente de campanha fora do allowlist explícito não ganha tool
+    assert!(matches!(
+        d.check_tool_call("camp-a9", "filesystem.read_file"),
+        PolicyDecision::Denied(_)
+    ));
+}
+
 // ── versão e ciclo de vida do documento ────────────────────────────────────
 
 #[test]
 fn version_do_documento() {
-    assert_eq!(doc().version(), 2);
+    // v3: agentes da campanha (`camp-*`) autorizados com tools somente
+    // leitura (ver `agente_da_campanha_autorizado_so_para_tools_de_leitura`).
+    assert_eq!(doc().version(), 3);
     assert_eq!(PolicyDocument::empty().version(), 0);
     assert_eq!(
         PolicyDocument::from_json_str(r#"{"rules": {}}"#)
@@ -227,7 +270,7 @@ fn delta_remove_rule_remove_chaves_folha() {
         PolicyDecision::Denied(_)
     ));
     // O resto do documento sobrevive.
-    assert_eq!(d.version(), 2);
+    assert_eq!(d.version(), 3);
     assert!(d.as_value()["rules"]["tool_call"].is_object());
 }
 

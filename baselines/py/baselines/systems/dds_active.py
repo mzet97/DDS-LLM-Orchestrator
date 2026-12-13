@@ -216,6 +216,10 @@ class ActiveConfig:
     agent_telemetry: str | None = None
     # Teto de tokens por no (paridade com os bracos Python do driver).
     max_tokens: int | None = None
+    # Ledger da campanha: o custo do PLANNER entra no mesmo teto global.
+    ledger: str | None = None
+    campaign_id: str | None = None
+    ledger_profile: str | None = None
 
 
 @dataclass
@@ -317,6 +321,17 @@ class DdsActiveClient:
             "--max-parallelism", str(cfg.max_parallelism),
             "--max-prompt-bytes", str(cfg.max_prompt_bytes),
         ]
+        if cfg.ledger:
+            cmd += ["--ledger", cfg.ledger]
+            if cfg.campaign_id:
+                cmd += ["--campaign-id", cfg.campaign_id]
+            if cfg.ledger_profile:
+                cmd += ["--ledger-profile", cfg.ledger_profile]
+        if cfg.planner == "luna":
+            # O planner faz chamada paga: o opt-in explicito e obrigatorio.
+            cmd += ["--allow-paid-api"]
+        if cfg.budget_microusd:
+            cmd += ["--budget-micro-usd", str(cfg.budget_microusd)]
         if cfg.max_tokens is not None:
             # `luna-run --max-tokens` e o TETO AGREGADO do plano: o compilador
             # deriva o teto por no como (agregado - tokens do planner) / nos.
@@ -324,7 +339,10 @@ class DdsActiveClient:
             # cobre o planner mock). Com `--dds-planner luna`, a folga precisa
             # cobrir os tokens reais do planner — o compile falha fechado.
             nodes = len(proposal["nodes"])
-            cmd += ["--max-tokens", str(cfg.max_tokens * nodes + 64)]
+            # Com planner luna a folga precisa cobrir os tokens REAIS do
+            # planner (o compile falha fechado se o teto nao fechar).
+            folga = 4096 if cfg.planner == "luna" else 64
+            cmd += ["--max-tokens", str(cfg.max_tokens * nodes + folga)]
         t0 = time.monotonic()
         env = {**os.environ, **cfg.extra_env}
         proc = await asyncio.create_subprocess_exec(

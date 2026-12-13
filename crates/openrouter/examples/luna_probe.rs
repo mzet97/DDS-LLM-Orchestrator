@@ -66,11 +66,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 role: "system".into(),
                 content: "Voce e um planejador semantico. Responda SOMENTE com JSON                           conforme o schema. Nao execute nada, nao escolha QoS."
                     .into(),
+                ..Default::default()
             },
             ChatMessage {
                 role: "user".into(),
                 content: "Audite estaticamente um arquivo Rust anexo, identifique                           riscos e lacunas de testes e consolide em relatorio."
                     .into(),
+                ..Default::default()
             },
         ],
         response_format: Some(ResponseFormat {
@@ -90,6 +92,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             only: None,
             order: None,
         }),
+        ..Default::default()
     };
 
     let started = Instant::now();

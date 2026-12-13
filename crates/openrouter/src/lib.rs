@@ -15,8 +15,9 @@ pub use catalog::{
 };
 pub use client::{
     read_key_from_dotenv, Budget, ChatMessage, ChatRequest, ChatResponse, ChatStream,
-    JsonSchemaFormat, LedgerConfig, OpenRouterClient, OpenRouterConfig, OpenRouterError,
-    ProviderRouting, ResponseFormat, StreamChunk, Usage,
+    FunctionDefinition, JsonSchemaFormat, LedgerConfig, OpenRouterClient, OpenRouterConfig,
+    OpenRouterError, ProviderRouting, ResponseFormat, StreamChunk, ToolCall, ToolCallFunction,
+    ToolDefinition, Usage,
 };
 pub use discovery::{
     capabilities_from_model_entry, parse_endpoints_response, parse_models_response, EndpointInfo,

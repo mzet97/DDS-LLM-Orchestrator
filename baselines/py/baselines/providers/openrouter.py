@@ -102,6 +102,11 @@ class OpenRouterClient:
         reserve_microusd_per_call: int = 50_000,
         allow_paid: bool = False,
         transport: httpx.AsyncBaseTransport | None = None,
+        ledger=None,
+        campaign_id: str = "default",
+        ledger_profile: str = "development",
+        framework: str = "python",
+        holder: str | None = None,
     ):
         self.model = model
         self.base_url = base_url.rstrip("/")
@@ -114,6 +119,13 @@ class OpenRouterClient:
         self.reserve_microusd_per_call = reserve_microusd_per_call
         self.spent_microusd = 0
         self._transport = transport  # injetável para testes
+        # Ledger global da campanha: quando presente, a reserva é AUTORITATIVA
+        # e fail-closed (sem autorização/teto, a chamada não acontece).
+        self._ledger = ledger
+        self.campaign_id = campaign_id
+        self.ledger_profile = ledger_profile
+        self.framework = framework
+        self._holder = holder or f"python-{os.getpid()}"
         # telemetria da última chamada (M8)
         self.last_generation_id: str | None = None
         self.last_model_resolved: str | None = None
@@ -134,7 +146,9 @@ class OpenRouterClient:
 
     # ---------- contrato de request ----------
 
-    def _payload(self, messages: list[dict], stream: bool) -> dict:
+    def _payload(self, messages: list[dict], stream: bool,
+                  tools: list[dict] | None = None,
+                  tool_choice: str | None = None) -> dict:
         payload: dict = {
             "model": self.model,
             "messages": messages,
@@ -147,6 +161,12 @@ class OpenRouterClient:
             payload["stream_options"] = {"include_usage": True}
         if self.seed is not None:
             payload["seed"] = self.seed
+        # function calling: as tools so entram quando existem (paridade de
+        # wire com o cliente Rust — pedido sem tools nao emite a chave).
+        if tools:
+            payload["tools"] = tools
+        if tool_choice is not None:
+            payload["tool_choice"] = tool_choice
         return payload
 
     def _headers(self) -> dict:
@@ -216,10 +236,121 @@ class OpenRouterClient:
             raise OpenRouterNullContentError("content nulo sem tool call/raciocinio")
         return text, usage if isinstance(usage, dict) else {}
 
+    # ---------- ledger (teto global fail-closed) ----------
+
+    def _ledger_reserve(self) -> str | None:
+        """Reserva ANTES de qualquer chamada de rede; sem ledger, devolve None."""
+        if self._ledger is None:
+            return None
+        return self._ledger.reserve(
+            self.campaign_id,
+            self.ledger_profile,
+            process_id=f"python-{os.getpid()}",
+            holder=self._holder,
+            reserved_micro_usd=self.reserve_microusd_per_call,
+        )
+
+    def _ledger_settle(self, reservation_id, *, cost_micro_usd, status,
+                       error_class=None, usage=None, started_ns=None,
+                       ended_ns=None, retry_index=None) -> None:
+        """Concilia a reserva com o custo real (None = desconhecido)."""
+        if self._ledger is None or reservation_id is None:
+            return
+        u = usage or {}
+        details = u.get("prompt_tokens_details") or {}
+        self._ledger.reconcile(
+            reservation_id,
+            cost_micro_usd,
+            {
+                "framework": self.framework,
+                "requested_model": self.model,
+                "resolved_model": self.last_model_resolved,
+                "provider": "openrouter",
+                "endpoint": f"{self.base_url}/chat/completions",
+                "input_tokens": u.get("prompt_tokens"),
+                "output_tokens": u.get("completion_tokens"),
+                "reasoning_tokens": u.get("reasoning_tokens"),
+                "cached_tokens": details.get("cached_tokens"),
+                "cost_status": "known" if cost_micro_usd is not None else "unknown",
+                "retry_index": retry_index,
+                "started_at_ns": started_ns,
+                "ended_at_ns": ended_ns,
+                "status": status,
+                "error_class": error_class,
+            },
+        )
+
     # ---------- chamadas ----------
 
-    async def acomplete(self, messages: list[dict]) -> tuple[str, dict]:
+    @staticmethod
+    def _parse_tool_calls(body: dict) -> list[dict]:
+        """`message.tool_calls` no formato estruturado da API de chat.
+
+        Tolerante a variacao de provedor (como o cliente Rust): `id`/`type`
+        ausentes viram "" e "function"; argumentos ja desserializados (objeto)
+        viram string JSON.
+        """
+        try:
+            message = body["choices"][0]["message"]
+        except (KeyError, IndexError, TypeError):
+            return []
+        raw = message.get("tool_calls") if isinstance(message, dict) else None
+        if not isinstance(raw, list):
+            return []
+        calls: list[dict] = []
+        for item in raw:
+            if not isinstance(item, dict):
+                continue
+            fn = item.get("function")
+            if not isinstance(fn, dict):
+                continue
+            name = fn.get("name")
+            if not isinstance(name, str) or not name:
+                continue
+            args = fn.get("arguments")
+            if isinstance(args, str):
+                arguments = args
+            elif args is None:
+                arguments = ""
+            else:
+                arguments = json.dumps(args, ensure_ascii=False,
+                                       separators=(",", ":"))
+            kind = item.get("type")
+            calls.append({
+                "id": item.get("id") if isinstance(item.get("id"), str) else "",
+                "type": kind if isinstance(kind, str) and kind else "function",
+                "function": {"name": name, "arguments": arguments},
+            })
+        return calls
+
+    async def achat(self, messages: list[dict], tools: list[dict] | None = None,
+                    tool_choice: str | None = None) -> tuple[str, dict, list[dict]]:
+        """Uma chamada nao-streaming ao modelo, com tools opcionais.
+
+        Devolve `(content, usage, tool_calls)`: `usage` traz o
+        custo/generation id/modelo resolvido POR CHAMADA (custo ausente
+        continua `None`, nunca zero) e `tool_calls` vem no formato
+        estruturado da API de chat (id, type, function.name,
+        function.arguments como string).
+
+        Com ledger, a reserva acontece ANTES da rede e a conciliação depois:
+        custo desconhecido vira reserva `unknown` (nunca zero).
+        """
         self._guard_budget()
+        started_ns = time.time_ns()
+        reservation = self._ledger_reserve()
+        try:
+            return await self._achat_inner(messages, tools, tool_choice,
+                                           started_ns, reservation)
+        except BaseException as e:
+            self._ledger_settle(reservation, cost_micro_usd=None, status="error",
+                                error_class=type(e).__name__,
+                                started_ns=started_ns, ended_ns=time.time_ns())
+            raise
+
+    async def _achat_inner(self, messages: list[dict], tools: list[dict] | None,
+                           tool_choice: str | None, started_ns: int,
+                           reservation: str | None):
         last: Exception | None = None
         for attempt in range(self.max_retries + 1):
             try:
@@ -228,7 +359,8 @@ class OpenRouterClient:
                 ) as c:
                     r = await c.post(
                         f"{self.base_url}/chat/completions",
-                        json=self._payload(messages, stream=False),
+                        json=self._payload(messages, stream=False, tools=tools,
+                                           tool_choice=tool_choice),
                         headers=self._headers(),
                     )
                 if r.status_code >= 400:
@@ -246,6 +378,7 @@ class OpenRouterClient:
                 raise OpenRouterMalformedError(str(e)) from e
             self._guard_model(body.get("model") if isinstance(body, dict) else None)
             content, usage = self._parse_completion(body)
+            tool_calls = self._parse_tool_calls(body)
             self._account(body)
             # Custo, generation id e modelo resolvido POR CHAMADA no uso
             # devolvido: o `TimingPort` do driver registra esses campos por
@@ -257,8 +390,17 @@ class OpenRouterClient:
                 "generation_id": self.last_generation_id,
                 "model_resolved": self.last_model_resolved,
             }
-            return content, usage
+            self._ledger_settle(reservation,
+                                cost_micro_usd=self.last_cost_microusd,
+                                status="ok", usage=usage, started_ns=started_ns,
+                                ended_ns=time.time_ns(), retry_index=attempt)
+            return content, usage, tool_calls
         raise last or OpenRouterServerError(0, "sem tentativa")
+
+    async def acomplete(self, messages: list[dict]) -> tuple[str, dict]:
+        """Uma chamada sem tools (caminho atual, inalterado)."""
+        content, usage, _tool_calls = await self.achat(messages)
+        return content, usage
 
     async def astream(self, messages: list[dict]) -> AsyncIterator[tuple[str, float]]:
         """Yield (delta, t) — t é o TTFC no 1º delta e o instante nos demais."""

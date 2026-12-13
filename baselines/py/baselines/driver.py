@@ -22,7 +22,7 @@ from pathlib import Path
 
 from baselines.contracts import WorkflowInput
 from baselines.ports import (CallCounterPort, FaultyPort, OpenRouterPort,
-                             TimingPort)
+                             TimingPort, ToolLoopPort)
 from baselines.providers.llama import LlamaClient
 from baselines.providers.openrouter import DEFAULT_BASE_URL, OpenRouterClient
 from baselines.scenarios.concurrency import (run_concurrency_langgraph,
@@ -46,13 +46,20 @@ FIXTURES = Path(__file__).resolve().parents[1] / "baselines" / "fixtures" / "cas
 SCENARIOS = ("seq", "forkjoin", "serial", "concurrency", "stream", "recovery")
 
 
-def load_entry(case_id: str) -> str:
-    for line in FIXTURES.read_text().splitlines():
+def load_entry(case_id: str, fixtures: Path | None = None) -> str:
+    """Enunciado do caso. Aceita os dois esquemas de JSONL:
+
+    - legado: {"case_id", "entry_text"} (fixtures/cases.jsonl)
+    - carga real: {"id", "entry"} (fixtures/cases_real.jsonl)
+    """
+    path = fixtures or FIXTURES
+    for line in path.read_text().splitlines():
         if line.strip():
             c = json.loads(line)
-            if c["case_id"] == case_id:
-                return c["entry_text"]
-    raise SystemExit(f"case {case_id} não está em fixtures/cases.jsonl")
+            cid = c.get("case_id") or c.get("id")
+            if cid == case_id:
+                return c.get("entry_text") or c["entry"]
+    raise SystemExit(f"case {case_id} não está em {path}")
 
 
 CATALOG_DEFAULT = (Path(__file__).resolve().parents[3] / "config"
@@ -86,7 +93,59 @@ def resolve_model(args) -> str:
     return args.model
 
 
-def _make_llm_port(args, seed: int):
+_LEDGER = None
+_MCP_CLIENT = None
+
+
+def _get_ledger(args):
+    """Ledger da campanha (teto global fail-closed); None = sem ledger."""
+    global _LEDGER
+    path = getattr(args, "ledger", None)
+    if not path:
+        return None
+    if _LEDGER is None:
+        from baselines.ledger import Ledger
+        _LEDGER = Ledger(path)
+    return _LEDGER
+
+
+def _get_mcp_client(args):
+    """Cliente MCP dos braços Python (um servidor por processo de driver)."""
+    global _MCP_CLIENT
+    server_py = getattr(args, "mcp_server_python", None)
+    root = getattr(args, "mcp_root", None)
+    if not server_py or not root:
+        return None
+    if _MCP_CLIENT is None:
+        from baselines.mcp.client import McpToolClient
+        cwd = str(Path(__file__).resolve().parents[1])  # baselines/py
+        _MCP_CLIENT = McpToolClient(
+            [server_py, "-m", "baselines.mcp.server", "--root", root],
+            cwd=cwd,
+        )
+    return _MCP_CLIENT
+
+
+async def _close_mcp_client() -> None:
+    """Fecha o cliente MCP sem derrubar o driver.
+
+    O `stdio_client` do SDK usa um cancel scope do anyio: fecha-lo em task
+    diferente da que abriu estoura `RuntimeError`. Como os nos do LangGraph
+    rodam em tasks proprias, o fechamento e best-effort — o processo do
+    servidor MCP termina junto com o driver.
+    """
+    global _MCP_CLIENT
+    client, _MCP_CLIENT = _MCP_CLIENT, None
+    if client is None:
+        return
+    try:
+        await client.aclose()
+    except Exception as exc:  # noqa: BLE001 - fechamento nao pode falhar a campanha
+        print(f"[driver] aviso: fechar o cliente MCP falhou ({exc}); "
+              f"o servidor termina com o processo", flush=True)
+
+
+def _make_llm_port(args, seed: int, system: str = "python"):
     """Porta de inferência dos baselines (llama local ou OpenRouter)."""
     if args.provider == "openrouter":
         client = OpenRouterClient(
@@ -101,8 +160,19 @@ def _make_llm_port(args, seed: int):
             max_retries=args.max_retries,
             budget_microusd=args.budget_microusd,
             allow_paid=args.allow_paid_api,
+            # Teto global da campanha: a reserva no ledger é autoritativa.
+            ledger=_get_ledger(args),
+            campaign_id=getattr(args, "campaign_id", "default"),
+            ledger_profile=getattr(args, "ledger_profile", "development"),
+            framework=f"python-{system}",
         )
-        return OpenRouterPort(client)
+        port = OpenRouterPort(client)
+        mcp = _get_mcp_client(args)
+        if mcp is not None:
+            # Tool calling real: o laço de turnos acontece DENTRO da porta.
+            port = ToolLoopPort(port, mcp,
+                                max_turns=getattr(args, "tool_max_turns", 6))
+        return port
     client = LlamaClient(args.llama_url, args.model, temperature=args.temperature,
                          seed=seed, max_tokens=args.max_tokens,
                          timeout_s=args.timeout_s)
@@ -112,7 +182,7 @@ def _make_llm_port(args, seed: int):
 def make_port(system: str, args, seed: int):
     """Porta por sistema; seed por run (LLM) / parâmetros (DDS)."""
     if system in ("langgraph", "maf"):
-        return TimingPort(_make_llm_port(args, seed))
+        return TimingPort(_make_llm_port(args, seed, system))
     if system == "dds":
         if getattr(args, "dds_mode", "legacy") == "active":
             # Caminho ativo: o ENGINE encadeia o DAG (plano + tasks +
@@ -131,10 +201,15 @@ def make_port(system: str, args, seed: int):
                            for kv in args.dds_env if "=" in kv},
                 agent_telemetry=args.dds_agent_telemetry or None,
                 max_tokens=args.max_tokens,
+                ledger=getattr(args, "ledger", None),
+                campaign_id=getattr(args, "campaign_id", None),
+                ledger_profile=getattr(args, "ledger_profile", None),
+                budget_microusd=args.budget_microusd,
             ))
         return TimingPort(DdsSubmitOne(args.dds_bin, args.dds_domain, args.model,
                                        max_tokens=args.max_tokens,
-                                       temperature=args.temperature))
+                                       temperature=args.temperature,
+                                       timeout_ms=int(args.dds_timeout_s * 1000)))
     raise SystemExit(f"sistema desconhecido: {system}")
 
 
@@ -268,10 +343,19 @@ async def run_one(system: str, scenario: str, args, port, entry: str,
 
 
 async def main_async(args):
-    entry = load_entry(args.case)
+    # A carga real troca o diretório de prompts e o arquivo de casos; os
+    # sistemas leem PROMPTS_DIR (nomes seq_*/fork_* dentro dele).
+    global PROMPTS_DIR
+    PROMPTS_DIR = str(args.prompts_dir)
+    entry = load_entry(args.case, Path(args.cases))
     systems = [s.strip() for s in args.systems.split(",") if s.strip()]
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
+    # Sobe a sessao MCP NA task principal: os nos do LangGraph/MAF rodam em
+    # tasks proprias e o cancel scope do SDK nao pode ser fechado em outra.
+    mcp = _get_mcp_client(args)
+    if mcp is not None:
+        await mcp.list_tool_defs()
     files = {s: open(out / f"{s}-{args.scenario}.jsonl", "a") for s in systems}
     manifest = {
         "created_utc": datetime.now(timezone.utc).isoformat(),
@@ -281,6 +365,7 @@ async def main_async(args):
         "max_tokens": args.max_tokens, "seed_base": args.seed_base,
         "concurrency": args.concurrency, "dds_domain": args.dds_domain,
         "python": platform.python_version(), "prompts_dir": PROMPTS_DIR,
+        "cases_file": str(args.cases),
         "provider": args.provider,
     }
     if args.provider == "openrouter":
@@ -324,6 +409,9 @@ async def main_async(args):
                   f"{rec['status']} {rec['t_total_s']:.2f}s", flush=True)
     for f in files.values():
         f.close()
+    await _close_mcp_client()
+    if _LEDGER is not None:
+        _LEDGER.close()
     if "dds" in systems:
         # B5 (residual de FIX12): pico de bytes do cache de TaskOutput medido
         # pelos `submit-one` desta campanha.
@@ -342,6 +430,12 @@ def main():
     p.add_argument("--runs", type=int, default=30)
     p.add_argument("--warmup", type=int, default=10)
     p.add_argument("--case", default="caso-04")
+    p.add_argument("--cases", default=str(FIXTURES),
+                   help="JSONL de casos (ex.: baselines/fixtures/cases_real.jsonl)")
+    p.add_argument("--prompts-dir", default=PROMPTS_DIR,
+                   help="diretório de prompts (ex.: baselines/prompts/real "
+                        "para a carga real; os sistemas esperam os nomes "
+                        "seq_*/fork_* dentro dele)")
     p.add_argument("--llama-url", default="http://127.0.0.1:8083")
     p.add_argument("--model", default="gemma-4-12b")
     p.add_argument("--temperature", type=float, default=0.0)
@@ -379,6 +473,17 @@ def main():
     p.add_argument("--dds-env", action="append", default=[],
                    help="KEY=VALUE repassado ao luna-run (repetivel; ex.: "
                         "LD_LIBRARY_PATH=/opt/cyclonedds/lib)")
+    p.add_argument("--mcp-server-python",
+                   help="python do servidor MCP (venv própria); com "
+                        "--mcp-root liga as tools reais nos braços Python")
+    p.add_argument("--mcp-root", help="raiz do sandbox do servidor MCP")
+    p.add_argument("--tool-max-turns", type=int, default=6,
+                   help="teto de turnos do laço de tools (paridade com o agente)")
+    p.add_argument("--ledger",
+                   help="SQLite do ledger da campanha (teto global fail-closed "
+                        "nos três braços)")
+    p.add_argument("--campaign-id", default="default")
+    p.add_argument("--ledger-profile", default="development")
     p.add_argument("--out", required=True)
     asyncio.run(main_async(p.parse_args()))
 

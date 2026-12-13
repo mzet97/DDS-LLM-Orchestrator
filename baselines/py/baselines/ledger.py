@@ -341,3 +341,61 @@ class Ledger:
             "unknown_reservations": unknown,
             "remaining_micro_usd": max(0, authorized - confirmed - outstanding),
         }
+
+
+def main(argv: list[str] | None = None) -> int:
+    """CLI minima do ledger: autorizar campanha e consultar saldo.
+
+    Uso:
+        python -m baselines.ledger authorize --path <db> --campaign-id <id> \\
+            --budget-micro-usd <n> [--profile development] [--granted-by autor]
+        python -m baselines.ledger status --path <db> --campaign-id <id>
+
+    A autorizacao e idempotente: se a campanha ja existe e o perfil ja foi
+    autorizado, o comando informa e nao duplica a concessao.
+    """
+    import argparse
+    import json
+    import sqlite3
+
+    parser = argparse.ArgumentParser(prog="baselines.ledger")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p_auth = sub.add_parser("authorize", help="cria a campanha e concede o teto")
+    p_auth.add_argument("--path", required=True)
+    p_auth.add_argument("--campaign-id", required=True)
+    p_auth.add_argument("--budget-micro-usd", type=int, required=True)
+    p_auth.add_argument("--profile", default="development")
+    p_auth.add_argument("--granted-by", default="autor")
+
+    p_stat = sub.add_parser("status", help="saldo da campanha")
+    p_stat.add_argument("--path", required=True)
+    p_stat.add_argument("--campaign-id", required=True)
+
+    args = parser.parse_args(argv)
+    ledger = Ledger(args.path)
+    try:
+        if args.command == "authorize":
+            ledger.create_campaign(args.campaign_id, args.budget_micro_usd)
+            try:
+                ledger.authorize(args.campaign_id, args.profile,
+                                 args.budget_micro_usd, args.granted_by)
+                granted = True
+            except sqlite3.IntegrityError:
+                granted = False  # ja autorizada para este perfil
+            print(json.dumps({
+                "campaign_id": args.campaign_id,
+                "profile": args.profile,
+                "authorized_micro_usd": args.budget_micro_usd,
+                "nova_concessao": granted,
+            }, indent=2, ensure_ascii=False))
+        else:
+            print(json.dumps(ledger.status(args.campaign_id), indent=2,
+                             ensure_ascii=False))
+    finally:
+        ledger.close()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

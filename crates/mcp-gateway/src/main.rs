@@ -7,6 +7,7 @@
 //! ```
 
 use anyhow::{Context, Result};
+use std::time::Duration;
 
 struct Args {
     dds_domain: u32,
@@ -15,6 +16,12 @@ struct Args {
     #[cfg_attr(not(feature = "security"), allow(dead_code))]
     dds_security_dir: Option<String>,
     filesystem_root: String,
+    /// Programa do servidor MCP (stdio). Presente => o gateway é CLIENTE MCP.
+    mcp_server: Option<String>,
+    /// Argumentos do programa do servidor MCP (repetível).
+    mcp_server_args: Vec<String>,
+    /// Timeout por chamada `tools/call` ao servidor MCP.
+    mcp_call_timeout: Duration,
 }
 
 #[cfg(feature = "security")]
@@ -34,6 +41,9 @@ fn parse_args() -> Result<Args> {
     let mut dds_secure = false;
     let mut dds_security_dir: Option<String> = None;
     let mut filesystem_root = "/tmp/sandbox".to_string();
+    let mut mcp_server: Option<String> = None;
+    let mut mcp_server_args: Vec<String> = Vec::new();
+    let mut mcp_call_timeout = mcp_gateway::mcp::DEFAULT_MCP_CALL_TIMEOUT;
 
     let mut it = std::env::args().skip(1);
     while let Some(arg) = it.next() {
@@ -52,11 +62,28 @@ fn parse_args() -> Result<Args> {
             "--filesystem-root" | "--sandbox-dir" => {
                 filesystem_root = it.next().context("--filesystem-root requer um valor")?;
             }
+            // Modo CLIENTE MCP: o registry passa a ser só o que o servidor
+            // MCP anuncia em tools/list (as tools nativas e os stubs saem).
+            "--mcp-server" => {
+                mcp_server = Some(it.next().context("--mcp-server requer um valor")?);
+            }
+            "--mcp-server-arg" => {
+                mcp_server_args.push(it.next().context("--mcp-server-arg requer um valor")?);
+            }
+            "--mcp-call-timeout-ms" => {
+                let value = it.next().context("--mcp-call-timeout-ms requer um valor")?;
+                let millis: u64 = value.parse().context("--mcp-call-timeout-ms inválido")?;
+                mcp_call_timeout = Duration::from_millis(millis);
+            }
             "-h" | "--help" => {
                 eprintln!(
                     "mcp-gateway — DDS <-> ferramentas MCP\n\
                      Uso: mcp-gateway [--dds-domain N] [--filesystem-root DIR] [--dds-secure] [--dds-security-dir DIR]\n\
-                     Default: domínio 0, raiz /tmp/sandbox, deny até snapshot válido."
+                     \x20     [--mcp-server PROGRAMA [--mcp-server-arg ARG]... [--mcp-call-timeout-ms MS]]\n\
+                     Default: domínio 0, raiz /tmp/sandbox, deny até snapshot válido.\n\
+                     Com --mcp-server o gateway é CLIENTE do servidor MCP (stdio): o registry\n\
+                     passa a ser só o que tools/list anunciar (nada de tools nativas).\n\
+                     A credencial do backend vem do ambiente herdado pelo processo filho."
                 );
                 std::process::exit(0);
             }
@@ -69,6 +96,9 @@ fn parse_args() -> Result<Args> {
         dds_secure,
         dds_security_dir,
         filesystem_root,
+        mcp_server,
+        mcp_server_args,
+        mcp_call_timeout,
     })
 }
 
@@ -93,6 +123,18 @@ async fn main() -> Result<()> {
         );
     }
 
+    // Registry: tools nativas (padrão) ou SOMENTE as tools que o servidor
+    // MCP anuncia em tools/list (modo cliente MCP).
+    let registry = match &args.mcp_server {
+        Some(program) => {
+            let config = mcp_gateway::mcp::McpServerConfig::new(program.clone())
+                .with_args(args.mcp_server_args.clone())
+                .with_call_timeout(args.mcp_call_timeout);
+            mcp_gateway::dds::mcp_registry(&config).await?
+        }
+        None => mcp_gateway::dds::default_registry(&args.filesystem_root)?,
+    };
+
     #[cfg(feature = "security")]
     let service = {
         use std::path::PathBuf;
@@ -108,18 +150,27 @@ async fn main() -> Result<()> {
         } else {
             None
         };
-        mcp_gateway::dds::build_service_with_security(
+        mcp_gateway::dds::build_service_with_security_and_registry(
             args.dds_domain,
             &args.filesystem_root,
             security,
+            registry,
         )?
     };
     #[cfg(not(feature = "security"))]
-    let service = mcp_gateway::dds::build_service(args.dds_domain, &args.filesystem_root)?;
+    let service = mcp_gateway::dds::build_service_with_registry(
+        args.dds_domain,
+        &args.filesystem_root,
+        registry,
+    )?;
     eprintln!(
-        "mcp-gateway: dominio={} raiz={} tools={:?} — aguardando ToolCall.Request",
+        "mcp-gateway: dominio={} raiz={} modo={} tools={:?} — aguardando ToolCall.Request",
         args.dds_domain,
         args.filesystem_root,
+        match &args.mcp_server {
+            Some(program) => format!("cliente-mcp({program})"),
+            None => "nativo".to_string(),
+        },
         service.registry().list_tools()
     );
 

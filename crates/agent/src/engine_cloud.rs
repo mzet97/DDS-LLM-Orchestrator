@@ -8,11 +8,12 @@
 //! partir do catalogo (tier -> modelo). Nao ha campo novo no wire.
 
 use crate::engine::{Chunk, Engine, EngineError, InferRequest};
+use crate::tool_loop::{TurnContext, TurnModel, TurnOutput};
 use futures_core::Stream;
 use futures_util::StreamExt;
 use openrouter::{
-    Budget, ChatMessage, ChatRequest, OpenRouterClient, OpenRouterConfig, OpenRouterError,
-    ProviderRouting,
+    Budget, ChatMessage, ChatRequest, ChatResponse, OpenRouterClient, OpenRouterConfig,
+    OpenRouterError, ProviderRouting, ToolDefinition,
 };
 use std::collections::HashMap;
 use std::io::Write;
@@ -108,6 +109,107 @@ impl CloudEngine {
     pub fn spent_micro(&self) -> u64 {
         self.client.budget().spent_micro()
     }
+
+    /// Turno NÃO-streaming (function calling): uma chamada `chat` com
+    /// `tools` e a telemetria do turno registrada sob `request_id`.
+    ///
+    /// O caminho de streaming (`infer_stream`) continua intocado: ele não
+    /// transporta `tool_calls`.
+    pub async fn chat_turn(
+        &self,
+        request_id: &str,
+        req: &ChatRequest,
+    ) -> Result<ChatResponse, EngineError> {
+        let started = Instant::now();
+        // TOLERANTE: turno truncado nao derruba a task (paridade com os
+        // bracos Python); o caminho de streaming segue estrito.
+        match self.client.chat_lenient(req).await {
+            Ok(resp) => {
+                let tele = CloudTelemetry {
+                    generation_id: Some(resp.id.clone()),
+                    model_resolved: Some(resp.model.clone()),
+                    prompt_tokens: resp.usage.prompt_tokens,
+                    completion_tokens: resp.usage.completion_tokens,
+                    cost_microusd: resp.usage.cost_microusd,
+                    ttft_ms: 0,
+                    total_ms: started.elapsed().as_millis() as u64,
+                    itl_max_us: 0,
+                    itl_mean_us: 0,
+                    chunks: 0,
+                    failure: None,
+                };
+                record_telemetry(&self.telemetry, &self.telemetry_jsonl, request_id, tele);
+                Ok(resp)
+            }
+            Err(e) => {
+                let tele = CloudTelemetry {
+                    failure: Some(format!("{}: {}", e.code(), e)),
+                    total_ms: started.elapsed().as_millis() as u64,
+                    ..CloudTelemetry::default()
+                };
+                record_telemetry(&self.telemetry, &self.telemetry_jsonl, request_id, tele);
+                Err(map_err(e))
+            }
+        }
+    }
+}
+
+/// Modelo de turno (function calling) sobre o mesmo cliente cloud do engine.
+///
+/// Um turno = uma chamada não-streaming com `tools`; a telemetria de cada
+/// turno é gravada sob `{request_id}#t{turno}`.
+pub struct CloudTurnModel {
+    pub engine: Arc<CloudEngine>,
+}
+
+impl CloudTurnModel {
+    fn build_request(
+        ctx: &TurnContext,
+        messages: &[ChatMessage],
+        tools: &[ToolDefinition],
+    ) -> ChatRequest {
+        ChatRequest {
+            model: ctx.model_name.clone(),
+            messages: messages.to_vec(),
+            response_format: None,
+            max_tokens: Some(ctx.max_tokens),
+            temperature: Some(f64::from(ctx.temperature)),
+            stream: false,
+            provider: Some(ProviderRouting {
+                require_parameters: Some(true),
+                allow_fallbacks: Some(false),
+                only: None,
+                order: None,
+            }),
+            tools: if tools.is_empty() {
+                None
+            } else {
+                Some(tools.to_vec())
+            },
+        }
+    }
+}
+
+impl TurnModel for CloudTurnModel {
+    fn turn<'a>(
+        &'a self,
+        ctx: &'a TurnContext,
+        messages: &'a [ChatMessage],
+        tools: &'a [ToolDefinition],
+        turn_index: u32,
+    ) -> Pin<Box<dyn std::future::Future<Output = Result<TurnOutput, EngineError>> + Send + 'a>> {
+        Box::pin(async move {
+            let req = Self::build_request(ctx, messages, tools);
+            let turn_id = format!("{}#t{}", ctx.request_id, turn_index);
+            let resp = self.engine.chat_turn(&turn_id, &req).await?;
+            Ok(TurnOutput {
+                content: resp.content,
+                tool_calls: resp.tool_calls,
+                prompt_tokens: resp.usage.prompt_tokens,
+                completion_tokens: resp.usage.completion_tokens,
+            })
+        })
+    }
 }
 
 /// Converte o messages_json do InferRequest em mensagens de chat.
@@ -129,7 +231,11 @@ pub fn parse_messages(messages_json: &str) -> Result<Vec<ChatMessage>, EngineErr
             .and_then(|v| v.as_str())
             .unwrap_or_default()
             .to_string();
-        out.push(ChatMessage { role, content });
+        out.push(ChatMessage {
+            role,
+            content,
+            ..Default::default()
+        });
     }
     if out.is_empty() {
         return Err(EngineError::InferenceFailed("sem mensagens".into()));
@@ -155,6 +261,7 @@ pub fn build_chat_request(req: &InferRequest) -> Result<ChatRequest, EngineError
             only: None,
             order: None,
         }),
+        ..Default::default()
     })
 }
 
@@ -615,6 +722,139 @@ mod tests {
         }
         let failure = failure.expect("fallback deve falhar");
         assert!(failure.contains("fallback"), "erro inesperado: {failure}");
+    }
+
+    /// Servidor HTTP local (loopback, ZERO rede externa) que devolve um corpo
+    /// JSON — o caminho NÃO-streaming usado nos turnos com ferramentas.
+    async fn fake_json(body: String) -> String {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            loop {
+                let Ok((mut socket, _)) = listener.accept().await else {
+                    break;
+                };
+                let body = body.clone();
+                tokio::spawn(async move {
+                    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+                    let mut buf = [0u8; 8192];
+                    let _ = socket.read(&mut buf).await;
+                    let head = format!(
+                        "HTTP/1.1 200 X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        body.len()
+                    );
+                    let _ = socket.write_all(head.as_bytes()).await;
+                    let _ = socket.write_all(body.as_bytes()).await;
+                    let _ = socket.flush().await;
+                });
+            }
+        });
+        format!("http://127.0.0.1:{port}")
+    }
+
+    /// Turno com ferramentas: o modelo devolve `tool_calls` estruturados, os
+    /// tokens do turno chegam ao laço e a telemetria é registrada por turno
+    /// (request_id `{prefixo}#t{turno}`).
+    #[tokio::test]
+    async fn turn_model_returns_tool_calls_tokens_and_telemetry() {
+        let body = serde_json::json!({
+            "id": "gen-t", "model": "m",
+            "choices": [{"message": {"content": null, "tool_calls": [
+                {"id": "call_1", "type": "function",
+                 "function": {"name": "filesystem_read_file",
+                              "arguments": "{\"path\":\"a.txt\"}"}}
+            ]}, "finish_reason": "tool_calls"}],
+            "usage": {"prompt_tokens": 11, "completion_tokens": 3, "total_tokens": 14,
+                      "cost": 0.0005}
+        })
+        .to_string();
+        let base = fake_json(body).await;
+        let cfg = OpenRouterConfig {
+            base_url: base,
+            live_requests_enabled: true,
+            max_retries: 0,
+            ..OpenRouterConfig::default()
+        };
+        let client = OpenRouterClient::with_key(cfg, Budget::new(1_000_000), "k".into()).unwrap();
+        let engine = Arc::new(CloudEngine::new(client));
+        let model = CloudTurnModel {
+            engine: Arc::clone(&engine),
+        };
+        let ctx = TurnContext {
+            request_id: "task-1#0".into(),
+            model_name: "m".into(),
+            temperature: 0.0,
+            max_tokens: 64,
+        };
+        let messages = vec![ChatMessage {
+            role: "user".into(),
+            content: "leia".into(),
+            ..Default::default()
+        }];
+        let tools = vec![openrouter::ToolDefinition {
+            kind: "function".into(),
+            function: openrouter::FunctionDefinition {
+                name: "filesystem_read_file".into(),
+                description: "le um arquivo".into(),
+                parameters: serde_json::json!({"type": "object"}),
+            },
+        }];
+
+        let out = model.turn(&ctx, &messages, &tools, 0).await.expect("turno ok");
+        assert!(out.content.is_empty());
+        assert_eq!(out.tool_calls.len(), 1);
+        assert_eq!(out.tool_calls[0].function.name, "filesystem_read_file");
+        assert_eq!(out.prompt_tokens, 11);
+        assert_eq!(out.completion_tokens, 3);
+
+        let tele = engine
+            .telemetry("task-1#0#t0")
+            .expect("telemetria do turno registrada");
+        assert_eq!(tele.prompt_tokens, 11);
+        assert_eq!(tele.cost_microusd, Some(500));
+        assert!(tele.failure.is_none());
+    }
+
+    /// Turno truncado (`finish_reason=length`) NAO derruba a task: o
+    /// conteudo parcial segue para o laco (paridade com os bracos Python, que
+    /// nao tratam truncamento como erro).
+    #[tokio::test]
+    async fn turn_tolerates_a_length_cut_response() {
+        let body = serde_json::json!({
+            "id": "gen-l", "model": "m",
+            "choices": [{"message": {"content": "parcial"}, "finish_reason": "length"}],
+            "usage": {"prompt_tokens": 3, "completion_tokens": 4, "total_tokens": 7}
+        })
+        .to_string();
+        let base = fake_json(body).await;
+        let cfg = OpenRouterConfig {
+            base_url: base,
+            live_requests_enabled: true,
+            max_retries: 0,
+            ..OpenRouterConfig::default()
+        };
+        let client = OpenRouterClient::with_key(cfg, Budget::new(1_000_000), "k".into()).unwrap();
+        let engine = Arc::new(CloudEngine::new(client));
+        let model = CloudTurnModel {
+            engine: Arc::clone(&engine),
+        };
+        let ctx = TurnContext {
+            request_id: "task-2#0".into(),
+            model_name: "m".into(),
+            temperature: 0.0,
+            max_tokens: 64,
+        };
+        let messages = vec![ChatMessage {
+            role: "user".into(),
+            content: "oi".into(),
+            ..Default::default()
+        }];
+        let out = model
+            .turn(&ctx, &messages, &[], 0)
+            .await
+            .expect("turno truncado continua valido");
+        assert_eq!(out.content, "parcial");
+        assert_eq!(out.prompt_tokens, 3);
     }
 
     #[test]

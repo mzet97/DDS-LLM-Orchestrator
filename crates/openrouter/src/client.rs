@@ -19,10 +19,56 @@ use std::time::Duration;
 pub type Result<T> = std::result::Result<T, OpenRouterError>;
 
 /// Mensagem de chat.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+///
+/// `tool_calls` (assistant) e `tool_call_id` (tool) só são serializados
+/// quando presentes: o wire das mensagens sem ferramentas não muda.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ChatMessage {
     pub role: String,
     pub content: String,
+    /// Chamadas de ferramenta pedidas pelo modelo (mensagem `assistant`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool_calls: Option<Vec<ToolCall>>,
+    /// Correlação da mensagem `tool` com a chamada que a originou.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool_call_id: Option<String>,
+}
+
+/// Definição de uma ferramenta offered ao modelo (function calling).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ToolDefinition {
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub function: FunctionDefinition,
+}
+
+/// Descritor da função de uma ferramenta (nome, descrição e JSON Schema).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct FunctionDefinition {
+    pub name: String,
+    pub description: String,
+    pub parameters: Value,
+}
+
+/// Chamada de ferramenta pedida pelo modelo.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ToolCall {
+    pub id: String,
+    #[serde(rename = "type", default = "default_tool_kind")]
+    pub kind: String,
+    pub function: ToolCallFunction,
+}
+
+/// Função chamada pelo modelo: nome canônico e argumentos JSON (string do
+/// protocolo — NÃO é parseada aqui; quem executa valida).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ToolCallFunction {
+    pub name: String,
+    pub arguments: String,
+}
+
+fn default_tool_kind() -> String {
+    "function".to_string()
 }
 
 /// Formato de saida estruturada.
@@ -54,7 +100,7 @@ pub struct ProviderRouting {
 }
 
 /// Requisicao de chat.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct ChatRequest {
     pub model: String,
     pub messages: Vec<ChatMessage>,
@@ -67,6 +113,10 @@ pub struct ChatRequest {
     pub stream: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub provider: Option<ProviderRouting>,
+    /// Ferramentas offered ao modelo; ausente = pedido sem function calling
+    /// (o wire atual não muda).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tools: Option<Vec<ToolDefinition>>,
 }
 
 /// Uso reportado (custo pode ser ausente: desconhecido, nunca zero).
@@ -80,7 +130,7 @@ pub struct Usage {
 }
 
 /// Resposta de chat (nao-streaming).
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct ChatResponse {
     /// generation id do OpenRouter.
     pub id: String,
@@ -90,6 +140,8 @@ pub struct ChatResponse {
     pub finish_reason: Option<String>,
     pub usage: Usage,
     pub provider: Option<String>,
+    /// Chamadas de ferramenta pedidas pelo modelo (vazio quando não houver).
+    pub tool_calls: Vec<ToolCall>,
 }
 
 /// Chunk de streaming.
@@ -618,7 +670,7 @@ impl OpenRouterClient {
         }
     }
 
-    async fn attempt(&self, body: &Value) -> Result<ChatResponse> {
+    async fn attempt(&self, body: &Value, lenient: bool) -> Result<ChatResponse> {
         let _permit = self
             .semaphore
             .clone()
@@ -677,7 +729,11 @@ impl OpenRouterClient {
             }
             return Err(err);
         }
-        let parsed = parse_chat_response(&text, body);
+        let parsed = if lenient {
+            parse_chat_response_lenient(&text, body)
+        } else {
+            parse_chat_response(&text, body)
+        };
         match &parsed {
             Ok(r) => self.budget.settle(reserved, r.usage.cost_microusd),
             Err(e) => {
@@ -691,8 +747,19 @@ impl OpenRouterClient {
         parsed
     }
 
-    /// Chamada de chat com retries seguros (429/5xx/timeout).
+    /// Chamada de chat com retries seguros (429/5xx/timeout), ESTRITA.
     pub async fn chat(&self, req: &ChatRequest) -> Result<ChatResponse> {
+        self.chat_impl(req, false).await
+    }
+
+    /// Igual a [`chat`], mas TOLERANTE a `finish_reason=length`: usada nos
+    /// turnos com ferramentas, onde uma resposta truncada ainda carrega
+    /// conteudo parcial e/ou tool_calls uteis (paridade com os bracos Python).
+    pub async fn chat_lenient(&self, req: &ChatRequest) -> Result<ChatResponse> {
+        self.chat_impl(req, true).await
+    }
+
+    async fn chat_impl(&self, req: &ChatRequest, lenient: bool) -> Result<ChatResponse> {
         self.guard_live()?;
         let mut body =
             serde_json::to_value(req).map_err(|e| OpenRouterError::MalformedJson(e.to_string()))?;
@@ -702,7 +769,7 @@ impl OpenRouterClient {
         }
         let mut last: Option<OpenRouterError> = None;
         for attempt in 0..=self.cfg.max_retries {
-            match self.attempt(&body).await {
+            match self.attempt(&body, lenient).await {
                 Ok(r) => {
                     Self::guard_fallback(req, &r)?;
                     return Ok(r);
@@ -1189,8 +1256,45 @@ pub fn read_key_from_dotenv(path: &std::path::Path, key_name: &str) -> Option<St
     None
 }
 
-/// Parse da resposta de chat (nao-streaming).
+/// Converte um item de `message.tool_calls` no tipo do cliente.
+///
+/// Tolerante a campos ausentes (id/tipo vazios viram string vazia/`function`)
+/// e a argumentos já desserializados (objeto vira string JSON), para não
+/// transformar uma variação de provedor em erro de contrato.
+fn parse_tool_call(v: &Value) -> Option<ToolCall> {
+    let function = v.get("function")?;
+    let name = function.get("name").and_then(|n| n.as_str())?.to_string();
+    let arguments = match function.get("arguments") {
+        Some(Value::String(s)) => s.clone(),
+        Some(other) => other.to_string(),
+        None => String::new(),
+    };
+    Some(ToolCall {
+        id: v.get("id").and_then(|i| i.as_str()).unwrap_or("").to_string(),
+        kind: v
+            .get("type")
+            .and_then(|t| t.as_str())
+            .unwrap_or("function")
+            .to_string(),
+        function: ToolCallFunction { name, arguments },
+    })
+}
+
+/// Parse da resposta de chat (nao-streaming), ESTRITO: resposta truncada
+/// (`finish_reason=length`) e erro tipado.
 pub fn parse_chat_response(text: &str, req_body: &Value) -> Result<ChatResponse> {
+    let r = parse_chat_response_lenient(text, req_body)?;
+    if r.finish_reason.as_deref() == Some("length") {
+        return Err(OpenRouterError::LengthCut);
+    }
+    Ok(r)
+}
+
+/// Parse TOLERANTE: `finish_reason=length` nao e erro (conteudo parcial e
+/// tool_calls seguem para o laco de turnos — paridade com os bracos Python).
+/// Recusa, JSON malformado e conteudo nulo sem tool call/raciocinio seguem
+/// sendo erro.
+pub fn parse_chat_response_lenient(text: &str, req_body: &Value) -> Result<ChatResponse> {
     let v: Value =
         serde_json::from_str(text).map_err(|e| OpenRouterError::MalformedJson(e.to_string()))?;
     let id = v
@@ -1238,9 +1342,6 @@ pub fn parse_chat_response(text: &str, req_body: &Value) -> Result<ChatResponse>
     if content.is_empty() && !has_tool_calls && !has_reasoning {
         return Err(OpenRouterError::NullContent);
     }
-    if finish_reason.as_deref() == Some("length") {
-        return Err(OpenRouterError::LengthCut);
-    }
     let usage_v = v.get("usage");
     let usage = Usage {
         prompt_tokens: usage_v
@@ -1270,6 +1371,11 @@ pub fn parse_chat_response(text: &str, req_body: &Value) -> Result<ChatResponse>
         .and_then(|p| p.as_str())
         .map(str::to_string);
     let _ = req_body;
+    let tool_calls = message
+        .and_then(|m| m.get("tool_calls"))
+        .and_then(|t| t.as_array())
+        .map(|calls| calls.iter().filter_map(parse_tool_call).collect())
+        .unwrap_or_default();
     Ok(ChatResponse {
         id,
         model,
@@ -1277,6 +1383,7 @@ pub fn parse_chat_response(text: &str, req_body: &Value) -> Result<ChatResponse>
         finish_reason,
         usage,
         provider,
+        tool_calls,
     })
 }
 
@@ -1286,6 +1393,159 @@ mod tests {
 
     fn body(model: &str) -> Value {
         json!({"model": model, "messages": []})
+    }
+
+    /// Function calling: a resposta traz `tool_calls` estruturados (id, tipo,
+    /// nome e argumentos JSON como string do protocolo) e continua válida sem
+    /// texto.
+    #[test]
+    fn parses_tool_calls_from_the_response() {
+        let text = json!({
+            "id": "gen-t", "model": "m",
+            "choices": [{"message": {"content": null, "tool_calls": [
+                {"id": "call_1", "type": "function",
+                 "function": {"name": "filesystem.read_file",
+                              "arguments": "{\"path\":\"a.txt\"}"}}
+            ]}, "finish_reason": "tool_calls"}]
+        })
+        .to_string();
+        let r = parse_chat_response(&text, &body("m")).expect("tool call valido");
+        assert!(r.content.is_empty());
+        assert_eq!(r.tool_calls.len(), 1);
+        assert_eq!(r.tool_calls[0].id, "call_1");
+        assert_eq!(r.tool_calls[0].kind, "function");
+        assert_eq!(r.tool_calls[0].function.name, "filesystem.read_file");
+        assert_eq!(r.tool_calls[0].function.arguments, "{\"path\":\"a.txt\"}");
+    }
+
+    /// Resposta sem `tool_calls` continua com lista vazia (o caminho atual
+    /// não muda de comportamento).
+    #[test]
+    fn response_without_tool_calls_has_an_empty_list() {
+        let text = json!({
+            "id": "g", "model": "m",
+            "choices": [{"message": {"content": "ok"}, "finish_reason": "stop"}]
+        })
+        .to_string();
+        let r = parse_chat_response(&text, &body("m")).unwrap();
+        assert!(r.tool_calls.is_empty());
+    }
+
+    /// O pedido serializa `tools` e as mensagens de tool call/resultado no
+    /// formato do protocolo (assistant.tool_calls + tool.tool_call_id) e omite
+    /// os campos quando eles não existem.
+    #[test]
+    fn serializes_tools_and_tool_messages_in_the_request() {
+        let req = ChatRequest {
+            model: "m".into(),
+            messages: vec![
+                ChatMessage {
+                    role: "user".into(),
+                    content: "leia".into(),
+                    ..Default::default()
+                },
+                ChatMessage {
+                    role: "assistant".into(),
+                    content: String::new(),
+                    tool_calls: Some(vec![ToolCall {
+                        id: "call_1".into(),
+                        kind: "function".into(),
+                        function: ToolCallFunction {
+                            name: "filesystem.read_file".into(),
+                            arguments: "{\"path\":\"a.txt\"}".into(),
+                        },
+                    }]),
+                    ..Default::default()
+                },
+                ChatMessage {
+                    role: "tool".into(),
+                    content: "conteudo do arquivo".into(),
+                    tool_call_id: Some("call_1".into()),
+                    ..Default::default()
+                },
+            ],
+            tools: Some(vec![ToolDefinition {
+                kind: "function".into(),
+                function: FunctionDefinition {
+                    name: "filesystem.read_file".into(),
+                    description: "le um arquivo".into(),
+                    parameters: json!({
+                        "type": "object",
+                        "properties": {"path": {"type": "string"}},
+                        "required": ["path"]
+                    }),
+                },
+            }]),
+            ..Default::default()
+        };
+        let v = serde_json::to_value(&req).unwrap();
+        assert_eq!(v["tools"][0]["type"], "function");
+        assert_eq!(v["tools"][0]["function"]["name"], "filesystem.read_file");
+        assert_eq!(v["messages"][1]["tool_calls"][0]["id"], "call_1");
+        assert_eq!(
+            v["messages"][1]["tool_calls"][0]["function"]["arguments"],
+            "{\"path\":\"a.txt\"}"
+        );
+        assert_eq!(v["messages"][2]["tool_call_id"], "call_1");
+        assert!(v["messages"][0].get("tool_calls").is_none());
+        assert!(v["messages"][0].get("tool_call_id").is_none());
+    }
+
+    /// Pedido sem tools não emite a chave `tools` (paridade de wire com o
+    /// caminho atual).
+    #[test]
+    fn request_without_tools_omits_the_field() {
+        let req = ChatRequest {
+            model: "m".into(),
+            messages: vec![],
+            ..Default::default()
+        };
+        let v = serde_json::to_value(&req).unwrap();
+        assert!(v.get("tools").is_none());
+    }
+
+    /// Caminho TOLERANTE (turnos com tools): resposta truncada
+    /// (`finish_reason=length`) nao vira erro — conteudo parcial e
+    /// tool_calls seguem para o laco. O caminho estrito continua rejeitando.
+    #[test]
+    fn lenient_parse_keeps_a_truncated_response() {
+        let text = json!({
+            "id": "g", "model": "m",
+            "choices": [{"message": {"content": "parcial"}, "finish_reason": "length"}],
+            "usage": {"prompt_tokens": 1, "completion_tokens": 2, "total_tokens": 3}
+        })
+        .to_string();
+        let r = parse_chat_response_lenient(&text, &body("m")).expect("truncada e valida");
+        assert_eq!(r.content, "parcial");
+        assert_eq!(r.finish_reason.as_deref(), Some("length"));
+        assert_eq!(
+            parse_chat_response(&text, &body("m")).unwrap_err(),
+            OpenRouterError::LengthCut
+        );
+    }
+
+    /// O tolerante NAO afrouxa o resto: recusa e conteudo nulo sem tool call
+    /// continuam sendo erro.
+    #[test]
+    fn lenient_parse_still_rejects_refusal_and_null_content() {
+        let refusal = json!({
+            "id": "g", "model": "m",
+            "choices": [{"message": {"content": "x"}, "finish_reason": "content_filter"}]
+        })
+        .to_string();
+        assert_eq!(
+            parse_chat_response_lenient(&refusal, &body("m")).unwrap_err(),
+            OpenRouterError::Refusal
+        );
+        let null = json!({
+            "id": "g", "model": "m",
+            "choices": [{"message": {"content": null}, "finish_reason": "stop"}]
+        })
+        .to_string();
+        assert_eq!(
+            parse_chat_response_lenient(&null, &body("m")).unwrap_err().code(),
+            "RC_NULL_CONTENT"
+        );
     }
 
     #[test]

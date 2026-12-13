@@ -113,10 +113,12 @@ impl OpenRouterLunaBackend {
                 ChatMessage {
                     role: "system".into(),
                     content: input.instructions.clone(),
+                    ..Default::default()
                 },
                 ChatMessage {
                     role: "user".into(),
                     content: input.input.clone(),
+                    ..Default::default()
                 },
             ],
             response_format: Some(ResponseFormat {
@@ -136,6 +138,7 @@ impl OpenRouterLunaBackend {
                 only: None,
                 order: None,
             }),
+            ..Default::default()
         }
     }
 }
