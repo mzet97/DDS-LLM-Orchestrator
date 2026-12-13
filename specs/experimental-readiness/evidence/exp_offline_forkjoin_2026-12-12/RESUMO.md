@@ -1,35 +1,33 @@
-# EXP offline — cenário forkjoin, três braços (2026-12-12)
+# EXP offline — cenário forkjoin, três braços (recoleta com o código final)
 
-Mesmo ambiente e desenho da coleta `seq`: VM .62, servidor determinístico local
-em `127.0.0.1:18080`, dois agentes `agent --engine http` no domínio 79,
-**30 runs + 10 de warmup por braço**, round-robin, warmup excluído. Nenhuma
-inferência paga.
+Recoleta de 2026-12-12, depois de todas as correções (dedup no `seq_gap`, driver, B5).
+**120 registros = 90 runs medidos (30 por braço) + 30 de warmup**, todos
+concluídos; o warmup é excluído da análise.
 
 ## Tempo total por workflow (s)
 
-| Braço | n | p50 | p95 | média |
+| Braço | n medido | p50 | p95 | média |
 |---|---|---|---|---|
-| langgraph | 30 | 0,1070 | 0,1197 | 0,1093 |
-| maf | 30 | 0,2480 | 0,2691 | 0,2509 |
-| DDS (legado) | 30 | 0,2248 | 0,3237 | 0,2368 |
-
-**120 runs, 120 concluídos.**
+| langgraph | 30 | 0,1040 | 0,1365 | 0,1096 |
+| maf | 30 | 0,2465 | 0,2824 | 0,2519 |
+| DDS (legado) | 30 | 0,2591 | 0,3154 | 0,2603 |
 
 ## Diferenças pareadas (Hodges-Lehmann, s)
 
 | Comparação | Δ HL | IC 90% |
 |---|---|---|
-| langgraph → DDS | +0,1201 | 0,1146 a 0,1404 |
-| maf → langgraph | −0,1410 | −0,1455 a −0,1377 |
+| langgraph → DDS | +0,1511 | 0,1390 a 0,1624 |
+| maf → DDS | +0,0076 | −0,0038 a 0,0205 |
 
-Observação para o artigo: neste cenário o braço **DDS legado é mais rápido que o
-maf** (p50 0,2248 s contra 0,2480 s), ao contrário do que acontece no `seq` —
-o grafo em forkjoin permite paralelismo entre B e C, e o custo fixo por estágio
-do caminho legado pesa menos.
+Manifesto da campanha: `dds_output_bytes_peak` = **28320** (B5 — pico de bytes
+do cache de `TaskOutput` no braço DDS).
+
+Nesta recoleta o intervalo de confiança de **maf → DDS cruza o zero** — os dois
+braços são indistinguíveis neste cenário. Na coleta anterior o DDS havia sido
+mais rápido que o maf; a diferença entre coletas mostra a variação entre runs.
 
 ## Ressalvas
 
-As mesmas da coleta `seq`: backend determinístico (mede orquestração e
-transporte, não latência de modelo); braço DDS no **caminho legado**
-(`submit-one` por estágio); margens TOST (±20 ms) **não pré-registradas** — o
-veredicto do `baselines.analysis` é descritivo.
+Backend determinístico local (mede orquestração e transporte, não latência de
+modelo); braço DDS no **caminho legado** (`submit-one` por estágio); margens TOST
+(±20 ms) **não pré-registradas** — o veredicto do `baselines.analysis` é descritivo.

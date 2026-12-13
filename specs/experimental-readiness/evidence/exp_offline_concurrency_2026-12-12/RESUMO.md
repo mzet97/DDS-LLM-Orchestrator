@@ -1,41 +1,31 @@
-# EXP offline — cenário concurrency, três braços (2026-12-12)
+# EXP offline — cenário concurrency, três braços (recoleta com o código final)
 
-Mesmo ambiente e desenho das coletas anteriores: VM .62, servidor determinístico
-local, dois agentes `agent --engine http` no domínio 79, **30 runs + 10 de
-warmup por braço**, warmup excluído. Nenhuma inferência paga.
+Recoleta de 2026-12-12, depois de todas as correções (dedup no `seq_gap`, driver, B5).
+**120 registros = 90 runs medidos (30 por braço) + 30 de warmup**, todos
+concluídos; o warmup é excluído da análise.
 
-Métrica: **makespan** do lote (`t_total_s`) com 4 workflows concorrentes
-(`--concurrency 4`); cada registro traz também `per_workflow_s`.
+## Tempo total por workflow (s)
 
-## Makespan por run (s)
-
-| Braço | n | p50 | p95 | média |
+| Braço | n medido | p50 | p95 | média |
 |---|---|---|---|---|
-| langgraph | 30 | 0,4050 | 0,4583 | 0,4139 |
-| maf | 30 | 0,5426 | 0,5875 | 0,5485 |
-| DDS (legado) | 30 | 0,5859 | 0,6661 | 0,5823 |
-
-**120 runs, 120 concluídos.**
+| langgraph | 30 | 0,4008 | 0,4449 | 0,4089 |
+| maf | 30 | 0,5435 | 0,5851 | 0,5488 |
+| DDS (legado) | 30 | 0,6161 | 0,7112 | 0,6205 |
 
 ## Diferenças pareadas (Hodges-Lehmann, s)
 
 | Comparação | Δ HL | IC 90% |
 |---|---|---|
-| langgraph → DDS | +0,1716 | 0,1468 a 0,1899 |
-| maf → DDS | +0,0356 | 0,0142 a 0,0533 |
+| langgraph → DDS | +0,2119 | 0,1910 a 0,2321 |
+| maf → DDS | +0,0709 | 0,0519 a 0,0913 |
 
-## Defeito encontrado nesta coleta e corrigido
+Manifesto da campanha: `dds_output_bytes_peak` = **84960** (B5 — pico de bytes
+do cache de `TaskOutput` no braço DDS).
 
-Na primeira execução, 80 dos 120 runs foram marcados como falha com
-`'ConcurrencyReport' object is not subscriptable`: o driver acessava o relatório
-do cenário por chave (`rep["completed"]`), mas os braços Python devolvem o
-dataclass `ConcurrencyReport` (só o braço DDS devolve `dict`).
-
-Correção: `_rep_field` em `baselines/py/baselines/driver.py` aceita as duas
-formas, com teste de regressão em `tests/test_concurrency_report_fields.py`.
-Esta coleta (v2) passou a **120/120**.
+Métrica: **makespan** do lote com 4 workflows concorrentes (`--concurrency 4`).
 
 ## Ressalvas
 
-As mesmas das coletas anteriores: backend determinístico; braço DDS no caminho
-legado; margens TOST (±20 ms) não pré-registradas.
+Backend determinístico local (mede orquestração e transporte, não latência de
+modelo); braço DDS no **caminho legado** (`submit-one` por estágio); margens TOST
+(±20 ms) **não pré-registradas** — o veredicto do `baselines.analysis` é descritivo.

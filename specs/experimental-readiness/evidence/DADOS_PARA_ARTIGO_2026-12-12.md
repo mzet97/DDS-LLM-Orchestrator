@@ -1,93 +1,92 @@
-# Dados para o artigo — 2026-12-12
+# Dados para o artigo — 2026-12-12 (recoleta com o código final)
 
-Consolidação do que foi medido e está pronto para uso. Todos os números abaixo
-vêm de execuções **offline** (servidor determinístico local), sem inferência
-paga e sem rede externa.
+Consolidação do que foi medido e está pronto para uso. Todos os números vêm de
+execuções **offline** (servidor determinístico local), sem inferência paga e sem
+rede externa. Esta é a recoleta feita depois de todas as correções (dedup no
+`seq_gap`, driver e B5).
 
-## 1. Cenário `seq` (A→B→C) — três braços
+**Contagem:** cada cenário tem 120 registros = **90 runs medidos (30 por braço)**
++ 30 de warmup; o warmup é excluído da análise. Nos três cenários: **270 runs
+medidos + 90 de warmup = 360 registros**, todos concluídos.
 
-30 runs + 10 de warmup por braço, round-robin, warmup excluído. VM .62,
-`seed_base` 1000, caso `caso-04`, `max_tokens` 512.
+## 1. Cenário `seq` (A→B→C)
 
-| Braço | n | p50 (s) | p95 (s) | média (s) |
+| Braço | n medido | p50 (s) | p95 (s) | média (s) |
 |---|---|---|---|---|
-| langgraph | 30 | 0,1018 | 0,1332 | 0,1065 |
-| maf | 30 | 0,2550 | 0,2692 | 0,2578 |
-| DDS (legado) | 30 | 0,3693 | 0,4679 | 0,3758 |
+| langgraph | 30 | 0,0998 | 0,1260 | 0,1040 |
+| maf | 30 | 0,2509 | 0,2659 | 0,2531 |
+| DDS (legado) | 30 | 0,3042 | 0,3534 | 0,3082 |
 
-Diferenças pareadas (Hodges-Lehmann): langgraph → DDS **+0,2626 s**
-(IC90 0,2541–0,2846); maf → DDS **+0,1121 s** (IC90 0,1034–0,1326).
+Δ HL: langgraph → DDS **+0,2028 s** (IC90 0,1969–0,2115); maf → DDS **+0,0516 s**
+(IC90 0,0487–0,0614). Dataset: `evidence/exp_offline_3bracos_v2_2026-12-12/`.
 
-Dataset: `evidence/exp_offline_3bracos_v2_2026-12-12/` (JSONL por braço,
-`manifest.json`, `report.json`, `RESUMO.md`).
+## 2. Cenário `forkjoin`
 
-## 2. O que esses números medem — e o que não medem
+| Braço | n medido | p50 (s) | p95 (s) | média (s) |
+|---|---|---|---|---|
+| langgraph | 30 | 0,1040 | 0,1365 | 0,1096 |
+| maf | 30 | 0,2465 | 0,2824 | 0,2519 |
+| DDS (legado) | 30 | 0,2591 | 0,3154 | 0,2603 |
 
-- **Medem** o custo de orquestração e transporte do fluxo A→B→C: encadeamento,
+Δ HL: langgraph → DDS **+0,1511 s** (IC90 0,1390–0,1624); maf → DDS **+0,0076 s**
+(IC90 −0,0038 a 0,0205) — **o IC cruza o zero: maf e DDS são indistinguíveis**
+neste cenário. Dataset: `evidence/exp_offline_forkjoin_2026-12-12/`.
+
+## 3. Cenário `concurrency` (makespan, 4 workflows)
+
+| Braço | n medido | p50 (s) | p95 (s) | média (s) |
+|---|---|---|---|---|
+| langgraph | 30 | 0,4008 | 0,4449 | 0,4089 |
+| maf | 30 | 0,5435 | 0,5851 | 0,5488 |
+| DDS (legado) | 30 | 0,6161 | 0,7112 | 0,6205 |
+
+Δ HL: langgraph → DDS **+0,2119 s** (IC90 0,1910–0,2321); maf → DDS **+0,0709 s**
+(IC90 0,0519–0,0913). Dataset: `evidence/exp_offline_concurrency_2026-12-12/`.
+
+## 4. O que esses números medem — e o que não medem
+
+- **Medem** o custo de orquestração e transporte do fluxo: encadeamento,
   claim/ownership, publicação e leitura de `TaskOutput`.
 - **Não medem** latência de modelo: o backend é determinístico e devolve uma
   fixture mínima.
-- O braço DDS medido é o **caminho legado** (`submit-one` por estágio, um
-  subprocesso por estágio). O caminho ativo (`luna-run` + `agent --engine
-  cloud`) **não é exercitável offline** porque exigiria provedor pago.
-- As margens TOST (±20 ms) **não estão pré-registradas** (item A4 do checklist):
-  o veredicto do `baselines.analysis` é descritivo e não sustenta afirmação
-  formal de equivalência.
+- O braço DDS medido é o **caminho legado** (`submit-one` por estágio). O caminho
+  ativo (`luna-run` + `agent --engine cloud`) **não é exercitável offline**,
+  porque exigiria provedor pago.
+- As margens TOST (±20 ms) **não estão pré-registradas** (item A4): o veredicto do
+  `baselines.analysis` é descritivo e não sustenta afirmação formal de equivalência.
+- Entre coletas os números do braço DDS variam (p50 do `seq` foi 0,3693 s numa
+  coleta anterior e 0,3042 s nesta): a variação entre runs é real e deve ser
+  tratada como tal no artigo.
 
-## 3. Reprodutibilidade
+## 5. Qualidade da medição
+
+- **270 runs medidos + 90 de warmup, todos concluídos** nesta recoleta. A coleta
+  anterior (`exp_offline_3bracos_2026-12-12/`) registra o defeito de duplicata
+  que já não aparece aqui.
+- Os manifestos trazem `dds_output_bytes_peak` (B5): 14160 (`seq`), 28320
+  (`forkjoin`) e 84960 (`concurrency`).
+- A telemetria do agente segue o schema do SDD §29 (`crates/agent/src/telemetry.rs`),
+  com allowlist que impede vazamento de chave, token ou credencial.
+- A captura ponta a ponta das requisições por braço não acusou divergência
+  (`evidence/exp_offline_capture_2026-12-12/`).
+
+## 6. Reprodutibilidade
 
 ```bash
-# servidor determinístico
 python -m baselines.backends.serve --port 18080 &
-# dois agentes do braço DDS (inferência local em loopback)
 agent --agent-id offline-a1 --dds-domain 79 --engine http \
   --allow-local-inference --llama-url http://127.0.0.1:18080 --slots 4 &
-# coleta
 python -m baselines.driver --systems langgraph,maf,dds --scenario seq \
   --runs 30 --warmup 10 --case caso-04 --provider llama \
   --llama-url http://127.0.0.1:18080 --model gemma-4-12b --max-tokens 512 \
   --dds-bin <target>/debug/submit-one --dds-domain 79 --out <dir>
 python -m baselines.cli report <dir>
-# análise pareada
 python -m baselines.analysis --baseline <dir>/maf-seq.jsonl \
   --comparison <dir>/dds-seq.jsonl
 ```
 
-## 4. Qualidade da medição
-
-- **120 runs, 120 concluídos** na coleta v2 (a v1 teve 2 falhas, que expuseram
-  o defeito de duplicata corrigido em `crates/client/src/lib.rs`).
-- A telemetria do agente segue o schema do SDD §29 (`crates/agent/src/telemetry.rs`),
-  com allowlist que impede vazamento de chave, token ou credencial.
-- O harness de injeção de falhas (`baselines/py/baselines/faults.py`) permite
-  repetir cenários de falha de forma determinística (agenda por índice).
-
-## 5. Ainda não medido
+## 7. Ainda não medido
 
 - Caminho ativo do braço DDS (exige provedor pago; não autorizado nesta etapa).
 - Latência com modelo real (campanha confirmatória, bloqueada por decisão).
-
-## 6. Cenário `forkjoin` (três braços, 120/120 runs)
-
-| Braço | n | p50 (s) | p95 (s) | média (s) |
-|---|---|---|---|---|
-| langgraph | 30 | 0,1070 | 0,1197 | 0,1093 |
-| maf | 30 | 0,2480 | 0,2691 | 0,2509 |
-| DDS (legado) | 30 | 0,2248 | 0,3237 | 0,2368 |
-
-Δ HL: langgraph → DDS +0,1201 s (IC90 0,1146–0,1404); maf → langgraph −0,1410 s
-(IC90 −0,1455 a −0,1377). Neste cenário o DDS legado é **mais rápido que o maf**.
-Dataset: `evidence/exp_offline_forkjoin_2026-12-12/`.
-
-## 7. Cenário `concurrency` (três braços, 120/120 runs)
-
-Métrica: makespan do lote com 4 workflows concorrentes.
-
-| Braço | n | p50 (s) | p95 (s) | média (s) |
-|---|---|---|---|---|
-| langgraph | 30 | 0,4050 | 0,4583 | 0,4139 |
-| maf | 30 | 0,5426 | 0,5875 | 0,5485 |
-| DDS (legado) | 30 | 0,5859 | 0,6661 | 0,5823 |
-
-Δ HL: langgraph → DDS +0,1716 s (IC90 0,1468–0,1899); maf → DDS +0,0356 s
-(IC90 0,0142–0,0533). Dataset: `evidence/exp_offline_concurrency_2026-12-12/`.
+- Adaptadores por braço do ProtocolBench (W4 — dependem da seleção do autor).

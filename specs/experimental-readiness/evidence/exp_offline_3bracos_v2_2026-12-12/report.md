@@ -1,6 +1,6 @@
 # Relatório de campanha (offline)
 
-- Diretório: `/tmp/exp-offline-v2`
+- Diretório: `/tmp/exp-final-seq`
 - Execuções: 120
 - Concluídas: 120
 - Sistemas: dds, langgraph, maf

@@ -1,5 +1,5 @@
 {
-  "campaign_dir": "/tmp/exp-concurrency-v2",
+  "campaign_dir": "/tmp/exp-final-concurrency",
   "runs": 120,
   "completed": 120,
   "systems": [

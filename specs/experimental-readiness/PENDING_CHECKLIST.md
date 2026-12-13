@@ -51,6 +51,7 @@ Estado dos gates (2026-12-12): **26 PASS / 0 FAIL / 9 BLOCKED / 0 NOT_RUN**.
   - Próxima ação: decidir com você se é defeito a corrigir ou se basta o caminho real — e documentar.
 - [ ] **B3 · Backpressure durante o stream** — dono: **eu** · gate FIX12
   - Fato: o orçamento por workflow é avaliado quando o engine lê os outputs no DONE; não é backpressure na chegada.
+  - **2026-12-12: NÃO implementada.** Backpressure na chegada depende de decidir o limite por workflow (A2: `workflow_id` no `TaskOutput` ou aceitar os tetos atuais); sem essa decisão, qualquer implementação alteraria a semântica de descarte de chunks, que hoje é coberta por testes de contiguidade.
 - [x] **B4 · Captura ponta a ponta das requisições dos três braços** — dono: **eu** · gate FIX17 (residual)
   - **2026-12-12:** `capture_proxy.py` + `capture_report.py` + testes (9 verdes). Os três braços foram executados pelo proxy (12 requisições cada) e a comparação por braço não acusou **nenhuma divergência**. Evidência em `evidence/exp_offline_capture_2026-12-12/`.
   - Fato: a fixture compartilhada e o comparador cobrem a forma serializada; falta capturar o corpo HTTP por braço.
@@ -67,6 +68,7 @@ Estado dos gates (2026-12-12): **26 PASS / 0 FAIL / 9 BLOCKED / 0 NOT_RUN**.
 - [x] **B9 · Harness de injeção de falhas offline** — dono: **eu** · gate ER23
   - **2026-12-12:** `baselines/py/baselines/faults.py` + `tests/test_faults.py`; 8 testes verdes na VM .62.
 - [ ] **B10 · Infraestrutura estatística** — dono: **eu** · gate ER24 · depende de **A4**
+  - **2026-12-12: bloqueada em A4** (margens TOST pré-registradas e aprovação do orientador). O `baselines.analysis` já calcula HL e TOST com margem default de ±20 ms, que **não** está pré-registrada e por isso não sustenta afirmação de equivalência.
 - [x] **B11 · Sincronizar `specs/experimental-readiness/` para a VM** — dono: **eu**
   - **2026-12-12:** `vm_sync.py` copia também `specs/experimental-readiness/evidence`.
   - Fato: o `vm_sync.py` copia `specs/frontier-dag-luna/` mas não `specs/experimental-readiness/` (onde está a fixture de paridade).

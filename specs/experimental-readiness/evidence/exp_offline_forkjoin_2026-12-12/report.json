@@ -1,5 +1,5 @@
 {
-  "campaign_dir": "/tmp/exp-forkjoin",
+  "campaign_dir": "/tmp/exp-final-forkjoin",
   "runs": 120,
   "completed": 120,
   "systems": [

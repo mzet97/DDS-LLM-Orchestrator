@@ -1,5 +1,5 @@
 {
-  "campaign_dir": "/tmp/exp-offline-v2",
+  "campaign_dir": "/tmp/exp-final-seq",
   "runs": 120,
   "completed": 120,
   "systems": [

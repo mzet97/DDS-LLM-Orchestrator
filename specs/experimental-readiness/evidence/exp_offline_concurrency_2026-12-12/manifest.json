@@ -1,5 +1,5 @@
 {
-  "created_utc": "2026-12-12T22:13:45.225675+00:00",
+  "created_utc": "2026-12-13T02:30:16.767983+00:00",
   "scenario": "concurrency",
   "systems": [
     "langgraph",
@@ -18,5 +18,6 @@
   "dds_domain": 79,
   "python": "3.12.3",
   "prompts_dir": "/home/agent/frontier-verify/src/rust/baselines/py/baselines/prompts",
-  "provider": "llama"
+  "provider": "llama",
+  "dds_output_bytes_peak": 84960
 }
