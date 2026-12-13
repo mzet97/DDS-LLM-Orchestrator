@@ -21,7 +21,8 @@ jobs:
   quality:
     name: Format, Clippy, workspace all-features
     runs-on: ubuntu-latest
-    timeout-minutes: 180
+    # ws_clippy.sh + ws_test.sh no mesmo job: ~110 min so no clippy em runner frio.
+    timeout-minutes: 300
     env:
       # Sem debug info: o gate por crate cabe no tempo do runner (com debug o
       # build do workspace passa de 60 min no runner).

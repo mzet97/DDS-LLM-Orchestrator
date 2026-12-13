@@ -19,7 +19,9 @@ jobs:
   rust:
     name: "fmt, clippy por crate e testes (por crate)"
     runs-on: ubuntu-latest
-    timeout-minutes: 180
+    # O gate por crate (clippy + testes em 46 configuracoes) leva ~110 min so no
+    # clippy em runner frio; 300 min dao folga para o run completo.
+    timeout-minutes: 300
     steps:
       - uses: actions/checkout@v4
 
