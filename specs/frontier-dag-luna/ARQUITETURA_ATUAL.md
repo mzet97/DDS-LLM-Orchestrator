@@ -1,23 +1,27 @@
 # Arquitetura atual do DDS-LLM-Orchestrator — caminho cloud-only
 
-**Data:** 2026-12-09 · **Branch:** `candidate/cloud-only-2026-12` (`7d90d6d`) · **Gates:** 22 PASS / 0 FAIL / 2 BLOCKED (G19, G20)
+**Data:** 2026-12-13 · **Branch:** `candidate/cloud-only-2026-12` · **Adequação Cloud-Native DDS-First (Fases 0–5)**
 
-Este documento descreve a arquitetura **vigente** do caminho ativo (cloud-only via OpenRouter), com diagramas de sequência e o mapa de testes. Fontes: código em `src/rust/crates/`, `README_CLOUD_ONLY.md`, `AGENTS.md`, `CLOUD_MIGRATION_GATES.json`, `PROMOTION_STATE.json` e as evidências em `specs/frontier-dag-luna/evidence/`.
+Este documento descreve a arquitetura **vigente** (**Cloud-Native Distributed Agentic Architecture**): coordenação *data-centric* via Eclipse CycloneDDS, runtime principal em Rust, planejamento via **GPT Luna** (*Intelligence Plane*), inferência em nuvem via **`llm-gateway`** (*Cloud Inference Plane* sobre overlay `CloudInferenceV2`), ferramentas externas via **`mcp-gateway`** (cliente MCP JSON-RPC 2.0 sobre `ToolCall.Request`) e governança **`deny-by-default`** (`policy-engine` v4).
 
-O que **não** está no escopo: o runtime Python legado (referência funcional), o caminho `llama.cpp`/GGUF (arquivado, exige `--allow-local-inference`) e o Studio além do necessário para o inventário de crates.
+Componentes **descontinuados (`DEPRECATED`)**: Laya, `llama.cpp`, ponte C++ DDS, modelos GGUF e inferência local própria. O `det-responder` permanece estritamente como **instrumento experimental determinístico offline**.
 
 ---
 
-## 1. Camadas e crates (25 no workspace)
+## 1. Camadas, crates (26 no workspace) e matriz de maturidade
 
-| camada | crates | papel |
-|---|---|---|
-| **Contrato e dados** | `dds-contract`, `dds-dataspace`, `orch-common` | tipos gerados do IDL + perfis de QoS; readers/writers, caches e espaços v1/v2/v3; tipos e instrumentação compartilhados |
-| **Caminho ativo** | `openrouter`, `luna-planner`, `workflow-engine`, `frontier-runtime`, `agent` | gateway cloud; planejador de fronteira; engine da fase 900; runtime `luna-run`; agente que clama tasks e faz a inferência |
-| **Borda e integração** | `client`, `llm-gateway`, `mcp-gateway`, `context-store`, `policy-engine`, `decision-router`, `frontier-openai`, `det-responder` | cliente DDS; gateway multi-provedor (legado); ferramentas MCP com governança; contexto conversacional; políticas; roteador de decisão; cliente da Responses API (research-only); respondedor determinístico de benchmark |
-| **Operação e observação** | `orchestrator`, `observability`, `benchmarks`, `control-panel`, `qos-nfcm` | orquestrador HTTP/scheduler; sink JSONL e coletores QoS/Trace; carga E1–E5/OP1–OP4; painel local (fase 910); seleção fuzzy de QoS (legado) |
-| **Studio (fase 800)** | `orchestrator-studio`, `studio-core`, `studio-node`, `studio-ssh` | desktop egui; domínio administrativo; nó local com log idempotente; bridge SSH |
-| **Interop** | `spike-interop` | spike Rust↔Python↔C++ via DDS (fase 0b) |
+| Plano | Crates | Papel | Maturidade |
+|---|---|---|---|
+| **Data Plane** | `dds-contract`, `dds-dataspace`, `orch-common` | 19 tópicos canônicos + overlays `WorkflowPlanning` v1/v2/v3 + **`CloudInferenceV2`** (`LLM.CloudRequest/Result/Error`, `LLM.ProviderStatus`); `DataSpaceApi` (`DataSpace` CycloneDDS + `InMemoryDataSpace`) | `VALIDATED` |
+| **Intelligence Plane** | `luna-planner`, `decision-router`, `frontier-openai` | **GPT Luna**: parser de tags, `workflow-request` v1/v2, `tool_catalog` (`--tools-file`), compilador v2 (resolve `tier → model_id` pelo catálogo Rust), diagnósticos estruturados de rejeição | `IMPLEMENTED` / `EXPERIMENTAL` |
+| **Control Plane** | `orchestrator`, `workflow-engine`, `frontier-runtime` | Supervisão/reaper DDS-first, validação determinística de DAGs, journal SQLite, `luna-run` (fail-closed com `--calibration-pin` e `--tools-file`) | `VALIDATED` |
+| **Execution Plane** | `agent` | Claim distribuído, `--engine dds-gateway` (DDS-first via `llm-gateway` com streaming + `TurnModel`), `--engine cloud` (ablation/direto), `tool_loop.rs` sobre `ToolCall.Request` | `IMPLEMENTED` / `VALIDATED` |
+| **Cloud Inference Plane** | `llm-gateway`, `openrouter` | Binário/serviço `llm-gateway` (DDS ↔ OpenRouter) com `DistributedPolicy` fail-closed, rate-limit, circuit breaker, cache determinístico seguro e `Ledger` SQLite | `IMPLEMENTED` / `VALIDATED` |
+| **Tools / MCP** | `mcp-gateway` | Cliente MCP real (JSON-RPC 2.0 stdio), descoberta dinâmica via `tools/list`, claim permanente por `call_id`, governança fail-closed | `VALIDATED` |
+| **Governance Plane** | `policy-engine` | `DistributedPolicy` compartilhada fail-closed, `PolicyDocument` **`deny-by-default`**, `policies.json` v4 (*cloud-only*, sem provedores locais, `CONFIDENTIAL` bloqueado em nuvem pública) | `VALIDATED` |
+| **Observability & Memory** | `observability`, `context-store` | `TraceCollector` com correlação completa (`trace_id`/`task_id`/`request_id`/`agent_id`/`component_id`), eventos `PLANNER_*`/`LLM_GATEWAY_*`, `CostTracker` (reportado/estimado/desconhecido), journal JSONL | `IMPLEMENTED` |
+| **Interaction & Management** | `client`, `control-panel`, `orchestrator-studio`, `studio-core`, `studio-node`, `studio-ssh` | CLIs (`submit_one`, `wf_run`, `e2e_bench`), painel local cloud-native (`policy_engine`, `llm_gateway`, `mcp_gateway`, `observability`, sem `llama_server`) e Studio desktop | `IMPLEMENTED` / `PARTIAL` |
+| **Experimentação & Legado** | `det-responder`, `benchmarks`, `spike-interop`, `qos-nfcm` | Backend determinístico offline, `dds-bench`, interop XCDR; `qos-nfcm` mantido exclusivamente como `LEGACY` (reprodução histórica) | `VALIDATED` / `LEGACY` |
 
 ---
 

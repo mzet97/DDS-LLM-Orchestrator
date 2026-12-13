@@ -29,12 +29,15 @@ pub fn get_presets() -> Vec<Preset> {
         },
         Preset {
             id: "full-rust".into(),
-            name: "Full Rust".into(),
-            description: "Orquestrador + studio-node + llama-server + 2 agentes.".into(),
+            name: "Full Cloud-Native Rust".into(),
+            description: "Orquestrador + policy-engine + llm-gateway + mcp-gateway + observability + studio-node + 2 agentes.".into(),
             services: vec![
                 "orchestrator".into(),
+                "policy_engine".into(),
+                "llm_gateway".into(),
+                "mcp_gateway".into(),
+                "observability".into(),
                 "studio_node".into(),
-                "llama_server".into(),
             ],
             agent_ids: vec!["agent-full-1".into(), "agent-full-2".into()],
         },
@@ -59,7 +62,7 @@ pub fn resolve_preset_services(
         resolved.insert(name.clone(), svc.clone());
     }
     for agent_id in &preset.agent_ids {
-        let engine = std::env::var("CP_AGENT_ENGINE").unwrap_or_else(|_| "dds".into());
+        let engine = std::env::var("CP_AGENT_ENGINE").unwrap_or_else(|_| "dds-gateway".into());
         let svc = agent_service(cfg, agent_id, &engine, 1);
         resolved.insert(svc.name.clone(), svc);
     }

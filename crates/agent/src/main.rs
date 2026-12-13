@@ -1,14 +1,15 @@
-//! # Agent — 1º alvo da migração (maior ROI)
+//! # Agent — Execution Plane (Rust, DDS-First)
 //!
-//! Substitui `src/orchestrator/agent/` (~2,0k LOC Python): assume tasks PENDING
-//! via DDS (claim com confirmação de ownership), faz a ponte com o llama-server
-//! C++ e faz streaming dos chunks de volta.
+//! Assume tasks `PENDING` via DDS (claim com confirmação de ownership),
+//! executa inferência cloud via `llm-gateway` (`--engine dds-gateway`) ou
+//! OpenRouter direto (`--engine cloud`), aciona ferramentas MCP via
+//! `ToolCall.Request` e publica chunks em `TaskOutput`.
 //!
 //! ## Uso
 //! ```bash
 //! CYCLONEDDS_STATIC=1 cargo run -p agent --features dds -- \
-//!     --agent-id agent-rust-01 --slots 8 --dds-domain 0
-//! # engine mock (sem llama-server):
+//!     --agent-id agent-rust-01 --engine dds-gateway --slots 8 --dds-domain 0
+//! # engine mock (sem provedor externo):
 //! CYCLONEDDS_STATIC=1 cargo run -p agent --features dds -- --engine mock
 //! ```
 
@@ -45,8 +46,8 @@ struct Args {
     #[arg(long, default_value_t = 8)]
     slots: u32,
 
-    /// Model name
-    #[arg(long, default_value = "qwen3.5-0.8b")]
+    /// Model name (default cloud-only; resolvido pelo catálogo no modo DAG)
+    #[arg(long, default_value = "z-ai/glm-5.3")]
     model: String,
 
     /// Specialization (text, vision, embedding, transcription)
@@ -104,8 +105,8 @@ struct Args {
     #[arg(long)]
     tool_telemetry_jsonl: Option<String>,
 
-    /// llama-server HTTP URL (for http engine)
-    #[arg(long, default_value = "http://localhost:8082")]
+    /// URL HTTP do backend determinístico offline (det-responder; alias legado: --llama-url)
+    #[arg(long, alias = "deterministic-url", default_value = "http://localhost:8082")]
     llama_url: String,
 
     /// Restrição de claim: só aceita tasks cujo `target_agent` comece com este

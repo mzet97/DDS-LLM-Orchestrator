@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
-description = "Agente/proxy: assume tasks via DDS e faz ponte com o llama-server C++. 1º alvo da migração."
+description = "Agente Rust do Execution Plane: reivindica tasks via DDS, delega inferência cloud ao llm-gateway (DDS-first) e ferramentas ao mcp-gateway."
 
 [dependencies]
 dds-dataspace = { version = "=0.1.0", path = "../dds-dataspace" }

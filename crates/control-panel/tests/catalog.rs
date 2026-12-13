@@ -13,16 +13,27 @@ fn cfg() -> PanelConfig {
 #[test]
 fn catalog_contains_rust_core_services() {
     let catalog = get_service_catalog(&cfg());
-    for name in ["orchestrator", "studio_node", "llama_server"] {
+    for name in [
+        "orchestrator",
+        "policy_engine",
+        "llm_gateway",
+        "mcp_gateway",
+        "observability",
+        "studio_node",
+    ] {
         let svc = catalog.get(name).expect("servico no catalogo");
         assert_eq!(svc.name, name);
         assert!(!svc.command.is_empty());
-        // Atualização da fase 910: nenhum serviço sobe módulo Python.
+        // Atualização da fase 910/cloud-native: nenhum serviço sobe módulo Python nem llama-server.
         assert!(!svc
             .command
             .iter()
-            .any(|a| a.contains("python") || a.ends_with(".py")));
+            .any(|a| a.contains("python") || a.ends_with(".py") || a.contains("llama-server")));
     }
+    assert!(
+        !catalog.contains_key("llama_server"),
+        "llama_server foi descontinuado na arquitetura cloud-native"
+    );
 }
 
 #[test]

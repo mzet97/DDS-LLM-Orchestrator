@@ -755,8 +755,10 @@ mod tests {
     #[test]
     fn classifies_tool_call_status_from_the_mesh() {
         use dds_contract::generated::dds_llm_orchestrator::ToolCallRequest;
-        let mut call = ToolCallRequest::default();
-        call.status = 0;
+        let mut call = ToolCallRequest {
+            status: 0,
+            ..ToolCallRequest::default()
+        };
         assert_eq!(classify_tool_call(&call), ToolCallState::Pending);
         call.status = 3;
         assert_eq!(classify_tool_call(&call), ToolCallState::Executing);

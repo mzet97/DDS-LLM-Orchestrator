@@ -141,35 +141,95 @@ fn studio_node(cfg: &PanelConfig) -> ServiceDefinition {
     }
 }
 
-fn llama_server(cfg: &PanelConfig) -> ServiceDefinition {
-    let model = std::env::var("LLAMA_MODEL_PATH").unwrap_or_else(|_| {
-        cfg.project_root
-            .join("models/Qwen3.5-0.8B-Q4_K_M.gguf")
-            .display()
-            .to_string()
-    });
+fn llm_gateway(cfg: &PanelConfig) -> ServiceDefinition {
     ServiceDefinition {
-        name: "llama_server".into(),
-        display_name: "Llama Server".into(),
-        description: "Servidor llama.cpp local (binario C++).".into(),
-        category: "llm_backend".into(),
+        name: "llm_gateway".into(),
+        display_name: "LLM Gateway (Cloud DDS)".into(),
+        description: "Fronteira DDS -> provedores cloud (OpenRouter) com governanca fail-closed e ledger.".into(),
+        category: "cloud_inference".into(),
         command: vec![
-            bin("llama-server", "LLAMA_SERVER_BIN"),
-            "-m".into(),
-            model,
-            "--port".into(),
-            "8080".into(),
-            "-c".into(),
-            "4096".into(),
-            "-ngl".into(),
-            "99".into(),
+            bin("llm-gateway", "CP_LLM_GATEWAY_BIN"),
+            "--dds-domain".into(),
+            cfg.default_dds_domain.to_string(),
         ],
-        cwd: cfg.project_root.join("src/llama_cpp"),
+        cwd: cfg.project_root.join("src/rust"),
+        env: BTreeMap::new(),
+        auto_restart: false,
+        depends_on: vec!["policy_engine".into()],
+        tags: vec!["dds".into(), "cloud".into(), "rust".into()],
+        overridable_args: BTreeMap::from([(
+            "dds_domain".into(),
+            OverrideValue::Int(cfg.default_dds_domain as i64),
+        )]),
+    }
+}
+
+fn policy_engine(cfg: &PanelConfig) -> ServiceDefinition {
+    ServiceDefinition {
+        name: "policy_engine".into(),
+        display_name: "Policy Engine (Governance)".into(),
+        description: "Motor de politicas deny-by-default distribuido via Security.PolicySnapshot.".into(),
+        category: "governance".into(),
+        command: vec![
+            bin("policy-engine", "CP_POLICY_ENGINE_BIN"),
+            "--dds-domain".into(),
+            cfg.default_dds_domain.to_string(),
+        ],
+        cwd: cfg.project_root.join("src/rust"),
         env: BTreeMap::new(),
         auto_restart: false,
         depends_on: vec![],
-        tags: vec!["llm".into(), "cpp".into(), "gpu".into()],
-        overridable_args: BTreeMap::new(),
+        tags: vec!["dds".into(), "governance".into(), "rust".into()],
+        overridable_args: BTreeMap::from([(
+            "dds_domain".into(),
+            OverrideValue::Int(cfg.default_dds_domain as i64),
+        )]),
+    }
+}
+
+fn mcp_gateway(cfg: &PanelConfig) -> ServiceDefinition {
+    ServiceDefinition {
+        name: "mcp_gateway".into(),
+        display_name: "MCP Gateway (Tools)".into(),
+        description: "Cliente MCP (JSON-RPC stdio) sobre ToolCall.Request com politica fail-closed.".into(),
+        category: "tools".into(),
+        command: vec![
+            bin("mcp-gateway", "CP_MCP_GATEWAY_BIN"),
+            "--dds-domain".into(),
+            cfg.default_dds_domain.to_string(),
+        ],
+        cwd: cfg.project_root.join("src/rust"),
+        env: BTreeMap::new(),
+        auto_restart: false,
+        depends_on: vec!["policy_engine".into()],
+        tags: vec!["dds".into(), "mcp".into(), "rust".into()],
+        overridable_args: BTreeMap::from([(
+            "dds_domain".into(),
+            OverrideValue::Int(cfg.default_dds_domain as i64),
+        )]),
+    }
+}
+
+fn observability(cfg: &PanelConfig) -> ServiceDefinition {
+    ServiceDefinition {
+        name: "observability".into(),
+        display_name: "Observability Collector".into(),
+        description: "Coletor distribuido de Execution.Trace e QoS.* em JSONL.".into(),
+        category: "observability".into(),
+        command: vec![
+            bin("observability", "CP_OBSERVABILITY_BIN"),
+            "--dds-domain".into(),
+            cfg.default_dds_domain.to_string(),
+        ],
+        cwd: cfg.project_root.join("src/rust"),
+        env: BTreeMap::new(),
+        auto_restart: false,
+        depends_on: vec![],
+        tags: vec!["dds".into(), "observability".into(), "rust".into()],
+        overridable_args: BTreeMap::from([(
+            "dds_domain".into(),
+            OverrideValue::Int(cfg.default_dds_domain as i64),
+        )]),
     }
 }
 
@@ -211,10 +271,17 @@ pub fn agent_service(
     }
 }
 
-/// Catálogo base de serviços singleton.
+/// Catálogo base de serviços singleton (arquitetura cloud-native DDS-first).
 pub fn get_service_catalog(cfg: &PanelConfig) -> BTreeMap<String, ServiceDefinition> {
     let mut map = BTreeMap::new();
-    for svc in [orchestrator(cfg), studio_node(cfg), llama_server(cfg)] {
+    for svc in [
+        orchestrator(cfg),
+        policy_engine(cfg),
+        llm_gateway(cfg),
+        mcp_gateway(cfg),
+        observability(cfg),
+        studio_node(cfg),
+    ] {
         map.insert(svc.name.clone(), svc);
     }
     map
