@@ -28,7 +28,7 @@ for dir in crates/*/; do
   rc=$?
   echo "$out" | tail -n 12
   if [ "$rc" -ne 0 ]; then
-    if echo "$out" | grep -qE "$ENV_RE"; then
+    if grep -qE "$ENV_RE" <<<"$out"; then
       echo "BLOQUEADO (ambiente): $c (default)"
       env_blocked=$((env_blocked + 1))
     else
@@ -43,7 +43,7 @@ for dir in crates/*/; do
     rc=$?
     echo "$out" | tail -n 12
     if [ "$rc" -ne 0 ]; then
-      if echo "$out" | grep -qE "$ENV_RE"; then
+      if grep -qE "$ENV_RE" <<<"$out"; then
         echo "BLOQUEADO (ambiente): $c (dds)"
         env_blocked=$((env_blocked + 1))
       else
@@ -61,7 +61,7 @@ for dir in crates/*/; do
     rc=$?
     echo "$out" | tail -n 12
     if [ "$rc" -ne 0 ]; then
-      if echo "$out" | grep -qE "$ENV_RE"; then
+      if grep -qE "$ENV_RE" <<<"$out"; then
         echo "BLOQUEADO (ambiente): $c (research-openai)"
         env_blocked=$((env_blocked + 1))
       else

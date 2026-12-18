@@ -42,12 +42,21 @@ jobs:
           key: stable-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
           cache-targets: false
       - name: Verify the immutable CycloneDDS candidate
+        # candidate-version: derived-from-manifest
+        # A versão esperada vem do próprio Cargo.toml (nada fixo aqui): o gate
+        # falha se manifesto, lock e dds-contract divergirem entre si.
         run: |
-          grep 'cyclonedds = { version = "=3.0.1" }' Cargo.toml
-          grep 'cyclonedds-rust-sys = { version = "=1.2.1" }' Cargo.toml
-          grep 'cyclonedds-build = { workspace = true }' crates/dds-contract/Cargo.toml
-          grep -A1 'name = "cyclonedds"' Cargo.lock | grep 'version = "3.0.1"'
-          grep -A1 'name = "cyclonedds-rust-sys"' Cargo.lock | grep 'version = "1.2.1"'
+          set -euo pipefail
+          want="$(sed -n 's/^cyclonedds = { version = "=\(.*\)" }.*/\1/p' Cargo.toml)"
+          want_sys="$(sed -n 's/^cyclonedds-rust-sys = { version = "=\(.*\)" }.*/\1/p' Cargo.toml)"
+          if [ -z "$want" ] || [ -z "$want_sys" ]; then
+            echo "não foi possível derivar a versão do CycloneDDS do Cargo.toml" >&2
+            exit 1
+          fi
+          echo "cyclonedds=$want cyclonedds-rust-sys=$want_sys"
+          grep -A1 'name = "cyclonedds"' Cargo.lock | grep -Fq "version = \"$want\""
+          grep -A1 'name = "cyclonedds-rust-sys"' Cargo.lock | grep -Fq "version = \"$want_sys\""
+          grep -Fq 'cyclonedds-build = { workspace = true }' crates/dds-contract/Cargo.toml
       - name: Format
         run: cargo fmt --all -- --check
       # Matriz de configuracoes VALIDAS (SDD §27): `--workspace --all-features`

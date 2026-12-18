@@ -200,8 +200,7 @@ impl CostTracker {
 
     /// Registra custo reportado pelo provedor em micro-USD.
     pub fn record_reported_microusd(&self, micro_usd: u64) {
-        self.total_micro_usd
-            .fetch_add(micro_usd, Ordering::Relaxed);
+        self.total_micro_usd.fetch_add(micro_usd, Ordering::Relaxed);
         self.count.fetch_add(1, Ordering::Relaxed);
     }
 

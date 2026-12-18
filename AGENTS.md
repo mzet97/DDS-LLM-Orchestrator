@@ -6,8 +6,8 @@ e honestidade. Este arquivo é o seu manual.
 
 ## Rastreabilidade (2026-10-04)
 - Estado vivo do projeto: **`notes.md` na raiz do workspace** (`../../notes.md`, Parte I). Auditoria crate-a-crate deste workspace: `THESIS_RUST_WORKSPACE_REPORT.md` na raiz.
-- Correção datada ao §4 abaixo: "dependência Git fixada por `rev`" está **stale** — desde T-814/T-815/patch `9c399bf` o binding vem do **crates.io pinado** `cyclonedds = "=3.0.1"` / `cyclonedds-rust-sys = "=1.2.1"` (sem `[patch]`; congelado pelo teste `t809_reproducibility.rs`).
-- Estado dos branches: `studio/phase-800-node` está **17 commits à frente de `main`** (todo o Studio existe só no branch); fase 700 com **T-814 aberta** (gate final/prerelease/REPORT); `README.md` ainda diz "14 members" (são 18).
+- Correção datada ao §4 abaixo: "dependência Git fixada por `rev`" está **stale** — desde T-814/T-815/patch `9c399bf` o binding vem do **crates.io pinado** `cyclonedds = "=3.1.2"` / `cyclonedds-rust-sys = "=1.2.2"` (sem `[patch]`; congelado pelo teste `t809_reproducibility.rs`).
+- Estado dos branches: o trabalho corrente está em `candidate/cloud-only-2026-12`; fase 700 com **T-814 aberta** (gate final/prerelease/REPORT); `README.md` ainda diz "14 members" (são **26**).
 
 ## 0. Antes de qualquer coisa (toda sessão)
 1. Leia `specs/CONSTITUTION.md` (regras não-negociáveis).
@@ -59,7 +59,7 @@ cargo run -p cyclonedds-idlc -- --input /path/to/main/project/src/llama_cpp/dds/
   --output-dir crates/dds-contract/src/generated/   # caminho exato: ver specs/000-dds-contract
 ```
 - **DDS em teste:** rode com domínio ≤ 232. Isole domínios por teste para não cruzar tráfego.
-- A crate `cyclonedds` é dependência Git fixada por `rev` em `Cargo.toml`/`Cargo.lock` (não path dep deste worktree).
+- A crate `cyclonedds` vem do **crates.io pinado** (`=3.1.2`; `cyclonedds-rust-sys =1.2.2`) em `Cargo.toml`/`Cargo.lock` — sem `[patch]` e sem path dep deste worktree (congelado por `t809_reproducibility.rs`).
 - **⚠️ Ambiente SMB/CIFS (o repo está num mount `smb2` que NÃO suporta symlink).** Por padrão o
   `cyclonedds-rust-sys` compila o CycloneDDS como **.so compartilhada**, e o CMake cria symlinks
   de versão (`libddsc.so.11 → .so.11.0.0`) que **falham no SMB** → o build C aborta. Use SEMPRE

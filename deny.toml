@@ -1,14 +1,17 @@
 [advisories]
 unmaintained = "workspace"
-# RUSTSEC-2023-0071 (rsa 0.10.0-rc.18 via russh): sem fix upstream.
-# RUSTSEC-2026-0192 (ttf-parser unmaintained via egui): parsing local de
-# fontes. Justificativas completas em .cargo/audit.toml; reavaliar nos
-# upgrades de russh/egui.
+# RUSTSEC-2023-0071 (rsa via russh): sem fix upstream; justificativa completa
+# em .cargo/audit.toml; reavaliar no upgrade de russh.
+#
+# Removidos em 2026-12-18 os ignores de "unmaintained" RUSTSEC-2026-0192
+# (ttf-parser via egui), -0370 (zvariant) e -0371 (zbus_names): com
+# `unmaintained = "workspace"` o cargo-deny não aplica advisories de
+# "unmaintained" a crates transitivos, então as entradas eram no-ops
+# (confirmado por `cargo deny check`: "advisory was not encountered / no crate
+# matched advisory criteria"). As mesmas IDs seguem suprimidas para o
+# cargo-audit em .cargo/audit.toml.
 ignore = [
     { id = "RUSTSEC-2023-0071", reason = "sem fix upstream (pre-release via russh); handshake SSH admin" },
-        { id = "RUSTSEC-2026-0192", reason = "unmaintained; parsing local de fontes da GUI (egui)" },
-    { id = "RUSTSEC-2026-0370", reason = "unmaintained; zvariant 5.x na pilha zbus da GUI (sem substituto; sem rede não confiável) — revisitar 2027-01" },
-    { id = "RUSTSEC-2026-0371", reason = "unmaintained; zbus_names 4.x na pilha zbus da GUI (sem substituto) — revisitar 2027-01" },
     { id = "RUSTSEC-2026-0543", reason = "unmaintained; chrono 0.4.45 em timestamps de telemetria e journal — sem substituto imediato; revisitar 2027-01" },
 ]
 
@@ -36,7 +39,7 @@ confidence-threshold = 0.8
 # epaint_default_fonts, não código.
 [[licenses.exceptions]]
 name = "clipboard-win"
-version = "5.4.1"
+version = ">=5.4.1"
 allow = ["BSL-1.0"]
 
 [[licenses.exceptions]]

@@ -363,6 +363,11 @@ todos os `main.rs`, o que ficou fora do orçamento de tempo desta sessão.
   (nenhum profiler de memória rodou — `heaptrack`/`DHAT` não foram executados), só de
   corretude (teste de aceite de 1000 chunks, 0 gaps) — item de medição de magnitude
   permanece em aberto.
+  - **Atualização 2026-12-18:** a medição foi feita. DHAT (`dhat_cache_profile`, 2048 chunks)
+    = 973.824 bytes em 9.272 blocos, com 1.112 bytes em 4 blocos no fim (zero vazamento);
+    Criterion `write_loan` no Windows deu `task_output_write_copy` 2,08 µs vs
+    `task_output_write_loan_zero_copy` 2,10 µs — o caminho zero-copy **não** mostra ganho
+    neste bench (que inclui a construção do payload dentro do `b.iter()`).
 - **Trocar hasher do `DashMap` para `ahash`:** baixo risco, mas também sem medição de
   throughput antes/depois — vai para o plano como P2, não implementado agora (a etapa 6 do
   processo exige medição antes/depois antes de aceitar).
@@ -373,3 +378,8 @@ todos os `main.rs`, o que ficou fora do orçamento de tempo desta sessão.
   disponível/pré-configurada para rodar contra um sistema DDS ao vivo dentro do tempo desta
   sessão (exigiria subir `llama-server` + múltiplos agentes reais). Documentado como gap de
   reprodutibilidade — ver Plano, item sobre harness de benchmark.
+  - **Atualização 2026-12-18:** `perf stat`/`perf record` rodaram na VM `.62` contra os benches
+    da lib (`cdr_serialize_pose`: branch-misses 0,76%, L1-dcache-load-misses 0,29%); `samply`
+    está instalado no Windows. `tokio-console` e `flamegraph` seguem não usados. O perfil de um
+    bench Criterion é dominado pelo próprio harness (KDE + rayon), então medir o hot path
+    exige driver dedicado.
