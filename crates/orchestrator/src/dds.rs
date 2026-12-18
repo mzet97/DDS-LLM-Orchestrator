@@ -449,21 +449,42 @@ impl OrchestratorDds {
         stale_after: Duration,
         check_every: Duration,
     ) -> tokio::task::JoinHandle<()> {
+        const BASE_BACKOFF_MS: u64 = 1_000;
+        const MAX_BACKOFF_MS: u64 = 30_000;
         let this = Arc::clone(self);
         tokio::spawn(async move {
             let mut stream = Box::pin(this.dataspace.stream_agent_states());
             let mut interval = tokio::time::interval(check_every);
+            // P1-6 (review 2026-12-18): antes, `None` no stream encerrava o
+            // monitor PARA SEMPRE — e junto com ele os três reapers, que rodam
+            // nesta mesma task (o `break` saía do laço). Agora o stream é
+            // recriado com backoff, no mesmo padrão de `spawn_cache_feeders`;
+            // enquanto o stream está morto a branch fica desabilitada, mas o
+            // tick dos reapers continua rodando.
+            let mut backoff_ms = BASE_BACKOFF_MS;
+            let mut retry_at: Option<tokio::time::Instant> = None;
             loop {
+                if retry_at.is_some_and(|at| tokio::time::Instant::now() >= at) {
+                    tracing::info!("stream AgentRegistry recriado (supervisão P1-6)");
+                    stream = Box::pin(this.dataspace.stream_agent_states());
+                    retry_at = None;
+                }
                 tokio::select! {
-                    maybe_state = stream.next() => {
+                    maybe_state = stream.next(), if retry_at.is_none() => {
                         match maybe_state {
                             Some(state) => {
+                                backoff_ms = BASE_BACKOFF_MS; // amostra saudável
                                 this.last_seen.insert(state.agent_id.clone(), std::time::Instant::now());
                                 this.registry.upsert((*state).clone());
                             }
                             None => {
-                                tracing::warn!("stream AgentRegistry encerrado");
-                                break;
+                                tracing::error!(
+                                    backoff_ms,
+                                    "stream AgentRegistry terminou — recriando com backoff (P1-6)"
+                                );
+                                retry_at = Some(tokio::time::Instant::now()
+                                    + Duration::from_millis(backoff_ms));
+                                backoff_ms = (backoff_ms * 2).min(MAX_BACKOFF_MS);
                             }
                         }
                     }
