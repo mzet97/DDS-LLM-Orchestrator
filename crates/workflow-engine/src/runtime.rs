@@ -128,6 +128,13 @@ pub struct RuntimeConfig {
     /// chaveado por `task_id` (tetos por task e por processo, FIX12 no
     /// cache); o limite por workflow vive aqui, que conhece task → workflow.
     pub max_workflow_output_bytes: u64,
+    /// Janela mínima de relógio após observar `TS_DONE` sem stream completo
+    /// antes de declarar falha tipada (`NoFinalChunk` / buraco). Evita que
+    /// rajadas de wakeups sub-milissegundo (ex.: replay TransientLocal de
+    /// tasks antigas no domínio) queimem `OUTPUT_WAIT_TICKS` em <1 ms antes
+    /// de o `TaskOutput` final chegar pelo outro tópico DDS.
+    /// Default `Duration::ZERO` preserva testes síncronos baseados em ticks.
+    pub output_wait_min_elapsed: std::time::Duration,
 }
 
 impl Default for RuntimeConfig {
@@ -142,6 +149,7 @@ impl Default for RuntimeConfig {
             planner_call_microunits: 1,
             max_prompt_bytes: 65_536,
             max_workflow_output_bytes: 256 * 1024 * 1024, // 256 MiB por workflow
+            output_wait_min_elapsed: std::time::Duration::ZERO,
         }
     }
 }
@@ -200,8 +208,8 @@ pub struct EngineRuntime<DS: DataSpaceApi, WS: WorkflowSpaceApi> {
     /// evita re-marcar a cada tick (atividade falsa no timeout global).
     in_doubt_marked: HashSet<String>,
     /// Tasks DONE cujos outputs ainda não chegaram ao cache (tópico
-    /// diferente do `Tasks`): contagem de ticks observados sem output.
-    empty_outputs: HashMap<String, u32>,
+    /// diferente do `Tasks`): contagem de ticks observados + instante inicial.
+    empty_outputs: HashMap<String, (u32, std::time::Instant)>,
     /// Maior `retry_count` já observado por `task_id` (O-4b): um DONE com
     /// `retry_count` menor é resultado de tentativa obsoleta.
     seen_retry: HashMap<String, u32>,
@@ -862,28 +870,38 @@ impl<DS: DataSpaceApi, WS: WorkflowSpaceApi> EngineRuntime<DS, WS> {
                     // chunks, e o cache pode entregá-los fora de ordem. Sem
                     // nova tentativa o artefato ficaria VAZIO ou TRUNCADO.
                     let content = match assemble_task_output_from(&outputs, seq_base) {
-                        Ok(c) => c,
+                        Ok(c) => {
+                            self.empty_outputs.remove(&task_id);
+                            c
+                        }
                         Err(why) => {
-                            let n = {
-                                let e = self.empty_outputs.entry(task_id.clone()).or_insert(0);
-                                *e += 1;
-                                *e
+                            let (n, elapsed) = {
+                                let e = self
+                                    .empty_outputs
+                                    .entry(task_id.clone())
+                                    .or_insert_with(|| (0, std::time::Instant::now()));
+                                e.0 = e.0.saturating_add(1);
+                                (e.0, e.1.elapsed())
                             };
-                            if n < OUTPUT_WAIT_TICKS {
-                                tracing::warn!(
-                                    task_id,
-                                    n,
-                                    reason = ?why,
-                                    "DONE sem stream completo no cache; nova tentativa no proximo tick"
-                                );
+                            if n < OUTPUT_WAIT_TICKS || elapsed < self.cfg.output_wait_min_elapsed {
+                                if n <= 3 || n % 20 == 0 {
+                                    tracing::warn!(
+                                        task_id,
+                                        n,
+                                        elapsed_ms = elapsed.as_millis() as u64,
+                                        reason = ?why,
+                                        "DONE sem stream completo no cache; nova tentativa no proximo tick"
+                                    );
+                                }
                                 continue;
                             }
                             // T-820-11: nunca gravar artefato vazio/truncado —
-                            // depois do orçamento de ticks é FALHA TIPADA.
+                            // depois do orçamento de ticks + janela mínima é FALHA TIPADA.
                             tracing::error!(
                                 task_id,
                                 reason = ?why,
-                                ticks = OUTPUT_WAIT_TICKS,
+                                ticks = n,
+                                elapsed_ms = elapsed.as_millis() as u64,
                                 "stream incompleto; o no falha em vez de gravar artefato truncado"
                             );
                             let wfr = self.workflows.get_mut(&wf).expect("wf");
@@ -950,7 +968,12 @@ impl<DS: DataSpaceApi, WS: WorkflowSpaceApi> EngineRuntime<DS, WS> {
                         }
                         Ok(None) => {
                             wfr.terminal = true;
-                            wfr.failed_reason = Some(format!("nó {node} falhou sem retry"));
+                            let detail = task.finish_reason.trim();
+                            wfr.failed_reason = Some(if detail.is_empty() {
+                                format!("nó {node} falhou sem retry")
+                            } else {
+                                format!("nó {node} falhou sem retry: {detail}")
+                            });
                             self.publish_state(&wf, 5).await?;
                             handled += 1;
                         }
@@ -1738,7 +1761,10 @@ pub fn assemble_task_output_from(
     if by_seq.is_empty() {
         return Err(OutputIncomplete::NoFinalChunk);
     }
-    let mut content = String::new();
+    // Pré-aloca o total exato: sem isso o `push_str` cresce por duplicação
+    // (~20 realocações + ~2× memcpy para um stream de 4 MB).
+    let total_len: usize = by_seq.values().map(|o| o.content.len()).sum();
+    let mut content = String::with_capacity(total_len);
     let mut has_final = false;
     // `by_seq` itera em ordem crescente de `seq_num`: o esperado avança a
     // partir da base da tentativa (contiguidade dentro da tentativa).

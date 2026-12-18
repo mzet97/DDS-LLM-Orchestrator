@@ -119,7 +119,7 @@ impl FileEventSink {
             return Ok(());
         }
         let result = (|| {
-            let mut file = OpenOptions::new()
+            let file = OpenOptions::new()
                 .create(true)
                 .append(true)
                 .open(&self.path)
@@ -127,6 +127,11 @@ impl FileEventSink {
                     path: self.path.clone(),
                     source,
                 })?;
+            // P2 (review 2026-12-18): sem `BufWriter`, cada `writeln!` era um
+            // syscall `write` — 50 por flush, e em FS de rede (o workspace está
+            // em SMB) isso é ~50 round-trips. O handle continua sendo aberto a
+            // cada flush (decisão documentada: seguro em FS de rede).
+            let mut file = std::io::BufWriter::new(file);
             for event in buffer.iter() {
                 let line = serde_json::to_string(event)?;
                 writeln!(file, "{line}").map_err(|source| SinkError::Io {
@@ -134,6 +139,10 @@ impl FileEventSink {
                     source,
                 })?;
             }
+            file.flush().map_err(|source| SinkError::Io {
+                path: self.path.clone(),
+                source,
+            })?;
             Ok(buffer.len() as u64)
         })();
         match result {
