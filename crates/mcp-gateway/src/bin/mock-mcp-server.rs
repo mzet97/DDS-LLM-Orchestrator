@@ -20,6 +20,8 @@
 #![forbid(unsafe_code)]
 
 use std::io::{BufRead, Write};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use serde_json::{json, Value};
 
@@ -109,8 +111,16 @@ fn respond_error(output: &mut impl Write, id: &Value, code: i64, message: &str) 
 }
 
 fn main() {
+    // Modo de teste (P0-2 do review de 2026-12-18): servidor que NÃO lê stdin.
+    // Reproduz o servidor MCP travado que enche o pipe e prenderia todos os
+    // chamadores no lock de escrita do gateway.
+    if std::env::args().any(|arg| arg == "--no-drain") {
+        std::thread::sleep(std::time::Duration::from_secs(600));
+        return;
+    }
+
     let stdin = std::io::stdin();
-    let mut stdout = std::io::stdout();
+    let stdout = Arc::new(Mutex::new(std::io::stdout()));
 
     for line in stdin.lock().lines() {
         let Ok(line) = line else { break };
@@ -127,32 +137,52 @@ fn main() {
         match method {
             "initialize" => {
                 if let Some(id) = &id {
-                    respond(&mut stdout, id, initialize_result());
+                    let mut out = stdout.lock().expect("stdout lock");
+                    respond(&mut *out, id, initialize_result());
                 }
             }
             // Notificação: sem resposta.
             "notifications/initialized" => {}
             "tools/list" => {
                 if let Some(id) = &id {
-                    respond(&mut stdout, id, tools_list_result());
+                    let mut out = stdout.lock().expect("stdout lock");
+                    respond(&mut *out, id, tools_list_result());
                 }
             }
             "tools/call" => {
-                if let Some(id) = &id {
+                if let Some(id) = id {
                     let name = message
                         .pointer("/params/name")
                         .and_then(Value::as_str)
-                        .unwrap_or("");
+                        .unwrap_or("")
+                        .to_string();
                     let arguments = message
                         .pointer("/params/arguments")
                         .cloned()
                         .unwrap_or_else(|| json!({}));
-                    respond(&mut stdout, id, tools_call_result(name, &arguments));
+                    let delay_ms = arguments
+                        .get("delay_ms")
+                        .and_then(Value::as_u64)
+                        .unwrap_or(0);
+                    if delay_ms > 0 {
+                        let stdout_clone = Arc::clone(&stdout);
+                        std::thread::spawn(move || {
+                            std::thread::sleep(Duration::from_millis(delay_ms));
+                            let result = tools_call_result(&name, &arguments);
+                            let mut out = stdout_clone.lock().expect("stdout lock");
+                            respond(&mut *out, &id, result);
+                        });
+                    } else {
+                        let result = tools_call_result(&name, &arguments);
+                        let mut out = stdout.lock().expect("stdout lock");
+                        respond(&mut *out, &id, result);
+                    }
                 }
             }
             _ => {
                 if let Some(id) = &id {
-                    respond_error(&mut stdout, id, -32601, "method not found");
+                    let mut out = stdout.lock().expect("stdout lock");
+                    respond_error(&mut *out, id, -32601, "method not found");
                 }
             }
         }

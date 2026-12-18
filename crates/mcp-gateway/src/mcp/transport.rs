@@ -138,6 +138,67 @@ impl StdioTransport {
             stdout: BufReader::new(stdout),
         })
     }
+
+    /// Divide o transporte stdio em metades independentes de escrita e leitura
+    /// (+ handle do processo filho), permitindo multiplexação JSON-RPC 2.0
+    /// concorrente sem segurar um mutex global durante toda a espera da resposta.
+    pub fn into_split(self) -> Result<(StdioWriter, StdioReader, Child), McpError> {
+        let stdin = self.stdin.ok_or(McpError::Eof)?;
+        Ok((
+            StdioWriter { stdin },
+            StdioReader {
+                stdout: self.stdout,
+            },
+            self.child,
+        ))
+    }
+}
+
+/// Metade de escrita (`stdin`) de um [`StdioTransport`] dividido.
+pub struct StdioWriter {
+    stdin: ChildStdin,
+}
+
+impl StdioWriter {
+    /// Escreve UMA linha JSON delimitada por `\n` e faz flush.
+    ///
+    /// A linha vai inteira (corpo + `\n`) numa única escrita: se a future for
+    /// cancelada no meio, o pipe ficaria com JSON truncado e o próximo
+    /// `send_line` concatenaria nele.
+    pub async fn send_line(&mut self, line: &str) -> Result<(), McpError> {
+        let mut frame = Vec::with_capacity(line.len() + 1);
+        frame.extend_from_slice(line.as_bytes());
+        frame.push(b'\n');
+        self.stdin.write_all(&frame).await?;
+        self.stdin.flush().await?;
+        Ok(())
+    }
+}
+
+/// Metade de leitura (`stdout`) de um [`StdioTransport`] dividido.
+pub struct StdioReader {
+    stdout: BufReader<ChildStdout>,
+}
+
+impl StdioReader {
+    /// Lê a próxima linha JSON não vazia (cancel-safe via `read_until`).
+    pub async fn recv_line(&mut self) -> Result<String, McpError> {
+        loop {
+            let mut buffer = Vec::new();
+            let read = self.stdout.read_until(b'\n', &mut buffer).await?;
+            if read == 0 {
+                return Err(McpError::Eof);
+            }
+            while buffer.last() == Some(&b'\n') || buffer.last() == Some(&b'\r') {
+                buffer.pop();
+            }
+            if buffer.is_empty() {
+                continue;
+            }
+            return String::from_utf8(buffer)
+                .map_err(|error| McpError::Protocol(error.to_string()));
+        }
+    }
 }
 
 impl McpTransport for StdioTransport {

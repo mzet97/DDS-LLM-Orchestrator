@@ -68,3 +68,102 @@ async fn programa_inexistente_vira_erro_de_spawn() {
         "veio {erro}"
     );
 }
+
+/// P0-2 (review 2026-12-18): um servidor MCP que para de ler stdin enchia o
+/// pipe e deixava **todo** chamador concorrente preso em `writer.lock().await`
+/// para sempre — sem timeout, sem erro e sem log. Agora a escrita tem timeout
+/// e o filho é encerrado, destravando os chamadores enfileirados.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn servidor_que_nao_le_stdin_nao_trava_o_gateway() {
+    use mcp_gateway::mcp::{McpError, MultiplexedMcpClient, StdioTransport};
+    use serde_json::json;
+
+    let transport = StdioTransport::spawn(
+        env!("CARGO_BIN_EXE_mock-mcp-server"),
+        &["--no-drain".to_string()],
+    )
+    .await
+    .expect("spawn do servidor MCP");
+    let client =
+        MultiplexedMcpClient::from_stdio(transport, Duration::from_secs(2)).expect("from_stdio");
+
+    // Payload grande: estoura o buffer do pipe (~64 KiB) e a escrita bloqueia.
+    let grande = "a".repeat(1_000_000);
+    let t0 = std::time::Instant::now();
+    let resultado = tokio::time::timeout(
+        Duration::from_secs(30),
+        client.call_tool("filesystem_read_file", json!({ "path": grande })),
+    )
+    .await
+    .expect("nao pode travar para sempre");
+    let erro = resultado.expect_err("servidor sem drenar stdin deve falhar");
+    assert!(
+        matches!(erro, McpError::Timeout(_)),
+        "esperava timeout da escrita, veio {erro:?}"
+    );
+    assert!(
+        t0.elapsed() < Duration::from_secs(30),
+        "a falha tem de ser por timeout, nao por travamento"
+    );
+
+    // Chamada seguinte: o filho foi encerrado pelo timeout de ESCRITA, então
+    // falha rápido com `Eof` em vez de herdar o pipe cheio. Exigir `Eof` (e não
+    // `Timeout`) é o que prova que o caminho exercitado foi o da escrita — se
+    // fosse só o timeout de resposta, o cliente continuaria vivo.
+    let segunda = tokio::time::timeout(
+        Duration::from_secs(30),
+        client.call_tool("filesystem_read_file", json!({ "path": "a.txt" })),
+    )
+    .await
+    .expect("segunda chamada nao pode travar")
+    .expect_err("cliente encerrado deve falhar");
+    assert!(
+        matches!(segunda, McpError::Eof),
+        "esperava Eof (filho encerrado pelo timeout de escrita), veio {segunda:?}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn chamadas_concorrentes_multiplexam_fora_de_ordem_no_stdio() {
+    let config = McpServerConfig::new(env!("CARGO_BIN_EXE_mock-mcp-server"))
+        .with_call_timeout(Duration::from_secs(10));
+    let (registry, _client) = connect_registry(&config)
+        .await
+        .expect("conecta no servidor MCP");
+
+    let registry = std::sync::Arc::new(registry);
+    let r1 = std::sync::Arc::clone(&registry);
+    let r2 = std::sync::Arc::clone(&registry);
+
+    let t0 = std::time::Instant::now();
+    let slow = tokio::spawn(async move {
+        let out = r1
+            .dispatch(
+                "filesystem.read_file",
+                r#"{"path":"slow.txt","delay_ms":140}"#,
+            )
+            .await
+            .expect("slow ok");
+        (out, t0.elapsed())
+    });
+    // Pequeno atraso para garantir que a requisição lenta saia primeiro no pipe.
+    tokio::time::sleep(Duration::from_millis(15)).await;
+    let fast = tokio::spawn(async move {
+        let out = r2
+            .dispatch("database.query", r#"{"sql":"SELECT 1","delay_ms":10}"#)
+            .await
+            .expect("fast ok");
+        (out, t0.elapsed())
+    });
+
+    let (slow_res, fast_res) = tokio::join!(slow, fast);
+    let (slow_out, slow_at) = slow_res.expect("join slow");
+    let (fast_out, fast_at) = fast_res.expect("join fast");
+
+    assert_eq!(slow_out, "resultado de filesystem_read_file: slow.txt");
+    assert_eq!(fast_out, "resultado de database_query: SELECT 1");
+    assert!(
+        fast_at < slow_at,
+        "chamada rapida ({fast_at:?}) deveria terminar antes da lenta ({slow_at:?}) sem head-of-line blocking"
+    );
+}
