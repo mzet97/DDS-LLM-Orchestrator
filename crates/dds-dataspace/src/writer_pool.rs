@@ -189,11 +189,11 @@ pub fn make_write_fn(
     agents_writer: DataWriter<AgentState>,
     outputs_writer: DataWriter<TaskOutput>,
 ) -> Result<WriteFn, DataSpaceError> {
-    if tasks_writers.is_empty() {
-        return Err(DataSpaceError::WriteFailed(
-            "make_write_fn: pool de writers de Tasks vazio".into(),
-        ));
-    }
+    // P1-12 (review 2026-12-18): o pool de writers de `Tasks` passou a ser
+    // OPCIONAL — `WriteRequest::Task` não tem chamador em produção e os 64
+    // writers por processo agente pesavam em SEDP/RHC sem uso. Sem pool, a
+    // variante `Task` vira erro tipado no write, em vez de erro na construção.
+    let has_tasks = !tasks_writers.is_empty();
     Ok(Arc::new(move |req| {
         // Match único por valor: cada variante é tratada no próprio braço,
         // sem pré-checagem + `unreachable!`.
@@ -215,6 +215,12 @@ pub fn make_write_fn(
                 }
             },
             WriteRequest::Task(t) => {
+                if !has_tasks {
+                    return Err(DataSpaceError::WriteFailed(
+                        "writer_pool: pool sem writers de Tasks (use new_writer_pool_with_tasks)"
+                            .into(),
+                    ));
+                }
                 let idx = crate::select_task_writer_slot(&t.task_id, tasks_writers.len());
                 match tasks_writers[idx].write(&t) {
                     Ok(()) => Ok(()),

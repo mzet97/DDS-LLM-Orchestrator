@@ -2098,10 +2098,37 @@ impl DataSpace {
 impl DataSpace {
     /// Pool de escrita com writers dedicados (mesmos perfis/strength do DataSpace).
     /// Falível: repassa falha de spawn de `WriterPool::new`.
+    ///
+    /// P1-12 (review 2026-12-18): **sem** o pool de writers de `Tasks`.
+    /// `WriteRequest::Task` não tem chamador em produção, e cada processo
+    /// agente criava 64 writers de `Tasks` aqui + 64 no próprio `DataSpace`
+    /// (128 endpoints num tópico `Ownership::Exclusive`) sem uso. Use
+    /// [`Self::new_writer_pool_with_tasks`] se um dia o claim loop for roteado
+    /// por aqui.
     pub fn new_writer_pool(
         &self,
         n_workers: usize,
         capacity: usize,
+    ) -> Result<writer_pool::WriterPool, api::DataSpaceError> {
+        self.new_writer_pool_inner(n_workers, capacity, false)
+    }
+
+    /// Variante com o pool de writers de `Tasks` (força variada por slot, como
+    /// em `DataSpace::new()`). Só os testes de `writer_pool` exercitam
+    /// `WriteRequest::Task` hoje.
+    pub fn new_writer_pool_with_tasks(
+        &self,
+        n_workers: usize,
+        capacity: usize,
+    ) -> Result<writer_pool::WriterPool, api::DataSpaceError> {
+        self.new_writer_pool_inner(n_workers, capacity, true)
+    }
+
+    fn new_writer_pool_inner(
+        &self,
+        n_workers: usize,
+        capacity: usize,
+        with_tasks: bool,
     ) -> Result<writer_pool::WriterPool, api::DataSpaceError> {
         let s = self.ownership_strength;
         let q_agents = qos::profiles::agent_registry().map_err(err)?;
@@ -2109,10 +2136,14 @@ impl DataSpace {
 
         // Mesmo pool com força variada por slot que `DataSpace::new()` usa —
         // ver `build_tasks_writer_pool`. Sem isso, `WriteRequest::Task`
-        // (hoje só exercido pelos testes de `writer_pool`) reintroduziria o
-        // desbalanceamento de carga entre agentes corrigido nesta sessão,
-        // caso algum refactor futuro passe a rotear o claim loop por aqui.
-        let tw = build_tasks_writer_pool(&self.publisher, &self.tasks_topic, s)?;
+        // reintroduziria o desbalanceamento de carga entre agentes corrigido
+        // nesta sessão, caso algum refactor futuro passe a rotear o claim loop
+        // por aqui.
+        let tw = if with_tasks {
+            build_tasks_writer_pool(&self.publisher, &self.tasks_topic, s)?
+        } else {
+            Vec::new()
+        };
         let aw = DataWriter::with_qos(&self.publisher, &self.agents_topic, Some(&q_agents))
             .map_err(err)?;
         let ow = DataWriter::with_qos(&self.publisher, &self.outputs_topic, Some(&q_outputs))

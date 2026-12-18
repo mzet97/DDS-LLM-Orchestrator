@@ -59,7 +59,7 @@ fn make_task(id: &str) -> Task {
 async fn writer_pool_throughput_5k() {
     let ds_pub = DataSpace::new(DOMAIN, DataSpace::STRENGTH_ORCHESTRATOR).unwrap();
     let ds_sub = DataSpace::new(DOMAIN, DataSpace::STRENGTH_ORCHESTRATOR).unwrap();
-    let pool = ds_pub.new_writer_pool(4, 8_192).expect("spawn do pool");
+    let pool = ds_pub.new_writer_pool_with_tasks(4, 8_192).expect("spawn do pool");
 
     const N: usize = 5000;
     const CACHE_CAP: usize = 2048; // MAX_TASKS_IN_CACHE (cache.rs)
@@ -310,9 +310,10 @@ fn metricas_separam_sucesso_e_falha_de_write() {
     assert_eq!(failed, 4, "falha de write deve contar em failed");
 }
 
-/// T-820-06: `make_write_fn` não panica com pool de writers vazio — devolve
-/// `Err` na construção (antes era panic por indexação no primeiro
-/// `WriteRequest::Task`).
+/// P1-12 (review 2026-12-18): o pool de writers de `Tasks` passou a ser
+/// opcional. Sem pool, `make_write_fn` é aceito e `WriteRequest::Task` vira
+/// erro tipado no write — sem pânico de indexação (o contrato anterior
+/// rejeitava o pool vazio na construção).
 // `DataSpace::new` cria o driver do SharedWaitSet via tokio::spawn — o teste
 // precisa de um runtime (T-820-06).
 #[tokio::test]
@@ -324,11 +325,13 @@ async fn make_write_fn_pool_vazio_falha_sem_panic() {
     let outputs_writer = ds
         .outputs_writer_with(&dds_dataspace::qos::profiles::task_output(None).unwrap())
         .unwrap();
-    let result =
-        dds_dataspace::writer_pool::make_write_fn(Vec::new(), agents_writer, outputs_writer);
-    let err = match result {
-        Ok(_) => panic!("pool vazio deve ser rejeitado na construção"),
-        Err(e) => e,
-    };
-    assert!(err.to_string().contains("vazio"));
+    let write_fn =
+        dds_dataspace::writer_pool::make_write_fn(Vec::new(), agents_writer, outputs_writer)
+            .expect("pool de Tasks vazio é aceito (P1-12)");
+    let err = write_fn(WriteRequest::Task(make_task("sem-pool")))
+        .expect_err("WriteRequest::Task sem pool deve falhar");
+    assert!(
+        err.to_string().contains("sem writers de Tasks"),
+        "veio {err}"
+    );
 }
