@@ -459,6 +459,7 @@ impl BenchmarkDriver {
         let mut n_chunks = 0u32;
         let mut failed: Option<RequestStatus> = None;
         let mut ended_final = false;
+        let mut final_at: Option<Instant> = None;
 
         while let Some(item) = stream.next().await {
             match item {
@@ -472,9 +473,15 @@ impl BenchmarkDriver {
                     }
                     last_chunk = Some(now);
                     n_chunks += 1;
-                    if chunk.is_final {
+                    if chunk.is_final && !ended_final {
                         ended_final = true;
-                        break;
+                        final_at = Some(now);
+                        // Não quebra aqui: o cliente só valida a contiguidade da
+                        // tentativa terminal depois do chunk final (e do DONE) e
+                        // emite `IncompleteStream` como último item. Consumir o
+                        // resto do stream é o que permite observar esse erro; a
+                        // latência é medida no chunk final, então a métrica do E5
+                        // não muda.
                     }
                 }
                 Err(ClientError::Timeout(_)) => {
@@ -489,7 +496,10 @@ impl BenchmarkDriver {
             }
         }
 
-        rec.latency_ms = t0.elapsed().as_secs_f64() * 1000.0;
+        // Latência no chunk final (definição canônica do E5) — o fim do stream
+        // pode incluir a espera pelo DONE e pela validação terminal.
+        let end = final_at.unwrap_or_else(Instant::now);
+        rec.latency_ms = (end - t0).as_secs_f64() * 1000.0;
         rec.ttfc_ms = first_chunk.map(|t| (t - t0).as_secs_f64() * 1000.0);
         if n_chunks > 1 {
             rec.icl_mean_ms = Some(itl_sum.as_secs_f64() * 1000.0 / (n_chunks - 1) as f64);

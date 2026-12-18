@@ -191,16 +191,22 @@ impl DdsClient {
     }
 }
 
-/// T-820-11: valida que os `seq_num` coletados de um `TaskOutput` começam em
-/// 0 e são contíguos. Retorna `Some((expected, got))` no primeiro buraco,
-/// `None` se completo.
+/// T-820-11: valida que os `seq_num` coletados de um `TaskOutput` são
+/// contíguos **a partir de `base`**. Retorna `Some((expected, got))` no
+/// primeiro buraco, `None` se completo.
+///
+/// A base é [`dds_contract::attempt::seq_base`] do `retry_count` da tentativa:
+/// desde a identidade de tentativa (W1) o agente publica
+/// `seq_base(retry_count) + i`, então uma task reatribuída pelo reaper **não**
+/// começa em 0. Validar com base 0 rejeitaria todo failover com
+/// `IncompleteStream` falso.
 ///
 /// Pública de propósito: [`dds_impl::DdsClientDds::submit`] usa a mesma
 /// checagem antes de reportar `success: true`, e consumidores de
 /// `submit_stream` (que recebem os chunks parciais e podem terminar sem o
 /// erro de contiguidade, ex.: cancelamento) precisam poder validar a coleção
 /// que acumularam. Compilada e testada também sem a feature `dds`.
-pub fn seq_gap(seq_nums: impl Iterator<Item = u32>) -> Option<(u32, u32)> {
+pub fn seq_gap_from(base: u32, seq_nums: impl Iterator<Item = u32>) -> Option<(u32, u32)> {
     let mut seq_nums: Vec<u32> = seq_nums.collect();
     seq_nums.sort_unstable();
     // A entrega do DDS é at-least-once: a MESMA amostra `(task_id, seq_num)`
@@ -209,7 +215,7 @@ pub fn seq_gap(seq_nums: impl Iterator<Item = u32>) -> Option<(u32, u32)> {
     // `seq_num` ausente depois do dedup.
     seq_nums.dedup();
     for (idx, seq) in seq_nums.iter().enumerate() {
-        let expected = idx as u32;
+        let expected = base.saturating_add(idx as u32);
         if *seq != expected {
             return Some((expected, *seq));
         }
@@ -217,9 +223,14 @@ pub fn seq_gap(seq_nums: impl Iterator<Item = u32>) -> Option<(u32, u32)> {
     None
 }
 
+/// Atalho de [`seq_gap_from`] para a primeira tentativa (`base == 0`).
+pub fn seq_gap(seq_nums: impl Iterator<Item = u32>) -> Option<(u32, u32)> {
+    seq_gap_from(0, seq_nums)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::seq_gap;
+    use super::{seq_gap, seq_gap_from};
 
     /// T-820-11: sequência completa 0..n → sem buraco.
     #[test]
@@ -249,6 +260,44 @@ mod tests {
         assert_eq!(seq_gap([0u32, 1, 1].into_iter()), None);
         assert_eq!(seq_gap([1u32, 0, 1, 0].into_iter()), None);
     }
+
+    /// Identidade de tentativa (W1): uma task reatribuída publica a partir de
+    /// `seq_base(retry_count)` — validar com base 0 rejeitaria todo failover
+    /// com `IncompleteStream` falso.
+    #[test]
+    fn seq_gap_from_aceita_tentativa_reatribuida() {
+        let base = dds_contract::attempt::seq_base(1);
+        assert_eq!(base, 1 << 20);
+        assert_eq!(
+            seq_gap_from(base, [base, base + 1, base + 2].into_iter()),
+            None
+        );
+        // Primeiro chunk da tentativa perdido.
+        assert_eq!(
+            seq_gap_from(base, [base + 1, base + 2].into_iter()),
+            Some((base, base + 1))
+        );
+        // Buraco no meio.
+        assert_eq!(
+            seq_gap_from(base, [base, base + 2].into_iter()),
+            Some((base + 1, base + 2))
+        );
+        // Duplicata at-least-once continua tolerada.
+        assert_eq!(
+            seq_gap_from(base, [base, base, base + 1].into_iter()),
+            None
+        );
+    }
+
+    /// Chunks de outra tentativa não são contíguos a partir desta base.
+    #[test]
+    fn seq_gap_from_rejeita_chunks_de_outra_tentativa() {
+        let base = dds_contract::attempt::seq_base(1);
+        assert_eq!(
+            seq_gap_from(base, [0u32, 1].into_iter()),
+            Some((base, 0))
+        );
+    }
 }
 
 // ── Implementação DDS real (T-410, REQ-410/411) ────────────────────────────
@@ -258,7 +307,7 @@ mod tests {
 /// DDSDataSpace com 17 tópicos+threads e o GIL travava em 20).
 #[cfg(feature = "dds")]
 pub mod dds_impl {
-    use super::{seq_gap, ClientConfig, ClientError, TaskResult};
+    use super::{seq_gap_from, ClientConfig, ClientError, TaskResult};
     use async_stream::stream;
     use dds_contract::generated::dds_llm_orchestrator::{Task, TaskOutput};
     use dds_dataspace::api::DataSpaceApi;
@@ -352,7 +401,8 @@ pub mod dds_impl {
                 .map_err(|e| ClientError::DdsError(e.to_string()))?;
 
             let timeout = Duration::from_millis(self.config.timeout_ms);
-            let deadline = start + timeout;
+            let sleep = tokio::time::sleep(timeout);
+            tokio::pin!(sleep);
 
             let mut chunks: Vec<TaskOutput> = Vec::new();
             let mut first_chunk_ms: Option<u64> = None;
@@ -368,12 +418,14 @@ pub mod dds_impl {
             // pré-existente). Fix: só finaliza quando as DUAS condições forem
             // verdadeiras — status==DONE recebido E um chunk com `is_final` já
             // coletado — não importa em qual ordem os dois sinais chegam.
-            let mut done = false;
+            //
+            // Identidade de tentativa (W1): o agente publica
+            // `seq_base(retry_count) + i`, então uma task reatribuída pelo reaper
+            // **não** começa em 0. A validação usa a base da tentativa TERMINAL (o
+            // `retry_count` do Task DONE) e descarta os chunks das tentativas
+            // anteriores — um `is_final` de tentativa superada não encerra.
+            let mut done_retry_count: Option<u32> = None;
             loop {
-                let remaining = deadline.saturating_duration_since(Instant::now());
-                if remaining.is_zero() {
-                    return Err(ClientError::Timeout(task_id));
-                }
                 tokio::select! {
                     out = outputs_rx.recv() => {
                         match out {
@@ -381,7 +433,29 @@ pub mod dds_impl {
                                 if first_chunk_ms.is_none() {
                                     first_chunk_ms = Some(start.elapsed().as_millis() as u64);
                                 }
+                                let is_final = o.is_final;
+                                let seq_num = o.seq_num;
                                 chunks.push((*o).clone());
+                                // Chunk final da tentativa terminal com o DONE já
+                                // recebido: hora de validar e fechar.
+                                if is_final {
+                                    if let Some(retry_count) = done_retry_count {
+                                        if dds_contract::attempt::belongs_to_attempt(
+                                            seq_num,
+                                            dds_contract::attempt::seq_base(retry_count),
+                                        ) {
+                                            if let Some(outcome) = finish_attempt(
+                                                &task_id,
+                                                &chunks,
+                                                retry_count,
+                                                start,
+                                                first_chunk_ms,
+                                            ) {
+                                                return outcome;
+                                            }
+                                        }
+                                    }
+                                }
                             }
                             Ok(_) => {}
                             Err(error) => {
@@ -393,7 +467,16 @@ pub mod dds_impl {
                         match st {
                             Ok(t) if t.task_id == task_id => {
                                 if t.status == 3 {
-                                    done = true;
+                                    done_retry_count = Some(t.retry_count);
+                                    if let Some(outcome) = finish_attempt(
+                                        &task_id,
+                                        &chunks,
+                                        t.retry_count,
+                                        start,
+                                        first_chunk_ms,
+                                    ) {
+                                        return outcome;
+                                    }
                                 } else if t.status == 4 {
                                     return Err(ClientError::TaskFailed(t.finish_reason.clone()));
                                 }
@@ -404,34 +487,9 @@ pub mod dds_impl {
                             }
                         }
                     }
-                    _ = tokio::time::sleep(remaining) => {
+                    _ = &mut sleep => {
                         return Err(ClientError::Timeout(task_id));
                     }
-                }
-                if done && chunks.iter().any(|c| c.is_final) {
-                    chunks.sort_by_key(|c| c.seq_num);
-                    // T-820-11: gap-check ANTES de reportar sucesso — chunk
-                    // intermediário perdido produzia conteúdo truncado com
-                    // `success: true` (corrupção silenciosa). Os `seq_num`
-                    // devem começar em 0 e ser contíguos.
-                    if let Some((expected, got)) = seq_gap(chunks.iter().map(|c| c.seq_num)) {
-                        return Err(ClientError::IncompleteStream {
-                            task_id: task_id.clone(),
-                            expected,
-                            got,
-                        });
-                    }
-                    let content: String = chunks.iter().map(|c| c.content.clone()).collect();
-                    let tokens_completion = chunks.last().map(|c| c.token_count).unwrap_or(0);
-                    return Ok(TaskResult {
-                        task_id,
-                        content,
-                        success: true,
-                        latency_ms: start.elapsed().as_millis() as u64,
-                        ttfc_ms: first_chunk_ms.unwrap_or(0),
-                        tokens_prompt: 0,
-                        tokens_completion,
-                    });
                 }
             }
         }
@@ -443,6 +501,13 @@ pub mod dds_impl {
         /// `seq_num` — se houver buraco, o erro [`ClientError::IncompleteStream`]
         /// é o ÚLTIMO item do stream (o conteúdo parcial já foi entregue, mas o
         /// consumidor não pode tratá-lo como completo).
+        ///
+        /// Identidade de tentativa (W1): só são emitidos os chunks da tentativa
+        /// corrente (`seq_num / ATTEMPT_SEQ_STRIDE`); chunks de uma tentativa
+        /// superada (agente morto, reatribuído pelo reaper) são descartados, e o
+        /// stream só termina quando o chunk `is_final` é da tentativa terminal
+        /// (a do `retry_count` do Task DONE). A contiguidade é validada a partir
+        /// da base dessa tentativa.
         pub fn submit_stream(
             &self,
             task: Task,
@@ -457,37 +522,58 @@ pub mod dds_impl {
                 }
 
                 let timeout = Duration::from_millis(self.config.timeout_ms);
-                let deadline = Instant::now() + timeout;
-                let mut done = false;
+                let sleep = tokio::time::sleep(timeout);
+                tokio::pin!(sleep);
+                let mut done_retry_count: Option<u32> = None;
+                // Tentativa corrente, derivada do próprio `seq_num`
+                // (`seq_num / ATTEMPT_SEQ_STRIDE`): não depende da ordem de
+                // chegada do DONE. Chunks de tentativas superadas (agente morto,
+                // reatribuído pelo reaper) não são emitidos.
+                let mut current_attempt: u32 = 0;
                 let mut final_chunk_received = false;
                 let mut seq_nums: Vec<u32> = Vec::new();
 
                 loop {
-                    let remaining = deadline.saturating_duration_since(Instant::now());
-                    if remaining.is_zero() {
-                        yield Err(ClientError::Timeout(task_id));
-                        return;
-                    }
                     tokio::select! {
                         out = outputs.recv() => {
                             match out {
                                 Ok(o) if o.task_id == task_id => {
+                                    let attempt =
+                                        o.seq_num / dds_contract::attempt::ATTEMPT_SEQ_STRIDE;
+                                    if attempt > current_attempt {
+                                        current_attempt = attempt;
+                                        final_chunk_received = false;
+                                        seq_nums.clear();
+                                    }
+                                    if attempt != current_attempt {
+                                        continue;
+                                    }
                                     let is_final = o.is_final;
                                     seq_nums.push(o.seq_num);
                                     yield Ok((*o).clone());
                                     if is_final {
                                         final_chunk_received = true;
-                                        if done {
-                                            if let Some((expected, got)) =
-                                                seq_gap(seq_nums.iter().copied())
-                                            {
-                                                yield Err(ClientError::IncompleteStream {
-                                                    task_id: task_id.clone(),
-                                                    expected,
-                                                    got,
-                                                });
+                                    }
+                                    // Só encerra quando o chunk final é da
+                                    // tentativa TERMINAL e o DONE já chegou: a
+                                    // contiguidade é validada a partir da base
+                                    // dessa tentativa.
+                                    if final_chunk_received {
+                                        if let Some(retry_count) = done_retry_count {
+                                            if current_attempt == retry_count {
+                                                let base =
+                                                    dds_contract::attempt::seq_base(retry_count);
+                                                if let Some((expected, got)) =
+                                                    seq_gap_from(base, seq_nums.iter().copied())
+                                                {
+                                                    yield Err(ClientError::IncompleteStream {
+                                                        task_id: task_id.clone(),
+                                                        expected,
+                                                        got,
+                                                    });
+                                                }
+                                                return;
                                             }
-                                            return;
                                         }
                                     }
                                 }
@@ -502,10 +588,13 @@ pub mod dds_impl {
                             match st {
                                 Ok(t) if t.task_id == task_id => {
                                     if t.status == 3 {
-                                        done = true;
-                                        if final_chunk_received {
+                                        done_retry_count = Some(t.retry_count);
+                                        if final_chunk_received && current_attempt == t.retry_count
+                                        {
+                                            let base =
+                                                dds_contract::attempt::seq_base(t.retry_count);
                                             if let Some((expected, got)) =
-                                                seq_gap(seq_nums.iter().copied())
+                                                seq_gap_from(base, seq_nums.iter().copied())
                                             {
                                                 yield Err(ClientError::IncompleteStream {
                                                     task_id: task_id.clone(),
@@ -527,7 +616,7 @@ pub mod dds_impl {
                                 }
                             }
                         }
-                        _ = tokio::time::sleep(remaining) => {
+                        _ = &mut sleep => {
                             yield Err(ClientError::Timeout(task_id));
                             return;
                         }
@@ -554,6 +643,56 @@ pub mod dds_impl {
         }
     }
 
+    /// Monta o resultado da **tentativa terminal** (`retry_count` do Task DONE)
+    /// ou devolve `None` se o chunk `is_final` dela ainda não chegou.
+    ///
+    /// Chunks de tentativas anteriores (agente morto, reatribuído pelo reaper)
+    /// são descartados: a identidade de tentativa (W1) faz cada tentativa
+    /// publicar a partir de `seq_base(retry_count)`, e validar com base 0
+    /// rejeitaria todo failover com `IncompleteStream` falso.
+    fn finish_attempt(
+        task_id: &str,
+        chunks: &[TaskOutput],
+        retry_count: u32,
+        start: Instant,
+        first_chunk_ms: Option<u64>,
+    ) -> Option<Result<TaskResult, ClientError>> {
+        let base = dds_contract::attempt::seq_base(retry_count);
+        let mut attempt: Vec<&TaskOutput> = chunks
+            .iter()
+            .filter(|c| dds_contract::attempt::belongs_to_attempt(c.seq_num, base))
+            .collect();
+        if !attempt.iter().any(|c| c.is_final) {
+            return None;
+        }
+        attempt.sort_by_key(|c| c.seq_num);
+        // T-820-11: gap-check ANTES de reportar sucesso — chunk intermediário
+        // perdido produzia conteúdo truncado com `success: true` (corrupção
+        // silenciosa). A contiguidade é exigida a partir da base da tentativa.
+        if let Some((expected, got)) = seq_gap_from(base, attempt.iter().map(|c| c.seq_num)) {
+            return Some(Err(ClientError::IncompleteStream {
+                task_id: task_id.to_string(),
+                expected,
+                got,
+            }));
+        }
+        let total_len: usize = attempt.iter().map(|c| c.content.len()).sum();
+        let mut content = String::with_capacity(total_len);
+        for c in &attempt {
+            content.push_str(&c.content);
+        }
+        let tokens_completion = attempt.last().map(|c| c.token_count).unwrap_or(0);
+        Some(Ok(TaskResult {
+            task_id: task_id.to_string(),
+            content,
+            success: true,
+            latency_ms: start.elapsed().as_millis() as u64,
+            ttfc_ms: first_chunk_ms.unwrap_or(0),
+            tokens_prompt: 0,
+            tokens_completion,
+        }))
+    }
+
     #[cfg(test)]
     mod tests {
         use super::*;
@@ -575,6 +714,69 @@ pub mod dds_impl {
                 receiver.recv().await,
                 Err(broadcast::error::RecvError::Closed)
             ));
+        }
+
+        fn out(seq: u32, content: &str, is_final: bool) -> TaskOutput {
+            TaskOutput {
+                task_id: "t1".into(),
+                seq_num: seq,
+                content: content.into(),
+                is_final,
+                finish_reason: 0,
+                agent_id: "a1".into(),
+                token_count: 1,
+                emitted_at_ns: 0,
+            }
+        }
+
+        /// P0-1 (review 2026-12-18): a validação usa a base da tentativa
+        /// terminal e ignora os chunks das tentativas superadas — um `is_final`
+        /// da tentativa que morreu não pode encerrar a resposta.
+        #[test]
+        fn finish_attempt_ignora_tentativas_superadas() {
+            let base0 = dds_contract::attempt::seq_base(0);
+            let base1 = dds_contract::attempt::seq_base(1);
+            let chunks = vec![
+                out(base0, "morto", true),
+                out(base1, "a", false),
+                out(base1 + 1, "b", true),
+            ];
+            let outcome = finish_attempt("t1", &chunks, 1, Instant::now(), Some(0))
+                .expect("tentativa terminal completa");
+            match outcome {
+                Ok(result) => {
+                    assert!(result.success);
+                    assert_eq!(result.content, "ab");
+                }
+                Err(e) => panic!("esperava Ok, veio {e:?}"),
+            }
+        }
+
+        #[test]
+        fn finish_attempt_nao_fecha_com_final_de_tentativa_superada() {
+            let base0 = dds_contract::attempt::seq_base(0);
+            let base1 = dds_contract::attempt::seq_base(1);
+            let chunks = vec![out(base0, "morto", true), out(base1, "a", false)];
+            assert!(
+                finish_attempt("t1", &chunks, 1, Instant::now(), Some(0)).is_none(),
+                "o is_final da tentativa superada não pode encerrar"
+            );
+        }
+
+        #[test]
+        fn finish_attempt_detecta_buraco_na_tentativa_terminal() {
+            let base1 = dds_contract::attempt::seq_base(1);
+            let chunks = vec![out(base1, "a", false), out(base1 + 2, "c", true)];
+            let outcome = finish_attempt("t1", &chunks, 1, Instant::now(), Some(0))
+                .expect("há chunk final da tentativa terminal");
+            match outcome {
+                Err(ClientError::IncompleteStream { expected, got, .. }) => {
+                    assert_eq!(expected, base1 + 1);
+                    assert_eq!(got, base1 + 2);
+                }
+                Err(e) => panic!("esperava IncompleteStream, veio {e:?}"),
+                Ok(_) => panic!("esperava IncompleteStream, veio Ok"),
+            }
         }
     }
 }
