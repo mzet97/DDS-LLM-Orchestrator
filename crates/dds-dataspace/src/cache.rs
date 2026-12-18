@@ -27,6 +27,7 @@ use dds_contract::generated::dds_llm_orchestrator::{
 use dds_contract::generated::orchestrator::{
     LLMInferenceError, LLMInferenceRequest, LLMInferenceResult, ServerStatus,
 };
+use std::collections::BTreeMap;
 use std::ops::Deref;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
@@ -180,7 +181,11 @@ impl OutputBudget {
     }
 
     pub fn add(&self, task_id: &str, bytes: usize) {
-        *self.per_key.entry(task_id.to_string()).or_insert(0) += bytes;
+        if let Some(mut cur) = self.per_key.get_mut(task_id) {
+            *cur += bytes;
+        } else {
+            *self.per_key.entry(task_id.to_string()).or_insert(0) += bytes;
+        }
         let total = self.total.fetch_add(bytes as u64, Ordering::Relaxed) + bytes as u64;
         self.peak.fetch_max(total, Ordering::Relaxed);
     }
@@ -288,7 +293,7 @@ pub struct TopicCaches {
     // Tópicos originais (3)
     pub tasks: FastMap<String, ArcTask>,
     pub agents: FastMap<String, ArcAgentState>,
-    pub outputs: FastMap<String, Vec<ArcTaskOutput>>,
+    pub outputs: FastMap<String, BTreeMap<u32, ArcTaskOutput>>,
 
     // Runtime telemetry (2)
     pub system_metrics: FastMap<String, ArcSystemMetric>,
@@ -296,7 +301,7 @@ pub struct TopicCaches {
 
     // Tópicos LLM (3)
     pub llm_requests: FastMap<String, ArcLLMRequest>,
-    pub llm_results: FastMap<String, Vec<ArcLLMResult>>,
+    pub llm_results: FastMap<String, BTreeMap<u32, ArcLLMResult>>,
     pub llm_errors: FastMap<String, ArcLLMError>,
 
     // Tópicos Context (2)
@@ -386,6 +391,12 @@ impl TopicCaches {
                 return TaskUpsert::Rejected(Arc::new(task));
             }
         }
+        if let Some(mut e) = self.tasks.get_mut(&task.task_id) {
+            if supersedes(&task, e.value()) {
+                *e.value_mut() = Arc::new(task);
+            }
+            return TaskUpsert::Accepted(Arc::clone(e.value()));
+        }
         match self.tasks.entry(task.task_id.clone()) {
             Entry::Occupied(mut e) => {
                 if supersedes(&task, e.get()) {
@@ -428,55 +439,84 @@ impl TopicCaches {
     /// rejeitou a amostra (não legível via `outputs_of`; T-820-06).
     pub fn push_output(&self, output: TaskOutput) -> (ArcTaskOutput, bool) {
         let arc = Arc::new(output);
+        // Cap de CHAVES antes de qualquer guard de shard: `cache_accepts_key`
+        // chama `len()`, que trava todos os shards e não pode rodar com um
+        // guard vivo (deadlock).
         if !cache_accepts_key(&self.outputs, &arc.task_id) {
             return (self.reject(arc), false);
         }
         let chunk_bytes = output_chunk_bytes(&arc);
-        let mut entry = self.outputs.entry(arc.task_id.clone()).or_default();
-        let old_bytes = entry
-            .iter()
-            .find(|o| o.seq_num == arc.seq_num)
-            .map(|o| output_chunk_bytes(o));
-        // FIX12: tetos EXPLÍCITOS de memória (por task e global), contando a
-        // troca LÍQUIDA quando o mesmo `seq_num` já está no cache — o dedup
-        // não pode ser barrado pelo próprio chunk que substitui. Estourar
-        // rejeita a admissão de forma tipada: a amostra NÃO fica legível.
-        let fits = match old_bytes {
-            Some(old) => self
-                .output_budget
-                .admits_replacing(&arc.task_id, chunk_bytes, old),
-            None => self.output_budget.admits(&arc.task_id, chunk_bytes),
-        };
-        if !fits {
-            tracing::warn!(
-                task_id = %arc.task_id,
-                chunk_bytes,
-                total_bytes = self.output_budget.total(),
-                "cache de outputs: teto de bytes atingido; amostra rejeitada (NAO entregue)"
-            );
-            drop(entry);
-            return (self.reject(arc), false);
-        }
-        if let Some(existing) = entry.iter_mut().find(|o| o.seq_num == arc.seq_num) {
-            if arc.emitted_at_ns >= existing.emitted_at_ns {
-                *existing = arc.clone();
-                let old = old_bytes.unwrap_or(0);
-                if old >= chunk_bytes {
-                    self.output_budget.sub(&arc.task_id, old - chunk_bytes);
-                } else {
-                    self.output_budget.add(&arc.task_id, chunk_bytes - old);
+        let seq = arc.seq_num;
+        // P1-9 (review 2026-12-18): um único `entry()` no lugar de `get_mut` +
+        // `entry().or_default()`. Além do lookup duplo, o `or_default()` inseria
+        // a chave VAZIA antes do orçamento decidir — um primeiro chunk rejeitado
+        // deixava a chave ocupando vaga no cap. Agora o ramo `Vacant` só insere
+        // depois que o orçamento aprova.
+        match self.outputs.entry(arc.task_id.clone()) {
+            Entry::Occupied(mut occupied) => {
+                let entry = occupied.get_mut();
+                let old_bytes = entry.get(&seq).map(|o| output_chunk_bytes(o));
+                // FIX12: tetos EXPLÍCITOS de memória (por task e global),
+                // contando a troca LÍQUIDA quando o mesmo `seq_num` já está no
+                // cache — o dedup não pode ser barrado pelo próprio chunk que
+                // substitui. Estourar rejeita a admissão de forma tipada: a
+                // amostra NÃO fica legível.
+                let fits = match old_bytes {
+                    Some(old) => self
+                        .output_budget
+                        .admits_replacing(&arc.task_id, chunk_bytes, old),
+                    None => self.output_budget.admits(&arc.task_id, chunk_bytes),
+                };
+                if !fits {
+                    tracing::warn!(
+                        task_id = %arc.task_id,
+                        chunk_bytes,
+                        total_bytes = self.output_budget.total(),
+                        "cache de outputs: teto de bytes atingido; amostra rejeitada (NAO entregue)"
+                    );
+                    drop(occupied);
+                    return (self.reject(arc), false);
                 }
+                if let Some(existing) = entry.get_mut(&seq) {
+                    if arc.emitted_at_ns >= existing.emitted_at_ns {
+                        *existing = arc.clone();
+                        let old = old_bytes.unwrap_or(0);
+                        if old >= chunk_bytes {
+                            self.output_budget.sub(&arc.task_id, old - chunk_bytes);
+                        } else {
+                            self.output_budget.add(&arc.task_id, chunk_bytes - old);
+                        }
+                    }
+                } else {
+                    if entry.len() >= MAX_CHUNKS_PER_KEY {
+                        if let Some((_, removed)) = entry.pop_first() {
+                            self.output_budget
+                                .sub(&arc.task_id, output_chunk_bytes(&removed));
+                        }
+                    }
+                    entry.insert(seq, arc.clone());
+                    self.output_budget.add(&arc.task_id, chunk_bytes);
+                }
+                (arc, true)
             }
-        } else {
-            if entry.len() >= MAX_CHUNKS_PER_KEY {
-                let removed = entry.remove(0);
-                self.output_budget
-                    .sub(&arc.task_id, output_chunk_bytes(&removed));
+            Entry::Vacant(vacant) => {
+                if !self.output_budget.admits(&arc.task_id, chunk_bytes) {
+                    tracing::warn!(
+                        task_id = %arc.task_id,
+                        chunk_bytes,
+                        total_bytes = self.output_budget.total(),
+                        "cache de outputs: teto de bytes atingido; amostra rejeitada (NAO entregue)"
+                    );
+                    drop(vacant);
+                    return (self.reject(arc), false);
+                }
+                let mut chunks: BTreeMap<u32, ArcTaskOutput> = BTreeMap::new();
+                chunks.insert(seq, arc.clone());
+                self.output_budget.add(&arc.task_id, chunk_bytes);
+                vacant.insert(chunks);
+                (arc, true)
             }
-            entry.push(arc.clone());
-            self.output_budget.add(&arc.task_id, chunk_bytes);
         }
-        (arc, true)
     }
 
     /// Substitui o orçamento de bytes dos outputs (testes com tetos pequenos).
@@ -518,7 +558,7 @@ impl TopicCaches {
     pub fn outputs_of(&self, task_id: &str) -> Vec<ArcTaskOutput> {
         self.outputs
             .get(task_id)
-            .map(|o| o.clone())
+            .map(|o| o.values().cloned().collect())
             .unwrap_or_default()
     }
 
@@ -553,16 +593,20 @@ impl TopicCaches {
         if !cache_accepts_key(&self.llm_results, &arc.request_id) {
             return (self.reject(arc), false);
         }
-        let mut entry = self.llm_results.entry(arc.request_id.clone()).or_default();
-        if let Some(existing) = entry.iter_mut().find(|r| r.seq_num == arc.seq_num) {
+        let seq = arc.seq_num;
+        let mut entry = match self.llm_results.get_mut(&arc.request_id) {
+            Some(existing) => existing,
+            None => self.llm_results.entry(arc.request_id.clone()).or_default(),
+        };
+        if let Some(existing) = entry.get_mut(&seq) {
             if arc.emitted_at_ns >= existing.emitted_at_ns {
                 *existing = arc.clone();
             }
         } else {
             if entry.len() >= MAX_CHUNKS_PER_KEY {
-                entry.remove(0);
+                let _ = entry.pop_first();
             }
-            entry.push(arc.clone());
+            entry.insert(seq, arc.clone());
         }
         (arc, true)
     }
@@ -585,7 +629,7 @@ impl TopicCaches {
     pub fn llm_results_of(&self, request_id: &str) -> Vec<ArcLLMResult> {
         self.llm_results
             .get(request_id)
-            .map(|r| r.clone())
+            .map(|r| r.values().cloned().collect())
             .unwrap_or_default()
     }
 
