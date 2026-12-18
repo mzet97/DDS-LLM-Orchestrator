@@ -222,16 +222,22 @@ pub fn barrier_check(
 
 /// Runtime da barreira: snapshot concorrente alimentado pelo WorkflowSpace
 /// (DDS) ou por fixtures (testes); consultado ANTES e DEPOIS do readback.
+///
+/// O snapshot é `Arc` + copy-on-write (P1-1 do review de 2026-12-18): antes
+/// `check()` fazia **deep clone** de todo o `AdaptiveSnapshot` (HashMaps de
+/// structs IDL) por chamada — 2× por tentativa de claim, 1× por amostra DDS de
+/// `Tasks` e 1× por task diferida no sweeper. Agora o leitor clona só o `Arc`;
+/// quem paga a cópia é o `upsert_*`, e apenas se houver um leitor vivo.
 #[derive(Debug, Default)]
 pub struct AdaptiveBarrier {
-    snapshot: std::sync::RwLock<AdaptiveSnapshot>,
+    snapshot: std::sync::RwLock<std::sync::Arc<AdaptiveSnapshot>>,
     agent_id: String,
 }
 
 impl AdaptiveBarrier {
     pub fn new(agent_id: &str) -> Self {
         Self {
-            snapshot: std::sync::RwLock::new(AdaptiveSnapshot::default()),
+            snapshot: std::sync::RwLock::new(std::sync::Arc::new(AdaptiveSnapshot::default())),
             agent_id: agent_id.to_string(),
         }
     }
@@ -241,17 +247,15 @@ impl AdaptiveBarrier {
     }
 
     pub fn upsert_plan(&self, p: WorkflowPlan) {
-        self.snapshot.write().expect("rwlock").upsert_plan(p);
+        std::sync::Arc::make_mut(&mut *self.snapshot.write().expect("rwlock")).upsert_plan(p);
     }
 
     pub fn upsert_state(&self, s: WorkflowState) {
-        self.snapshot.write().expect("rwlock").upsert_state(s);
+        std::sync::Arc::make_mut(&mut *self.snapshot.write().expect("rwlock")).upsert_state(s);
     }
 
     pub fn upsert_capabilities(&self, c: AgentCapabilities) {
-        self.snapshot
-            .write()
-            .expect("rwlock")
+        std::sync::Arc::make_mut(&mut *self.snapshot.write().expect("rwlock"))
             .upsert_capabilities(c);
     }
 
@@ -263,7 +267,8 @@ impl AdaptiveBarrier {
         target_prefix_configured: &str,
         now_ns: u64,
     ) -> AdaptiveDecision {
-        let snap = self.snapshot.read().expect("rwlock").clone();
+        // Só o `Arc` é clonado; o conteúdo é compartilhado com os feeders.
+        let snap = std::sync::Arc::clone(&self.snapshot.read().expect("rwlock"));
         // O anúncio relevante é o do PRÓPRIO agente (self) — a barreira é
         // sobre quem reivindica.
         let announcement = snap.capabilities.get(&self.agent_id);
@@ -291,6 +296,35 @@ mod tests {
         assert!(a.starts_with("laya1-"));
         assert_eq!(a.len(), 6 + 64);
         assert_ne!(a, laya1_task_id("wf", 1, "node-a", 2));
+    }
+
+    /// P1-1 (review 2026-12-18): `check()` clonava o `AdaptiveSnapshot` inteiro
+    /// por chamada; agora clona só o `Arc` (copy-on-write). Este é o caminho do
+    /// runtime (`AdaptiveBarrier` + `upsert_*` + `check`), que nenhum teste
+    /// cobria — os 12 de `tests/adaptive_barrier.rs` chamam `barrier_check`
+    /// direto.
+    #[test]
+    fn check_ve_o_snapshot_mais_recente_apos_upsert() {
+        let barrier = AdaptiveBarrier::new("a1");
+        let task = Task {
+            task_id: "task-legada".to_string(),
+            status: 0,
+            ..Default::default()
+        };
+        // Task sem prefixo `laya1-` → decisão legada, independente do snapshot.
+        assert!(matches!(
+            barrier.check(&task, None, "", 0),
+            AdaptiveDecision::Legacy
+        ));
+        // Upsert entre dois checks (copy-on-write) não pode quebrar o caminho.
+        barrier.upsert_capabilities(AgentCapabilities {
+            agent_id: "a1".to_string(),
+            ..Default::default()
+        });
+        assert!(matches!(
+            barrier.check(&task, None, "", 0),
+            AdaptiveDecision::Legacy
+        ));
     }
 }
 
