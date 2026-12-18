@@ -831,6 +831,35 @@ impl OrchestratorDds {
                         if let Err(e) = this.dataspace.apply_tasks_knobs(&knobs) {
                             tracing::warn!(error = %e, "control loop: falha ao aplicar knobs");
                         }
+                        // P1-14 (review 2026-12-18): o writer que publica as
+                        // tasks NOVAS (`api_tasks_writer`, strength 10) também
+                        // precisa dos knobs — antes só o pool do papel
+                        // (strength 200) era reconfigurado, e os braços
+                        // `--qos-manager` mediam perfis que não mudavam nada no
+                        // transporte. A strength 10 é preservada: aplicar a do
+                        // perfil congelaria as tasks em PENDING (P0-1 do review
+                        // de 2026-10-04). `latency_budget` não é aplicado por
+                        // `tasks_with_knobs` (o `dds_set_qos` com delta em
+                        // LatencyBudget retorna OUT_OF_MEMORY neste CycloneDDS).
+                        match dds_dataspace::qos::profiles::tasks_with_knobs(
+                            Some(DataSpace::STRENGTH_CLIENT),
+                            &knobs,
+                        ) {
+                            Ok(qos) => {
+                                if let Err(e) = this.api_tasks_writer.set_qos(&qos) {
+                                    tracing::warn!(
+                                        error = %e,
+                                        "control loop: falha ao aplicar knobs no writer de tasks novas"
+                                    );
+                                }
+                            }
+                            Err(e) => {
+                                tracing::warn!(
+                                    error = %e,
+                                    "control loop: falha ao montar QoS dos knobs"
+                                );
+                            }
+                        }
                     }
                     Err(e) => {
                         tracing::warn!(profile = profile_name, error = %e, "control loop: perfil desconhecido");

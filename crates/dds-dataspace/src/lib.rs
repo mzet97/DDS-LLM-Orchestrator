@@ -713,6 +713,17 @@ impl DataSpace {
         for w in &self.tasks_writers {
             w.set_qos(&qos).map_err(err)?;
         }
+        // P1-14 (review 2026-12-18): o writer de cliente (strength 10) — o que
+        // publica as reatribuições do reaper via `write_task_without_ownership`
+        // — também precisa dos knobs. Antes só o pool do papel era
+        // reconfigurado, então os braços `--qos-manager` mediam perfis que não
+        // mudavam nada no transporte. A strength 10 é preservada: aplicar a do
+        // papel congelaria as tasks em PENDING (P0-1 do review de 2026-10-04).
+        let client_qos =
+            qos::profiles::tasks_with_knobs(Some(Self::STRENGTH_CLIENT), knobs).map_err(err)?;
+        self.tasks_writer_client
+            .set_qos(&client_qos)
+            .map_err(err)?;
         Ok(())
     }
 
