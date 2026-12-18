@@ -163,6 +163,11 @@ pub(crate) async fn dashboard(State(state): State<Arc<AppState>>) -> Json<Value>
     Json(state.supervisor.dashboard_summary())
 }
 
-pub(crate) async fn hardware() -> Json<Value> {
-    Json(hardware_summary())
+pub(crate) async fn hardware() -> Response {
+    // `hardware_summary` lê /proc e faz `Command::output` de `nvidia-smi`/
+    // `rocm-smi` (com um sleep de 20 ms): bloqueante por natureza.
+    match crate::server::blocking(hardware_summary).await {
+        Ok(value) => Json(value).into_response(),
+        Err(status) => crate::server::err(status, "falha ao coletar hardware"),
+    }
 }

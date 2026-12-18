@@ -46,6 +46,24 @@ pub(crate) fn err(status: StatusCode, message: &str) -> Response {
     (status, Json(json!({"error": message}))).into_response()
 }
 
+/// Executa trabalho bloqueante fora da worker thread do runtime.
+///
+/// P1-4 (review 2026-12-18): os handlers de `/api/vms/*` e `/api/hardware`
+/// liam arquivo e faziam sondagem TCP (2 s por host, sequencial) direto na
+/// thread do runtime — um dashboard pollando esses endpoints esgota as
+/// workers. `spawn_blocking` funciona em qualquer flavor de runtime (os
+/// testes usam `#[tokio::test]` de thread única).
+pub(crate) async fn blocking<T, F>(f: F) -> Result<T, StatusCode>
+where
+    F: FnOnce() -> T + Send + 'static,
+    T: Send + 'static,
+{
+    tokio::task::spawn_blocking(f).await.map_err(|e| {
+        eprintln!("control-panel: tarefa bloqueante falhou: {e}");
+        StatusCode::INTERNAL_SERVER_ERROR
+    })
+}
+
 async fn index() -> Json<Value> {
     Json(json!({"service": "dds-control-panel-supervisor", "version": "0.2.0", "runtime": "rust"}))
 }

@@ -11,34 +11,61 @@ use serde_json::{json, Value};
 
 use crate::server::{err, AppState};
 
-pub(crate) async fn vms_hosts(State(state): State<Arc<AppState>>) -> Json<Value> {
-    let inventory = crate::inventory::load_inventory(&state.supervisor.config().ansible_inventory);
-    Json(inventory.to_public())
+pub(crate) async fn vms_hosts(State(state): State<Arc<AppState>>) -> Response {
+    let path = state.supervisor.config().ansible_inventory.clone();
+    match crate::server::blocking(move || crate::inventory::load_inventory(&path)).await {
+        Ok(inventory) => Json(inventory.to_public()).into_response(),
+        Err(status) => err(status, "falha ao carregar o inventory"),
+    }
 }
 
-pub(crate) async fn vms_hosts_status(State(state): State<Arc<AppState>>) -> Json<Value> {
-    let inventory = crate::inventory::load_inventory(&state.supervisor.config().ansible_inventory);
-    Json(json!(state.host_status.get_all(&inventory.hosts)))
+pub(crate) async fn vms_hosts_status(State(state): State<Arc<AppState>>) -> Response {
+    let path = state.supervisor.config().ansible_inventory.clone();
+    // A sondagem é sequencial por host (`connect_timeout` de 2 s): com H hosts
+    // e cache frio, uma request bloqueia H×2 s — agora fora do runtime.
+    let result = crate::server::blocking(move || {
+        let inventory = crate::inventory::load_inventory(&path);
+        json!(state.host_status.get_all(&inventory.hosts))
+    })
+    .await;
+    match result {
+        Ok(value) => Json(value).into_response(),
+        Err(status) => err(status, "falha ao sondar os hosts"),
+    }
 }
 
 pub(crate) async fn vms_host_refresh(
     State(state): State<Arc<AppState>>,
     Path(host_name): Path<String>,
 ) -> Response {
-    let inventory = crate::inventory::load_inventory(&state.supervisor.config().ansible_inventory);
-    let Some(host) = inventory
-        .hosts
-        .iter()
-        .find(|h| h.name == host_name || h.address == host_name)
-    else {
-        return err(StatusCode::NOT_FOUND, "host desconhecido");
-    };
-    Json(json!(state.host_status.get_one(host, true))).into_response()
+    let path = state.supervisor.config().ansible_inventory.clone();
+    let result = crate::server::blocking(move || {
+        let inventory = crate::inventory::load_inventory(&path);
+        inventory
+            .hosts
+            .iter()
+            .find(|h| h.name == host_name || h.address == host_name)
+            .map(|host| json!(state.host_status.get_one(host, true)))
+    })
+    .await;
+    match result {
+        Ok(Some(value)) => Json(value).into_response(),
+        Ok(None) => err(StatusCode::NOT_FOUND, "host desconhecido"),
+        Err(status) => err(status, "falha ao sondar o host"),
+    }
 }
 
-pub(crate) async fn vms_groups(State(state): State<Arc<AppState>>) -> Json<Value> {
-    let inventory = crate::inventory::load_inventory(&state.supervisor.config().ansible_inventory);
-    Json(json!(inventory.groups))
+pub(crate) async fn vms_groups(State(state): State<Arc<AppState>>) -> Response {
+    let path = state.supervisor.config().ansible_inventory.clone();
+    let result = crate::server::blocking(move || {
+        let inventory = crate::inventory::load_inventory(&path);
+        json!(inventory.groups)
+    })
+    .await;
+    match result {
+        Ok(value) => Json(value).into_response(),
+        Err(status) => err(status, "falha ao carregar o inventory"),
+    }
 }
 
 pub(crate) async fn vms_runs(State(state): State<Arc<AppState>>) -> Json<Value> {
