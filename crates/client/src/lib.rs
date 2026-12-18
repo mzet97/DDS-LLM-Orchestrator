@@ -283,20 +283,14 @@ mod tests {
             Some((base + 1, base + 2))
         );
         // Duplicata at-least-once continua tolerada.
-        assert_eq!(
-            seq_gap_from(base, [base, base, base + 1].into_iter()),
-            None
-        );
+        assert_eq!(seq_gap_from(base, [base, base, base + 1].into_iter()), None);
     }
 
     /// Chunks de outra tentativa não são contíguos a partir desta base.
     #[test]
     fn seq_gap_from_rejeita_chunks_de_outra_tentativa() {
         let base = dds_contract::attempt::seq_base(1);
-        assert_eq!(
-            seq_gap_from(base, [0u32, 1].into_iter()),
-            Some((base, 0))
-        );
+        assert_eq!(seq_gap_from(base, [0u32, 1].into_iter()), Some((base, 0)));
     }
 }
 

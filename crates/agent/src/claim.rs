@@ -164,7 +164,15 @@ mod tests {
     #[test]
     fn task_nao_pendente_ou_ja_claimed_continua_inelegivel() {
         let futuro = now_ns() + 60_000_000_000;
-        assert!(!is_eligible_with(&task(1, now_ns(), futuro), &config(), |_| false));
-        assert!(!is_eligible_with(&task(0, now_ns(), futuro), &config(), |_| true));
+        assert!(!is_eligible_with(
+            &task(1, now_ns(), futuro),
+            &config(),
+            |_| false
+        ));
+        assert!(!is_eligible_with(
+            &task(0, now_ns(), futuro),
+            &config(),
+            |_| true
+        ));
     }
 }

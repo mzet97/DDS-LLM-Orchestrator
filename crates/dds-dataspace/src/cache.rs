@@ -462,9 +462,10 @@ impl TopicCaches {
                 // substitui. Estourar rejeita a admissão de forma tipada: a
                 // amostra NÃO fica legível.
                 let fits = match old_bytes {
-                    Some(old) => self
-                        .output_budget
-                        .admits_replacing(&arc.task_id, chunk_bytes, old),
+                    Some(old) => {
+                        self.output_budget
+                            .admits_replacing(&arc.task_id, chunk_bytes, old)
+                    }
                     None => self.output_budget.admits(&arc.task_id, chunk_bytes),
                 };
                 if !fits {

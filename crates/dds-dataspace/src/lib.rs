@@ -721,9 +721,7 @@ impl DataSpace {
         // papel congelaria as tasks em PENDING (P0-1 do review de 2026-10-04).
         let client_qos =
             qos::profiles::tasks_with_knobs(Some(Self::STRENGTH_CLIENT), knobs).map_err(err)?;
-        self.tasks_writer_client
-            .set_qos(&client_qos)
-            .map_err(err)?;
+        self.tasks_writer_client.set_qos(&client_qos).map_err(err)?;
         Ok(())
     }
 

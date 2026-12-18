@@ -306,21 +306,19 @@ mod tests {
     #[test]
     fn check_ve_o_snapshot_mais_recente_apos_upsert() {
         let barrier = AdaptiveBarrier::new("a1");
+        // Task sem prefixo `laya1-` (id vazio) → decisão legada, independente
+        // do snapshot. Sem literais de string: com a feature `dds` os campos
+        // string dos tipos gerados são `DdsString`, não `String`.
         let task = Task {
-            task_id: "task-legada".to_string(),
             status: 0,
             ..Default::default()
         };
-        // Task sem prefixo `laya1-` → decisão legada, independente do snapshot.
         assert!(matches!(
             barrier.check(&task, None, "", 0),
             AdaptiveDecision::Legacy
         ));
         // Upsert entre dois checks (copy-on-write) não pode quebrar o caminho.
-        barrier.upsert_capabilities(AgentCapabilities {
-            agent_id: "a1".to_string(),
-            ..Default::default()
-        });
+        barrier.upsert_capabilities(AgentCapabilities::default());
         assert!(matches!(
             barrier.check(&task, None, "", 0),
             AdaptiveDecision::Legacy
