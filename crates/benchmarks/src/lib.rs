@@ -42,4 +42,6 @@ pub use qos_nfcm::baselines::{FixedRulesDecider, MamdaniDecider, SwUcbDecider, U
 pub use qos_nfcm::decider::{QoSDecision, QoSMetrics, QosDecider};
 
 #[cfg(feature = "dds")]
-pub use driver::{available_arms, BenchError, BenchmarkDriver, DriverConfig, RunSummary};
+pub use driver::{
+    available_arms, BenchError, BenchmarkDriver, DriverConfig, RunSummary, TasksReader,
+};

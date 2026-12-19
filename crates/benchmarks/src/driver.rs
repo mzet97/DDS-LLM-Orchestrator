@@ -25,10 +25,16 @@
 //!   nível, sequencial), taggeando cada registro com `concurrency`.
 //! - SIGINT: para de submeter, drena in-flight (melhor esforço) e flusha o
 //!   JSONL antes de sair.
+//! - Closed-loop tem dois modos de stream de status (P1-13 do review de
+//!   2026-12-18, flag `--tasks-reader`): `per-worker` (default, histórico —
+//!   um reader por worker, cada um recebendo TODAS as amostras de tasks da
+//!   corrida) e `shared` (um reader para a corrida, com demux por `task_id`).
 
+use std::collections::HashMap;
 use std::path::PathBuf;
+use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex as StdMutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use client::dds_impl::DdsClientDds;
@@ -36,7 +42,7 @@ use client::{ClientConfig, ClientError, DdsClient};
 use dds_contract::generated::dds_llm_orchestrator::Task;
 use dds_dataspace::api::DataSpaceApi;
 use futures::{Stream, StreamExt};
-use tokio::sync::Mutex;
+use tokio::sync::{mpsc, Mutex};
 
 use crate::metrics::{JsonlWriter, RequestRecord, RequestStatus};
 use crate::regimes::WorkloadConfig;
@@ -80,6 +86,8 @@ pub struct DriverConfig {
     /// único nível N (smoke/ad-hoc). Ignorado nos demais padrões.
     pub workers: u32,
     pub timeout_ms: u64,
+    /// De onde vêm os eventos de status em closed-loop (P1-13).
+    pub tasks_reader: TasksReader,
 }
 
 impl Default for DriverConfig {
@@ -93,6 +101,42 @@ impl Default for DriverConfig {
             qos_arm: "nfcm".into(),
             workers: 0,
             timeout_ms: DEFAULT_TIMEOUT_MS,
+            tasks_reader: TasksReader::PerWorker,
+        }
+    }
+}
+
+/// Modo do stream de status das requests closed-loop (`--tasks-reader`).
+///
+/// P1-13 (review de 2026-12-18): com um `stream_tasks()` por worker, cada um
+/// dos W readers recebe todas as amostras de tasks da corrida — W × N amostras
+/// processadas pelo driver, W readers na malha e, antes da correção do timer
+/// em `submit_observed_shared`, uma entrada de timer nova por amostra alheia.
+/// No modo `shared` há um reader só e cada worker recebe apenas as amostras
+/// das próprias requests.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum TasksReader {
+    /// Um `stream_tasks()` por worker (comportamento histórico; default).
+    #[default]
+    PerWorker,
+    /// Um `stream_tasks()` para a corrida, com demux por `task_id`.
+    Shared,
+}
+
+impl TasksReader {
+    /// Valor aceito na flag `--tasks-reader`.
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "per-worker" => Some(Self::PerWorker),
+            "shared" => Some(Self::Shared),
+            _ => None,
+        }
+    }
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::PerWorker => "per-worker",
+            Self::Shared => "shared",
         }
     }
 }
@@ -109,6 +153,9 @@ pub struct RunSummary {
     /// Níveis de concorrência efetivamente executados (padrão Closed; vazio
     /// nos demais). Um nível por fase, na ordem executada.
     pub concurrency_levels: Vec<u32>,
+    /// Amostras de `Tasks` lidas dos streams de status pelo driver (P1-13: é
+    /// o artefato W×N do modo `per-worker`).
+    pub status_samples: u64,
 }
 
 /// Contadores compartilhados entre workers.
@@ -118,6 +165,7 @@ struct Counters {
     ok: AtomicU64,
     errors: AtomicU64,
     timeouts: AtomicU64,
+    status_samples: AtomicU64,
 }
 
 fn now_ns() -> u64 {
@@ -379,6 +427,7 @@ impl BenchmarkDriver {
             elapsed_s: self.shared.elapsed_s(),
             out_file,
             concurrency_levels,
+            status_samples: self.shared.counters.status_samples.load(Ordering::Relaxed),
         })
     }
 
@@ -582,10 +631,20 @@ impl BenchmarkDriver {
     }
 
     /// Roda `workers` tasks concorrentes até `phase_end` (ou deadline/cancel
-    /// global), cada worker com stream de status próprio (um por worker, não
-    /// por request).
+    /// global). O stream de status vem do modo [`TasksReader`] da corrida:
+    /// um por worker (default histórico) ou um só com demux por `task_id`.
     async fn run_workers(&self, workers: u32, phase_end: Instant) {
         let workers = workers.max(1);
+        match self.shared.cfg.tasks_reader {
+            TasksReader::PerWorker => self.run_workers_per_worker_stream(workers, phase_end).await,
+            TasksReader::Shared => self.run_workers_shared_stream(workers, phase_end).await,
+        }
+    }
+
+    /// Modo `per-worker`: cada worker com stream de status próprio (um por
+    /// worker, não por request — REQ/T-820-13). Como o tópico é keyless na
+    /// prática da corrida, cada worker filtra TODAS as amostras da corrida.
+    async fn run_workers_per_worker_stream(&self, workers: u32, phase_end: Instant) {
         let mut handles = Vec::with_capacity(workers as usize);
         for w in 0..workers {
             let shared = Arc::clone(&self.shared);
@@ -614,6 +673,66 @@ impl BenchmarkDriver {
         }
         for h in handles {
             let _ = h.await;
+        }
+    }
+
+    /// Modo `shared`: UM stream de status para a corrida; uma bomba entrega
+    /// cada amostra na caixa do worker que espera por aquela `task_id`.
+    /// O worker assina a caixa ANTES de publicar a task e retira no fim.
+    async fn run_workers_shared_stream(&self, workers: u32, phase_end: Instant) {
+        let bus = Arc::new(TaskEventBus::default());
+        let pump = {
+            let shared = Arc::clone(&self.shared);
+            let bus = Arc::clone(&bus);
+            tokio::spawn(async move {
+                let mut status_stream = Box::pin(shared.client.dataspace().stream_tasks());
+                while let Some(t) = status_stream.next().await {
+                    shared
+                        .counters
+                        .status_samples
+                        .fetch_add(1, Ordering::Relaxed);
+                    bus.deliver(&t);
+                }
+            })
+        };
+
+        let mut handles = Vec::with_capacity(workers as usize);
+        for w in 0..workers {
+            let shared = Arc::clone(&self.shared);
+            let bus = Arc::clone(&bus);
+            let seed = shared.cfg.seed.wrapping_add(u64::from(w) + 1);
+            handles.push(tokio::spawn(async move {
+                let mut gen = crate::generator::WorkloadGenerator::new(crate::regimes::LEVE, seed);
+                while Instant::now() < phase_end
+                    && !shared.deadline_reached()
+                    && !shared.cancelled()
+                {
+                    shared.counters.submitted.fetch_add(1, Ordering::Relaxed);
+                    let prompt = gen.generate_prompt();
+                    let prompt_tokens = prompt.split_whitespace().count() as u32;
+                    let task = shared.make_task(&prompt, PRIORITY_NORMAL, false, 50);
+                    let started_ns = now_ns();
+                    let t0 = Instant::now();
+                    let mut events = bus.subscribe(&task.task_id);
+                    let (outcome, terminal) =
+                        submit_observed_shared(&shared, task.clone(), &mut events).await;
+                    bus.unsubscribe(&task.task_id);
+                    let mut rec =
+                        shared.base_record(&task, terminal.as_ref(), started_ns, prompt_tokens);
+                    BenchmarkDriver::finish_record(&mut rec, &outcome, t0);
+                    shared.record(rec).await;
+                }
+            }));
+        }
+        for h in handles {
+            let _ = h.await;
+        }
+        pump.abort();
+        if bus.dropped.load(Ordering::Relaxed) > 0 {
+            tracing::warn!(
+                dropped = bus.dropped.load(Ordering::Relaxed),
+                "tasks-reader shared: amostras de status descartadas por caixa cheia"
+            );
         }
     }
 
@@ -702,15 +821,20 @@ where
     if let Err(e) = dataspace.write_task(task).await {
         return (Err(ClientError::DdsError(e.to_string())), None);
     }
-    let deadline = Instant::now() + Duration::from_millis(shared.cfg.timeout_ms);
+    // P1-13: UM timer por request, armado aqui. Antes cada amostra alheia no
+    // stream de status criava um `tokio::time::sleep` novo dentro do
+    // `select!` — uma entrada de timer alocada e registrada na roda do tokio
+    // por amostra, e o driver em modo `per-worker` recebe todas as tasks.
+    let deadline = tokio::time::Instant::from_std(
+        Instant::now() + Duration::from_millis(shared.cfg.timeout_ms),
+    );
+    let timeout = tokio::time::sleep_until(deadline);
+    tokio::pin!(timeout);
     loop {
-        let remaining = deadline.saturating_duration_since(Instant::now());
-        if remaining.is_zero() {
-            return (Err(ClientError::Timeout(task_id)), None);
-        }
         tokio::select! {
             st = status_stream.next() => {
                 let Some(t) = st else { return (Err(ClientError::Timeout(task_id)), None); };
+                shared.counters.status_samples.fetch_add(1, Ordering::Relaxed);
                 if t.task_id != task_id { continue; }
                 match t.status {
                     STATUS_DONE => return (Ok(()), Some((*t).clone())),
@@ -720,8 +844,60 @@ where
                     _ => continue,
                 }
             }
-            _ = tokio::time::sleep(remaining) => {
+            _ = &mut timeout => {
                 return (Err(ClientError::Timeout(task_id)), None);
+            }
+        }
+    }
+}
+
+/// Capacidade da caixa de eventos de uma request no modo `shared`: algumas
+/// transições de status + as reescritas do terminal de task herdada.
+const TASK_EVENT_BOX: usize = 64;
+
+/// Barramento do modo [`TasksReader::Shared`]: a bomba entrega cada amostra de
+/// `Tasks` na caixa do worker que espera por aquela `task_id`. A fechadura é
+/// `std::sync::Mutex` porque as seções críticas são um `get`/`insert`/`remove`
+/// puro — o `try_send` acontece fora dela.
+#[derive(Default)]
+struct TaskEventBus {
+    boxes: StdMutex<HashMap<String, mpsc::Sender<Arc<Task>>>>,
+    /// Amostras cuja caixa estava cheia (o dono já não acompanha).
+    dropped: AtomicU64,
+}
+
+impl TaskEventBus {
+    /// Cria a caixa da request e a registra (antes de a task ser publicada).
+    /// Devolve a caixa já como `Stream`, para entrar no mesmo
+    /// `submit_observed_shared` do modo `per-worker`.
+    fn subscribe(&self, task_id: &str) -> Pin<Box<dyn Stream<Item = Arc<Task>> + Send>> {
+        let (tx, rx) = mpsc::channel(TASK_EVENT_BOX);
+        self.boxes
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(task_id.to_string(), tx);
+        Box::pin(futures::stream::unfold(rx, |mut rx| async move {
+            rx.recv().await.map(|t| (t, rx))
+        }))
+    }
+
+    fn unsubscribe(&self, task_id: &str) {
+        self.boxes
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(task_id);
+    }
+
+    fn deliver(&self, t: &Arc<Task>) {
+        let tx = self
+            .boxes
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(&t.task_id)
+            .cloned();
+        if let Some(tx) = tx {
+            if tx.try_send(Arc::clone(t)).is_err() {
+                self.dropped.fetch_add(1, Ordering::Relaxed);
             }
         }
     }

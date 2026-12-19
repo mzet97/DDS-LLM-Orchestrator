@@ -11,7 +11,7 @@ use agent::claim::Specialization;
 use agent::dds::AgentDds;
 use agent::engine::MockEngine;
 use agent::AgentConfig;
-use benchmarks::{get_scenario, BenchmarkDriver, DriverConfig};
+use benchmarks::{get_scenario, BenchmarkDriver, DriverConfig, TasksReader};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -44,6 +44,7 @@ fn cfg(out_dir: std::path::PathBuf, duration_s: f64, seed: u64) -> DriverConfig 
         qos_arm: "nfcm".into(),
         workers: 2,
         timeout_ms: 15_000,
+        tasks_reader: TasksReader::PerWorker,
     }
 }
 
@@ -114,6 +115,47 @@ async fn driver_closed_loop_workers_concorrentes() {
         let v: serde_json::Value = serde_json::from_str(line).unwrap();
         assert_eq!(v["concurrency"], 2, "registro sem tag de concorrência");
     }
+}
+
+/// P1-13 (review de 2026-12-18): `--tasks-reader shared` — UM stream de
+/// status para a corrida, com demux por `task_id`. O desfecho tem que ser o
+/// mesmo do modo por worker: nenhum terminal se perde no demux.
+#[tokio::test(flavor = "multi_thread", worker_threads = 8)]
+async fn driver_closed_loop_tasks_reader_shared() {
+    let _agent = spawn_agent("bench-agent-shared").await;
+    tokio::time::sleep(Duration::from_millis(2500)).await;
+
+    let dir = tempfile::tempdir().unwrap();
+    let scenario = get_scenario("OP1").unwrap().clone();
+    let mut config = cfg(dir.path().to_path_buf(), 3.0, 7);
+    config.workers = 4;
+    config.tasks_reader = TasksReader::Shared;
+    let driver = BenchmarkDriver::new(config, scenario).unwrap();
+    let summary = driver.run().await.unwrap();
+
+    assert!(
+        summary.submitted >= 10,
+        "submitted={} ok={} errors={} timeouts={}",
+        summary.submitted,
+        summary.ok,
+        summary.errors,
+        summary.timeouts
+    );
+    assert_eq!(
+        summary.timeouts, 0,
+        "terminal perdido no demux vira timeout falso"
+    );
+    assert!(
+        summary.errors < summary.submitted / 10,
+        "errors={} de {}",
+        summary.errors,
+        summary.submitted
+    );
+    assert_eq!(summary.concurrency_levels, [4]);
+    assert!(
+        summary.status_samples > 0,
+        "o driver não leu nenhuma amostra de status"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 8)]
