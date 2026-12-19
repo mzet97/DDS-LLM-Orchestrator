@@ -227,7 +227,12 @@ pub fn validate_candidate(
         }
         state.insert(id.to_string(), 1);
         let mut max_child = 0usize;
-        for d in &by_id.get(id).expect("id validado").dependencies {
+        // P2 (review de 2026-12-18): era `expect("id validado")`; a função já
+        // devolve `DagError`, então o id sem nó é erro tipado.
+        let Some(node) = by_id.get(id) else {
+            return Err(DagError::UnknownDependency(id.to_string()));
+        };
+        for d in &node.dependencies {
             let d = depth_first(d, by_id, state, memo)?;
             max_child = max_child.max(d);
         }

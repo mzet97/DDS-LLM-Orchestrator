@@ -271,3 +271,27 @@ fn direct_template_planner_produces_single_node_without_llm() {
     assert_eq!(p.planner_id, "static-template");
     assert_eq!(p.nodes.len(), 1); // tarefa simples NÃO chama planner LLM
 }
+
+/// P2 (review de 2026-12-18): nó do plano sem estado no engine era
+/// `expect("materialized")` — pânico justamente no caminho do resultado de
+/// uma tentativa. Agora é erro tipado (`EngineError::NotMaterialized`).
+#[test]
+fn done_e_failed_de_no_nao_materializado_sao_erro_tipado() {
+    use workflow_engine::engine::EngineError;
+    let dir = tmp("not-materialized");
+    let j = Journal::open(&dir).unwrap();
+    let g = fork_join();
+    let mut st = EngineState::default();
+    // "a" existe no plano, mas nada foi materializado.
+    let err = st
+        .on_done(&j, &g, "a", 1, &[("out".into(), "h".into())])
+        .expect_err("sem estado do no");
+    assert!(
+        matches!(err, EngineError::NotMaterialized(ref id) if id == "a"),
+        "{err:?}"
+    );
+    let err = st
+        .on_failed(&j, &g, "a", 1, false)
+        .expect_err("sem estado do no");
+    assert!(matches!(err, EngineError::NotMaterialized(_)), "{err:?}");
+}

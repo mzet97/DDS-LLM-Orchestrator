@@ -50,6 +50,15 @@ pub enum RuntimeError {
     /// ou falha de alocação. B3.5: nada é truncado silenciosamente.
     #[error("wire: {0}")]
     Wire(String),
+    /// Invariante quebrada: o id veio de uma estrutura do próprio runtime
+    /// (journal, `task_index`), mas não há registro carregado para ele.
+    ///
+    /// P2 (review de 2026-12-18): eram dez `expect("wf")` espalhados pelos
+    /// ticks — a invariante quebrada derrubava o PROCESSO em pânico, sem
+    /// passar pelo laço de ticks nem pelo journal. Agora o tick devolve o
+    /// erro tipado; quem decide o que fazer com ele é o chamador.
+    #[error("workflow {0} sem registro carregado no runtime (invariante quebrada)")]
+    UnknownWorkflow(String),
 }
 
 /// Falhas ao montar o prompt de um nó (B3.3/B3.4/B3.5).
@@ -217,6 +226,21 @@ pub struct EngineRuntime<DS: DataSpaceApi, WS: WorkflowSpaceApi> {
     output_budget: WorkflowOutputBudget,
 }
 
+/// Registro mutável de um workflow carregado. P2 (review de 2026-12-18): no
+/// lugar dos dez `expect("wf")` — a invariante quebrada vira
+/// [`RuntimeError::UnknownWorkflow`], não pânico.
+///
+/// Recebe o MAPA, não `&mut self`: os sítios usam `self.journal` e `self.cfg`
+/// com o guard vivo, e um método carregaria o borrow de `self` inteiro.
+fn workflow_mut<'a>(
+    workflows: &'a mut HashMap<String, WfRuntime>,
+    wf: &str,
+) -> Result<&'a mut WfRuntime, RuntimeError> {
+    workflows
+        .get_mut(wf)
+        .ok_or_else(|| RuntimeError::UnknownWorkflow(wf.to_owned()))
+}
+
 impl<DS: DataSpaceApi, WS: WorkflowSpaceApi> EngineRuntime<DS, WS> {
     pub fn new(
         dataspace: Arc<DS>,
@@ -329,7 +353,7 @@ impl<DS: DataSpaceApi, WS: WorkflowSpaceApi> EngineRuntime<DS, WS> {
                 )),
                 qos_mapper::QosMapping::Rejected(_) => None,
             };
-            let wfr = self.workflows.get_mut(&wf).expect("wf");
+            let wfr = workflow_mut(&mut self.workflows, &wf)?;
             wfr.qos = qos_record;
             tracing::info!(
                 wf = %intent.workflow_id.to_string(),
@@ -353,7 +377,7 @@ impl<DS: DataSpaceApi, WS: WorkflowSpaceApi> EngineRuntime<DS, WS> {
             }
             qos_mapper::QosMapping::Rejected(r) => {
                 // Política (fallback) recusou: workflow FAILED com causa.
-                let wfr = self.workflows.get_mut(&wf).expect("wf");
+                let wfr = workflow_mut(&mut self.workflows, &wf)?;
                 wfr.terminal = true;
                 wfr.failed_reason = Some(format!("qos: {r}"));
                 self.publish_state(&wf, 5).await?;
@@ -453,7 +477,7 @@ impl<DS: DataSpaceApi, WS: WorkflowSpaceApi> EngineRuntime<DS, WS> {
             .collect();
         let state = EngineState::recover(&self.journal, &graph)?;
 
-        let wfr = self.workflows.get_mut(&wf).expect("wf");
+        let wfr = workflow_mut(&mut self.workflows, &wf)?;
         wfr.graph = graph;
         wfr.state = state;
         wfr.prompts = prompts;
@@ -654,7 +678,7 @@ impl<DS: DataSpaceApi, WS: WorkflowSpaceApi> EngineRuntime<DS, WS> {
                     Ok(p) => p,
                     Err(e) => {
                         tracing::error!(wf = %wf, node = %node_id, error = %e, "prompt do no nao pode ser montado");
-                        let wfr = self.workflows.get_mut(&wf).expect("wf");
+                        let wfr = workflow_mut(&mut self.workflows, &wf)?;
                         wfr.terminal = true;
                         wfr.failed_reason = Some(format!("prompt do no {node_id}: {e}"));
                         wfr.failed_reason_code = RC_INVALID_INPUT;
@@ -663,7 +687,7 @@ impl<DS: DataSpaceApi, WS: WorkflowSpaceApi> EngineRuntime<DS, WS> {
                     }
                 };
                 let task_id = {
-                    let wfr = self.workflows.get_mut(&wf).expect("wf");
+                    let wfr = workflow_mut(&mut self.workflows, &wf)?;
                     match wfr.state.materialize(
                         &self.journal,
                         &wfr.graph,
@@ -695,8 +719,14 @@ impl<DS: DataSpaceApi, WS: WorkflowSpaceApi> EngineRuntime<DS, WS> {
                 // ignorando o plano (até o DirectTemplate declarava 512
                 // e recebia 256).
                 {
-                    let wfr = &self.workflows[&wf];
-                    let node = wfr.graph.node(&node_id).expect("nó validado");
+                    let wfr = self
+                        .workflows
+                        .get(&wf)
+                        .ok_or_else(|| RuntimeError::UnknownWorkflow(wf.clone()))?;
+                    let node = wfr
+                        .graph
+                        .node(&node_id)
+                        .ok_or_else(|| crate::engine::EngineError::UnknownNode(node_id.clone()))?;
                     let deadline_ns = if wfr.intent.deadline_ns > 0 {
                         wfr.intent.deadline_ns
                     } else {
@@ -831,7 +861,7 @@ impl<DS: DataSpaceApi, WS: WorkflowSpaceApi> EngineRuntime<DS, WS> {
                             reason = ?why,
                             "orcamento de bytes de output do workflow excedido"
                         );
-                        let wfr = self.workflows.get_mut(&wf).expect("wf");
+                        let wfr = workflow_mut(&mut self.workflows, &wf)?;
                         if let Some(pr) = wfr.state.nodes.get_mut(&node) {
                             pr.failed = true;
                         }
@@ -856,7 +886,7 @@ impl<DS: DataSpaceApi, WS: WorkflowSpaceApi> EngineRuntime<DS, WS> {
                             reason = ?why,
                             "resultado de tentativa misturada; o no falha em vez de aceitar artefato contaminado"
                         );
-                        let wfr = self.workflows.get_mut(&wf).expect("wf");
+                        let wfr = workflow_mut(&mut self.workflows, &wf)?;
                         if let Some(pr) = wfr.state.nodes.get_mut(&node) {
                             pr.failed = true;
                         }
@@ -904,7 +934,7 @@ impl<DS: DataSpaceApi, WS: WorkflowSpaceApi> EngineRuntime<DS, WS> {
                                 elapsed_ms = elapsed.as_millis() as u64,
                                 "stream incompleto; o no falha em vez de gravar artefato truncado"
                             );
-                            let wfr = self.workflows.get_mut(&wf).expect("wf");
+                            let wfr = workflow_mut(&mut self.workflows, &wf)?;
                             if let Some(pr) = wfr.state.nodes.get_mut(&node) {
                                 pr.failed = true;
                             }
@@ -944,7 +974,7 @@ impl<DS: DataSpaceApi, WS: WorkflowSpaceApi> EngineRuntime<DS, WS> {
                         // B3.9: saída inválida é FALHA TIPADA de nó, nunca
                         // stall silencioso até o timeout global.
                         Err(crate::engine::EngineError::InvalidOutput(_)) => {
-                            let wfr = self.workflows.get_mut(&wf).expect("wf");
+                            let wfr = workflow_mut(&mut self.workflows, &wf)?;
                             if let Some(pr) = wfr.state.nodes.get_mut(&node) {
                                 pr.failed = true;
                             }
@@ -2275,5 +2305,16 @@ mod tests {
         assert_eq!(arr.len(), 1);
         assert_eq!(arr[0]["role"], "user");
         assert_eq!(arr[0]["content"], "ENTRADA: entrada");
+    }
+
+    /// P2 (review de 2026-12-18): workflow sem registro carregado é erro
+    /// tipado (`UnknownWorkflow`), não pânico — eram dez `expect("wf")`.
+    #[test]
+    fn workflow_sem_registro_e_erro_tipado() {
+        let mut workflows: HashMap<String, WfRuntime> = HashMap::new();
+        match workflow_mut(&mut workflows, "wf-fantasma") {
+            Err(RuntimeError::UnknownWorkflow(id)) => assert_eq!(id, "wf-fantasma"),
+            other => panic!("esperava UnknownWorkflow, veio {:?}", other.map(|_| ())),
+        }
     }
 }

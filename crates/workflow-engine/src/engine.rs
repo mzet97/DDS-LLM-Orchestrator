@@ -81,6 +81,12 @@ pub enum EngineError {
     Journal(#[from] JournalError),
     #[error("nó {0} desconhecido no plano")]
     UnknownNode(String),
+    /// O nó existe no plano, mas o engine não tem estado para ele —
+    /// `materialize`/`recover` não rodou para esse grafo. P2 (review de
+    /// 2026-12-18): era `expect("materialized")`, pânico no caminho do
+    /// resultado de uma tentativa.
+    #[error("nó {0} sem estado no engine (não materializado)")]
+    NotMaterialized(String),
     #[error("output inválido do nó {0}: hash vazio ou tamanho > declarado")]
     InvalidOutput(String),
     #[error("resultado de tentativa antiga ({node}@{attempt}) ignorado: ativa é {active}")]
@@ -242,7 +248,10 @@ impl EngineState {
         let spec = graph
             .node(node_id)
             .ok_or_else(|| EngineError::UnknownNode(node_id.into()))?;
-        let progress = self.nodes.get_mut(node_id).expect("materialized");
+        let progress = self
+            .nodes
+            .get_mut(node_id)
+            .ok_or_else(|| EngineError::NotMaterialized(node_id.into()))?;
         if progress.done {
             return Err(EngineError::AlreadyDone(node_id.into()));
         }
@@ -308,7 +317,10 @@ impl EngineState {
         let spec = graph
             .node(node_id)
             .ok_or_else(|| EngineError::UnknownNode(node_id.into()))?;
-        let progress = self.nodes.get_mut(node_id).expect("materialized");
+        let progress = self
+            .nodes
+            .get_mut(node_id)
+            .ok_or_else(|| EngineError::NotMaterialized(node_id.into()))?;
         if progress.done {
             return Err(EngineError::AlreadyDone(node_id.into()));
         }
