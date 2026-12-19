@@ -44,7 +44,7 @@ impl QosCollector {
         if let serde_json::Value::Object(map) = payload {
             event.metadata = map;
         }
-        if let Err(e) = self.sink.emit(&event) {
+        if let Err(e) = self.sink.emit(event) {
             tracing::warn!(error = %e, event_type = %event_type, "falha ao emitir evento QoS no sink");
         }
     }
@@ -173,7 +173,7 @@ mod tests {
     impl crate::sink::EventSink for NullSink {
         fn emit(
             &self,
-            _event: &crate::events::ObservabilityEvent,
+            _event: crate::events::ObservabilityEvent,
         ) -> Result<(), crate::sink::SinkError> {
             Ok(())
         }
@@ -208,9 +208,9 @@ mod tests {
     impl crate::sink::EventSink for CaptureSink {
         fn emit(
             &self,
-            event: &crate::events::ObservabilityEvent,
+            event: crate::events::ObservabilityEvent,
         ) -> Result<(), crate::sink::SinkError> {
-            self.0.lock().unwrap().push(event.clone());
+            self.0.lock().unwrap().push(event);
             Ok(())
         }
 

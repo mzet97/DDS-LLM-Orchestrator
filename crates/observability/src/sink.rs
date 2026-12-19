@@ -31,7 +31,12 @@ pub enum SinkError {
 /// Contrato de sink de eventos (porte do `Protocol EventSink` do Python).
 pub trait EventSink: Send + Sync {
     /// Enfileira o evento para gravação (flush automático a cada N eventos).
-    fn emit(&self, event: &ObservabilityEvent) -> Result<(), SinkError>;
+    ///
+    /// O evento entra por VALOR: o sink é o dono dele até a gravação. P2 do
+    /// review de 2026-12-18: a assinatura era `&ObservabilityEvent` e o
+    /// buffer guardava um `clone()` — sete `String` e um `serde_json::Map`
+    /// copiados por evento, para um valor que o chamador descartava em seguida.
+    fn emit(&self, event: ObservabilityEvent) -> Result<(), SinkError>;
     /// Consulta eventos já gravados, filtrando por `task_id` (vazio = todos)
     /// e/ou `event_type`, até `limit` resultados em ordem de gravação.
     fn query(
@@ -52,6 +57,11 @@ pub const DEFAULT_FLUSH_INTERVAL: usize = 50;
 /// Porte de `FileEventSink`: buffer em memória com flush a cada
 /// `flush_interval` eventos (e em `query`/`flush` explícitos). O arquivo é
 /// aberto a cada flush (paridade com o Python; seguro em FS de rede/SMB).
+///
+/// O [`Drop`] grava o que ficou no buffer (P2 do review de 2026-12-18): sem
+/// isso, os últimos eventos — menos que `flush_interval` — eram perdidos em
+/// silêncio quando o dono do sink saía sem chamar `flush()`. Erro de escrita
+/// no `Drop` só é logado (não há para quem devolver).
 pub struct FileEventSink {
     path: PathBuf,
     buffer: Mutex<Vec<ObservabilityEvent>>,
@@ -159,11 +169,31 @@ impl FileEventSink {
     }
 }
 
+impl Drop for FileEventSink {
+    fn drop(&mut self) {
+        let Ok(mut buffer) = self.buffer.lock() else {
+            // Envenenado: um pânico já aconteceu com o lock preso; não há
+            // o que fazer além de não esconder a perda.
+            tracing::warn!(
+                "FileEventSink descartado com o buffer envenenado; eventos pendentes perdidos"
+            );
+            return;
+        };
+        if let Err(e) = self.flush_locked(&mut buffer) {
+            tracing::warn!(
+                error = %e,
+                pending = buffer.len(),
+                "FileEventSink descartado sem gravar os eventos pendentes"
+            );
+        }
+    }
+}
+
 impl EventSink for FileEventSink {
-    fn emit(&self, event: &ObservabilityEvent) -> Result<(), SinkError> {
+    fn emit(&self, event: ObservabilityEvent) -> Result<(), SinkError> {
         self.emitted.fetch_add(1, Ordering::Relaxed);
         let mut buffer = self.buffer.lock().map_err(|_| SinkError::Poisoned)?;
-        buffer.push(event.clone());
+        buffer.push(event);
         if buffer.len() >= self.flush_interval {
             self.flush_locked(&mut buffer)?;
         }
@@ -257,7 +287,7 @@ mod tests {
         let sink = FileEventSink::with_flush_interval(&path, 50).expect("sink");
 
         for _ in 0..49 {
-            sink.emit(&event("t1", EventType::RequestReceived))
+            sink.emit(event("t1", EventType::RequestReceived))
                 .expect("emit");
         }
         // Ainda bufferizado: arquivo nem foi criado.
@@ -265,7 +295,7 @@ mod tests {
         assert_eq!(sink.emitted_count(), 49);
         assert_eq!(sink.flushed_count(), 0);
 
-        sink.emit(&event("t1", EventType::RequestReceived))
+        sink.emit(event("t1", EventType::RequestReceived))
             .expect("emit 50");
         assert_eq!(sink.flushed_count(), 50);
         let content = std::fs::read_to_string(&path).expect("read");
@@ -279,7 +309,7 @@ mod tests {
         let dir = temp_dir("flush");
         let path = dir.join("events.jsonl");
         let sink = FileEventSink::new(&path).expect("sink");
-        sink.emit(&event("t1", EventType::Error)).expect("emit");
+        sink.emit(event("t1", EventType::Error)).expect("emit");
         sink.flush().expect("flush");
         assert_eq!(sink.flushed_count(), 1);
         let line = std::fs::read_to_string(&path).expect("read");
@@ -298,7 +328,7 @@ mod tests {
             } else {
                 EventType::Error
             };
-            sink.emit(&event(&format!("task-{}", i % 3), ty))
+            sink.emit(event(&format!("task-{}", i % 3), ty))
                 .expect("emit");
         }
         // query faz flush implícito.
@@ -309,5 +339,27 @@ mod tests {
         assert!(by_task.iter().all(|e| e.task_id == "task-1"));
         // i % 3 == 1 for i in 0..10 → i = 1, 4, 7 → 3 items
         assert_eq!(by_task.len(), 3);
+    }
+
+    /// P2 (review de 2026-12-18): eventos abaixo do intervalo de flush não se
+    /// perdem quando o sink sai de escopo — o `Drop` grava o resto.
+    #[test]
+    fn drop_grava_o_que_ficou_no_buffer() {
+        let dir = temp_dir("drop");
+        let path = dir.join("events.jsonl");
+        {
+            let sink = FileEventSink::with_flush_interval(&path, 50).expect("sink");
+            for i in 0..7 {
+                sink.emit(event(&format!("t{i}"), EventType::RequestReceived))
+                    .expect("emit");
+            }
+            assert_eq!(sink.flushed_count(), 0, "ainda abaixo do intervalo");
+            assert!(!path.exists(), "sem flush explicito nada foi gravado ainda");
+            // `sink` sai de escopo sem `flush()`.
+        }
+        let lines = std::fs::read_to_string(&path).expect("o Drop gravou o arquivo");
+        assert_eq!(lines.lines().count(), 7);
+        assert!(lines.contains("\"task_id\":\"t6\""));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
