@@ -128,6 +128,7 @@ pub fn map_cloud_error(err: &CloudInferenceError) -> EngineError {
 mod dds_impl {
     use super::*;
     use crate::engine::{Chunk, Engine};
+    use crate::llm_mailbox;
     use crate::tool_loop::TurnModel;
     use async_stream::stream;
     use cyclonedds::{DataReader, DataWriter, DomainParticipant, Publisher, Subscriber, Topic};
@@ -143,8 +144,10 @@ mod dds_impl {
     use std::time::{Duration, Instant};
     use tokio::sync::mpsc;
 
+    /// Caixas de entrega por request — bounded, com entrega por `try_send` no
+    /// demuxer (P1-2 do review de 2026-12-18; ver `llm_mailbox`).
     type PendingCloudMap =
-        Arc<DashMap<String, mpsc::UnboundedSender<Result<CloudInferenceResult, EngineError>>>>;
+        Arc<DashMap<String, mpsc::Sender<Result<CloudInferenceResult, EngineError>>>>;
 
     struct PendingCloudGuard {
         pending: PendingCloudMap,
@@ -272,6 +275,7 @@ mod dds_impl {
             let pending: PendingCloudMap = Arc::new(DashMap::new());
             let res_pending = Arc::clone(&pending);
             let res_handle = tokio::spawn(async move {
+                let mut backoff = llm_mailbox::TakeBackoff::new();
                 loop {
                     if res_reg.is_shutdown() {
                         return;
@@ -282,19 +286,28 @@ mod dds_impl {
                     loop {
                         match res_reader.take_async().await {
                             Ok(batch) if !batch.is_empty() => {
+                                backoff.reset();
                                 for r in batch {
-                                    if let Some(tx) = res_pending.get(&r.request_id) {
-                                        let _ = tx.send(Ok(r));
-                                    }
+                                    llm_mailbox::deliver(&res_pending, Ok(r));
                                 }
                             }
                             Ok(_) => break,
                             Err(e) => {
-                                tracing::warn!(
-                                    error = %e,
-                                    "engine_dds_cloud: take_async(CloudResult) falhou"
-                                );
-                                tokio::time::sleep(Duration::from_millis(10)).await;
+                                // `warn!` + 10 ms fixos giravam a ~100 Hz em
+                                // falha persistente; agora o primeiro é
+                                // `warn!` e o backoff dobra até 500 ms.
+                                if backoff.is_initial() {
+                                    tracing::warn!(
+                                        error = %e,
+                                        "engine_dds_cloud: take_async(CloudResult) falhou; retry com backoff crescente"
+                                    );
+                                } else {
+                                    tracing::debug!(
+                                        error = %e,
+                                        "engine_dds_cloud: take_async(CloudResult) falhou; retry com backoff crescente"
+                                    );
+                                }
+                                backoff.wait().await;
                                 break;
                             }
                         }
@@ -308,6 +321,7 @@ mod dds_impl {
 
             let err_pending = Arc::clone(&pending);
             let err_handle = tokio::spawn(async move {
+                let mut backoff = llm_mailbox::TakeBackoff::new();
                 loop {
                     if err_reg.is_shutdown() {
                         return;
@@ -318,19 +332,29 @@ mod dds_impl {
                     loop {
                         match err_reader.take_async().await {
                             Ok(batch) if !batch.is_empty() => {
+                                backoff.reset();
                                 for e in batch {
-                                    if let Some(tx) = err_pending.get(&e.request_id) {
-                                        let _ = tx.send(Err(map_cloud_error(&e)));
-                                    }
+                                    llm_mailbox::deliver_error(
+                                        &err_pending,
+                                        &e.request_id,
+                                        map_cloud_error(&e),
+                                    );
                                 }
                             }
                             Ok(_) => break,
                             Err(e) => {
-                                tracing::warn!(
-                                    error = %e,
-                                    "engine_dds_cloud: take_async(CloudError) falhou"
-                                );
-                                tokio::time::sleep(Duration::from_millis(10)).await;
+                                if backoff.is_initial() {
+                                    tracing::warn!(
+                                        error = %e,
+                                        "engine_dds_cloud: take_async(CloudError) falhou; retry com backoff crescente"
+                                    );
+                                } else {
+                                    tracing::debug!(
+                                        error = %e,
+                                        "engine_dds_cloud: take_async(CloudError) falhou; retry com backoff crescente"
+                                    );
+                                }
+                                backoff.wait().await;
                                 break;
                             }
                         }
@@ -405,7 +429,7 @@ mod dds_impl {
 
                 let cloud_req = build_stream_cloud_request(&agent_id, constraint, &req);
                 let req_id = cloud_req.request_id.clone();
-                let (tx, mut rx) = mpsc::unbounded_channel();
+                let (tx, mut rx) = llm_mailbox::channel();
                 pending.insert(req_id.clone(), tx);
                 let _guard = PendingCloudGuard {
                     pending: Arc::clone(&pending),
@@ -447,7 +471,13 @@ mod dds_impl {
                                     yield Err(e);
                                     return;
                                 }
-                                None => return,
+                                // Canal fechado pelo demuxer (caixa cheia):
+                                // antes disto o stream terminava em silêncio,
+                                // sem chunk final e sem erro (P1-2).
+                                None => {
+                                    yield Err(llm_mailbox::closed_error());
+                                    return;
+                                }
                             }
                         }
                         _ = &mut sleep => {
@@ -487,7 +517,7 @@ mod dds_impl {
                 )?;
                 let req_id = cloud_req.request_id.clone();
 
-                let (tx, mut rx) = mpsc::unbounded_channel();
+                let (tx, mut rx) = llm_mailbox::channel();
                 engine.pending.insert(req_id.clone(), tx);
                 let _guard = PendingCloudGuard {
                     pending: Arc::clone(&engine.pending),
@@ -518,11 +548,9 @@ mod dds_impl {
                                     }
                                 }
                                 Some(Err(e)) => return Err(e),
-                                None => {
-                                    return Err(EngineError::DdsError(
-                                        "cloud result stream closed".into(),
-                                    ));
-                                }
+                                // Canal fechado pelo demuxer (caixa cheia):
+                                // o erro diz isso, em vez de "stream closed".
+                                None => return Err(llm_mailbox::closed_error()),
                             }
                         }
                         _ = &mut sleep => {

@@ -6,6 +6,7 @@
 //! ou disparar discovery SEDP a cada chamada).
 
 use crate::engine::{Chunk, Engine, EngineError, InferRequest, ProviderConstraint};
+use crate::llm_mailbox;
 use async_stream::stream;
 use cyclonedds::{DataReader, DataWriter, DomainParticipant, Publisher, Subscriber, Topic};
 use dashmap::DashMap;
@@ -28,8 +29,9 @@ fn now_ns() -> u64 {
         .as_nanos() as u64
 }
 
-type PendingLlmMap =
-    Arc<DashMap<String, mpsc::UnboundedSender<Result<LLMInferenceResult, EngineError>>>>;
+/// Caixas de entrega por request — bounded, com entrega por `try_send` no
+/// demuxer (P1-2 do review de 2026-12-18; ver `llm_mailbox`).
+type PendingLlmMap = Arc<DashMap<String, mpsc::Sender<Result<LLMInferenceResult, EngineError>>>>;
 
 struct PendingLlmGuard {
     pending: PendingLlmMap,
@@ -113,6 +115,7 @@ impl DdsEngine {
         let pending: PendingLlmMap = Arc::new(DashMap::new());
         let res_pending = Arc::clone(&pending);
         let res_handle = tokio::spawn(async move {
+            let mut backoff = llm_mailbox::TakeBackoff::new();
             loop {
                 if res_reg.is_shutdown() {
                     return;
@@ -123,16 +126,28 @@ impl DdsEngine {
                 loop {
                     match res_reader.take_async().await {
                         Ok(batch) if !batch.is_empty() => {
+                            backoff.reset();
                             for r in batch {
-                                if let Some(tx) = res_pending.get(&r.request_id) {
-                                    let _ = tx.send(Ok(r));
-                                }
+                                llm_mailbox::deliver(&res_pending, Ok(r));
                             }
                         }
                         Ok(_) => break,
                         Err(e) => {
-                            tracing::warn!(error = %e, "engine_dds: take_async(LLMResult) falhou");
-                            tokio::time::sleep(Duration::from_millis(10)).await;
+                            // `warn!` + 10 ms fixos giravam a ~100 Hz em falha
+                            // persistente; agora o primeiro é `warn!` e o
+                            // backoff dobra até 500 ms.
+                            if backoff.is_initial() {
+                                tracing::warn!(
+                                    error = %e,
+                                    "engine_dds: take_async(LLMResult) falhou; retry com backoff crescente"
+                                );
+                            } else {
+                                tracing::debug!(
+                                    error = %e,
+                                    "engine_dds: take_async(LLMResult) falhou; retry com backoff crescente"
+                                );
+                            }
+                            backoff.wait().await;
                             break;
                         }
                     }
@@ -146,6 +161,7 @@ impl DdsEngine {
 
         let err_pending = Arc::clone(&pending);
         let err_handle = tokio::spawn(async move {
+            let mut backoff = llm_mailbox::TakeBackoff::new();
             loop {
                 if err_reg.is_shutdown() {
                     return;
@@ -156,19 +172,29 @@ impl DdsEngine {
                 loop {
                     match err_reader.take_async().await {
                         Ok(batch) if !batch.is_empty() => {
+                            backoff.reset();
                             for e in batch {
-                                if let Some(tx) = err_pending.get(&e.request_id) {
-                                    let _ = tx.send(Err(EngineError::InferenceFailed(format!(
-                                        "{}: {}",
-                                        e.error_code, e.error_message
-                                    ))));
-                                }
+                                let err = EngineError::InferenceFailed(format!(
+                                    "{}: {}",
+                                    e.error_code, e.error_message
+                                ));
+                                llm_mailbox::deliver_error(&err_pending, &e.request_id, err);
                             }
                         }
                         Ok(_) => break,
                         Err(e) => {
-                            tracing::warn!(error = %e, "engine_dds: take_async(LLMError) falhou");
-                            tokio::time::sleep(Duration::from_millis(10)).await;
+                            if backoff.is_initial() {
+                                tracing::warn!(
+                                    error = %e,
+                                    "engine_dds: take_async(LLMError) falhou; retry com backoff crescente"
+                                );
+                            } else {
+                                tracing::debug!(
+                                    error = %e,
+                                    "engine_dds: take_async(LLMError) falhou; retry com backoff crescente"
+                                );
+                            }
+                            backoff.wait().await;
                             break;
                         }
                     }
@@ -219,7 +245,7 @@ impl Engine for DdsEngine {
                 .await;
 
             let req_id = req.request_id.clone();
-            let (tx, mut rx) = mpsc::unbounded_channel();
+            let (tx, mut rx) = llm_mailbox::channel();
             pending.insert(req_id.clone(), tx);
             let _guard = PendingLlmGuard {
                 pending: Arc::clone(&pending),
@@ -269,7 +295,13 @@ impl Engine for DdsEngine {
                                 yield Err(e);
                                 return;
                             }
-                            None => return,
+                            // Canal fechado pelo demuxer (caixa cheia): antes
+                            // disto o stream terminava em silêncio, sem chunk
+                            // final e sem erro (P1-2).
+                            None => {
+                                yield Err(llm_mailbox::closed_error());
+                                return;
+                            }
                         }
                     }
                     _ = &mut sleep => {
