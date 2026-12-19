@@ -59,7 +59,9 @@ fn make_task(id: &str) -> Task {
 async fn writer_pool_throughput_5k() {
     let ds_pub = DataSpace::new(DOMAIN, DataSpace::STRENGTH_ORCHESTRATOR).unwrap();
     let ds_sub = DataSpace::new(DOMAIN, DataSpace::STRENGTH_ORCHESTRATOR).unwrap();
-    let pool = ds_pub.new_writer_pool_with_tasks(4, 8_192).expect("spawn do pool");
+    let pool = ds_pub
+        .new_writer_pool_with_tasks(4, 8_192)
+        .expect("spawn do pool");
 
     const N: usize = 5000;
     const CACHE_CAP: usize = 2048; // MAX_TASKS_IN_CACHE (cache.rs)
