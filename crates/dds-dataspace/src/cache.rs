@@ -422,19 +422,25 @@ impl TopicCaches {
         if !cache_accepts_key(&self.agents, &state.agent_id) {
             return (self.reject(Arc::new(state)), false);
         }
-        let accepted = true;
-        (
-            self.agents
-                .entry(state.agent_id.clone())
-                .and_modify(|cur| {
-                    if state.last_update_ns >= cur.last_update_ns {
-                        *cur = Arc::new(state.clone());
-                    }
-                })
-                .or_insert_with(|| Arc::new(state))
-                .clone(),
-            accepted,
-        )
+        // P2 (review 2026-12-18): antes, `and_modify` clonava o `AgentState`
+        // inteiro (com todas as Strings) a cada heartbeat mais recente. Com o
+        // `Entry` explícito o estado é MOVIDO para dentro do `Arc`, sem clone,
+        // e a atomicidade do `entry()` — que o `get_mut` + `or_insert` perdia —
+        // continua valendo.
+        match self.agents.entry(state.agent_id.clone()) {
+            Entry::Occupied(mut occupied) => {
+                if state.last_update_ns >= occupied.get().last_update_ns {
+                    occupied.insert(Arc::new(state));
+                }
+                (Arc::clone(occupied.get()), true)
+            }
+            Entry::Vacant(vacant) => {
+                // `insert` devolve o `RefMut` do shard; o `Arc` é clonado por
+                // deref (o guard é solto no fim do braço).
+                let inserted = vacant.insert(Arc::new(state));
+                (Arc::clone(&inserted), true)
+            }
+        }
     }
 
     /// Append de output com dedup por `(task_id, seq_num)` (reentrega DDS não duplica).
