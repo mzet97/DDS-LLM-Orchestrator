@@ -234,6 +234,29 @@ pub struct AdaptiveBarrier {
     agent_id: String,
 }
 
+/// Guard de leitura do snapshot — recupera o `RwLock` se estiver envenenado.
+///
+/// P2 (review de 2026-12-18): o lock só envenena se um feeder entrar em pânico
+/// COM o guard preso. O `Arc<AdaptiveSnapshot>` interno é sempre válido — o
+/// pânico pode ter deixado UM upsert pela metade, não a estrutura. Com
+/// `expect("rwlock")`, todo `check()` seguinte entrava em pânico de novo: o
+/// agente perdia a barreira (e com ela todo claim adaptativo) até ser
+/// reiniciado. Recuperar o guard mantém o fail-closed por task — a decisão é
+/// refeita contra o snapshot corrente.
+fn snapshot_read(
+    lock: &std::sync::RwLock<std::sync::Arc<AdaptiveSnapshot>>,
+) -> std::sync::RwLockReadGuard<'_, std::sync::Arc<AdaptiveSnapshot>> {
+    lock.read()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+fn snapshot_write(
+    lock: &std::sync::RwLock<std::sync::Arc<AdaptiveSnapshot>>,
+) -> std::sync::RwLockWriteGuard<'_, std::sync::Arc<AdaptiveSnapshot>> {
+    lock.write()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 impl AdaptiveBarrier {
     pub fn new(agent_id: &str) -> Self {
         Self {
@@ -247,16 +270,15 @@ impl AdaptiveBarrier {
     }
 
     pub fn upsert_plan(&self, p: WorkflowPlan) {
-        std::sync::Arc::make_mut(&mut *self.snapshot.write().expect("rwlock")).upsert_plan(p);
+        std::sync::Arc::make_mut(&mut *snapshot_write(&self.snapshot)).upsert_plan(p);
     }
 
     pub fn upsert_state(&self, s: WorkflowState) {
-        std::sync::Arc::make_mut(&mut *self.snapshot.write().expect("rwlock")).upsert_state(s);
+        std::sync::Arc::make_mut(&mut *snapshot_write(&self.snapshot)).upsert_state(s);
     }
 
     pub fn upsert_capabilities(&self, c: AgentCapabilities) {
-        std::sync::Arc::make_mut(&mut *self.snapshot.write().expect("rwlock"))
-            .upsert_capabilities(c);
+        std::sync::Arc::make_mut(&mut *snapshot_write(&self.snapshot)).upsert_capabilities(c);
     }
 
     /// Checagem de claim (usa o anúncio do PRÓPRIO agente).
@@ -268,7 +290,7 @@ impl AdaptiveBarrier {
         now_ns: u64,
     ) -> AdaptiveDecision {
         // Só o `Arc` é clonado; o conteúdo é compartilhado com os feeders.
-        let snap = std::sync::Arc::clone(&self.snapshot.read().expect("rwlock"));
+        let snap = std::sync::Arc::clone(&*snapshot_read(&self.snapshot));
         // O anúncio relevante é o do PRÓPRIO agente (self) — a barreira é
         // sobre quem reivindica.
         let announcement = snap.capabilities.get(&self.agent_id);
@@ -324,6 +346,55 @@ mod tests {
             AdaptiveDecision::Legacy
         ));
     }
+
+    /// P2 (review de 2026-12-18): um pânico num feeder com o guard de escrita
+    /// preso envenenava o `RwLock`, e os quatro acessos (`expect("rwlock")`)
+    /// entravam em pânico dali em diante — a barreira morria com o agente
+    /// vivo. O guard é recuperado.
+    #[test]
+    fn barreira_sobrevive_a_lock_envenenado() {
+        let barrier = std::sync::Arc::new(AdaptiveBarrier::new("a1"));
+        let envenenador = {
+            let b = std::sync::Arc::clone(&barrier);
+            std::thread::spawn(move || {
+                let _guard = b.snapshot.write().unwrap();
+                panic!("feeder em panico com o guard preso");
+            })
+        };
+        assert!(envenenador.join().is_err());
+        assert!(
+            barrier.snapshot.is_poisoned(),
+            "o lock deveria estar envenenado"
+        );
+
+        // Antes: cada uma destas quatro chamadas entrava em pânico.
+        barrier.upsert_capabilities(AgentCapabilities::default());
+        let task = Task {
+            status: 0,
+            ..Default::default()
+        };
+        assert!(matches!(
+            barrier.check(&task, None, "", 0),
+            AdaptiveDecision::Legacy
+        ));
+    }
+
+    /// O anúncio é validado na LARGADA (antes do `tokio::spawn`): rótulo fora
+    /// do catálogo ou revisão desconhecida é erro tipado, não uma task em
+    /// background que termina com um `Err` que ninguém lê.
+    #[cfg(feature = "dds")]
+    #[test]
+    fn anuncio_rejeita_rotulo_fora_do_catalogo_na_largada() {
+        use super::dds_feeder::validate_announcement;
+        let caps = |labels: &[&str]| labels.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert!(validate_announcement(&caps(&["rust_refactor", "security_audit"]), 1).is_ok());
+        // `analysis` só existe a partir da revisão 2.
+        assert!(validate_announcement(&caps(&["analysis"]), 1).is_err());
+        assert!(validate_announcement(&caps(&["analysis"]), 2).is_ok());
+        assert!(validate_announcement(&caps(&["gpt-5"]), 2).is_err());
+        assert!(validate_announcement(&caps(&[]), 1).is_ok());
+        assert!(validate_announcement(&caps(&["rust_refactor"]), 3).is_err());
+    }
 }
 
 /// Alimentador DDS + auto-anúncio (feature `dds`; T-900-M3-02/03).
@@ -352,39 +423,50 @@ pub mod dds_feeder {
     }
 
     /// Spawn das tasks de alimentação (planos/estados/capabilities -> barreira).
-    pub async fn spawn_feeders(space: Arc<DdsWorkflowSpace>, barrier: Arc<AdaptiveBarrier>) {
+    ///
+    /// Os handles vêm embrulhados em [`AbortOnDrop`]: guardados em
+    /// [`AdaptiveBackground`], as três tasks são canceladas quando o agente
+    /// encerra. Um stream que termina é logado — a partir daí a barreira
+    /// para de receber aquele tópico e decide com estado velho.
+    pub async fn spawn_feeders(
+        space: Arc<DdsWorkflowSpace>,
+        barrier: Arc<AdaptiveBarrier>,
+    ) -> [AbortOnDrop<()>; 3] {
         let mut plans = space.subscribe_plans();
         let bp = Arc::clone(&barrier);
-        tokio::spawn(async move {
+        let f_plans = AbortOnDrop::new(tokio::spawn(async move {
             while let Some(p) = plans.next().await {
                 bp.upsert_plan((*p).clone());
             }
-        });
+            tracing::info!("feeder de Workflow.Plan encerrado");
+        }));
         let mut states = space.subscribe_states();
         let bs = Arc::clone(&barrier);
-        tokio::spawn(async move {
+        let f_states = AbortOnDrop::new(tokio::spawn(async move {
             while let Some(s) = states.next().await {
                 bs.upsert_state((*s).clone());
             }
-        });
+            tracing::info!("feeder de Workflow.State encerrado");
+        }));
         let mut caps = space.subscribe_capabilities();
         let bc = Arc::clone(&barrier);
-        tokio::spawn(async move {
+        let f_caps = AbortOnDrop::new(tokio::spawn(async move {
             while let Some(c) = caps.next().await {
                 bc.upsert_capabilities((*c).clone());
             }
-        });
+            tracing::info!("feeder de Agent.Capabilities encerrado");
+        }));
+        [f_plans, f_states, f_caps]
     }
 
-    /// Anúncio periódico do próprio agente (Agent.Capabilities).
-    pub async fn announce_self(
-        space: Arc<DdsWorkflowSpace>,
-        agent_id: String,
-        capabilities: Vec<String>,
+    /// Rótulos do anúncio validados contra o catálogo da revisão pinada
+    /// (ADR-03): rev 1 (Q12/A1) ou rev 2 (planejador de fronteira). Revisão
+    /// desconhecida ou rótulo fora do catálogo é erro tipado — nunca cai para
+    /// "a mais recente".
+    pub fn validate_announcement(
+        capabilities: &[String],
         catalog_revision: u32,
     ) -> anyhow::Result<()> {
-        // Catálogo pela revisão pinada (ADR-03): rev 1 (Q12/A1) ou rev 2
-        // (planejador de fronteira). Revisão desconhecida é erro tipado.
         let catalog = catalog_for(catalog_revision).ok_or_else(|| {
             anyhow::anyhow!("revisão de catálogo {catalog_revision} desconhecida")
         })?;
@@ -394,17 +476,88 @@ pub mod dds_feeder {
             "capabilities fora do catálogo rev {}: {unknown:?}",
             catalog.revision
         );
-        let mut revision: u32 = 0;
-        loop {
-            revision = revision.saturating_add(1);
-            let now = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_nanos() as u64;
+        Ok(())
+    }
+
+    /// Cancela a task no `Drop` (idempotente).
+    ///
+    /// P2 (review de 2026-12-18): um `JoinHandle` de `tokio::spawn`, quando só
+    /// descartado, deixa a task rodando até o runtime terminar. As tasks do
+    /// modo adaptativo ficavam vivas sem dono; com o embrulho, sair de escopo
+    /// é cancelar.
+    #[must_use = "descartar sem guardar deixa a task rodando ate o runtime terminar"]
+    pub struct AbortOnDrop<T>(tokio::task::JoinHandle<T>);
+
+    impl<T> AbortOnDrop<T> {
+        pub fn new(handle: tokio::task::JoinHandle<T>) -> Self {
+            Self(handle)
+        }
+
+        /// Cancela a task agora (idempotente).
+        pub fn abort(&mut self) {
+            self.0.abort();
+        }
+    }
+
+    impl<T> Drop for AbortOnDrop<T> {
+        fn drop(&mut self) {
+            self.abort();
+        }
+    }
+
+    /// Tasks em background do modo adaptativo: os três feeders da barreira e
+    /// o anunciante. O `Drop` cancela as quatro.
+    #[must_use = "guardar pelo tempo de vida do agente; ao sair de escopo as tasks sao canceladas"]
+    pub struct AdaptiveBackground {
+        feeders: [AbortOnDrop<()>; 3],
+        announcer: AbortOnDrop<()>,
+    }
+
+    impl AdaptiveBackground {
+        pub fn new(feeders: [AbortOnDrop<()>; 3], announcer: AbortOnDrop<()>) -> Self {
+            Self { feeders, announcer }
+        }
+
+        /// Cancela as quatro tasks (idempotente).
+        pub fn abort(&mut self) {
+            self.feeders.iter_mut().for_each(AbortOnDrop::abort);
+            self.announcer.abort();
+        }
+    }
+
+    impl Drop for AdaptiveBackground {
+        fn drop(&mut self) {
+            self.abort();
+        }
+    }
+
+    /// Anúncio do próprio agente (`Agent.Capabilities`), validado na construção.
+    ///
+    /// P2 (review de 2026-12-18): a validação rodava DENTRO da task em
+    /// background, e um rótulo fora do catálogo terminava o anunciante com um
+    /// `Err` que ninguém lia — o agente subia, nunca anunciava e, como a
+    /// elegibilidade usa o anúncio do PRÓPRIO agente, bloqueava todo claim
+    /// adaptativo sem nenhum log de causa. Agora [`SelfAnnouncement::new`] é
+    /// chamado na largada e o erro derruba o processo com a causa.
+    pub struct SelfAnnouncement {
+        space: Arc<DdsWorkflowSpace>,
+        announcement: AgentCapabilities,
+    }
+
+    impl SelfAnnouncement {
+        /// Valida rótulos e revisão e monta o anúncio-base. Os carimbos de
+        /// tempo e a revisão do anúncio são preenchidos a cada publicação.
+        pub fn new(
+            space: Arc<DdsWorkflowSpace>,
+            agent_id: &str,
+            capabilities: &[String],
+            catalog_revision: u32,
+        ) -> anyhow::Result<Self> {
+            validate_announcement(capabilities, catalog_revision)?;
             let announcement = AgentCapabilities {
-                agent_id: agent_id.clone().try_into()?,
+                agent_id: agent_id.try_into()?,
                 schema_version: 1,
-                announcement_revision: revision,
+                announcement_revision: 0,
                 capability_catalog_revision: catalog_revision,
                 capabilities: cyclonedds::DdsBoundedSequence::from_vec(
                     capabilities
@@ -416,13 +569,37 @@ pub mod dds_feeder {
                 tool_versions: cyclonedds::DdsBoundedSequence::from_vec(vec![])?,
                 adaptive_protocol_version: 1,
                 security_context_ref: String::new().try_into()?,
-                created_at_ns: now,
-                valid_until_ns: now + 10_000_000_000,
+                created_at_ns: 0,
+                valid_until_ns: 0,
             };
-            if let Err(e) = space.write_capabilities(announcement).await {
-                tracing::warn!(error = %e, "anúncio Agent.Capabilities falhou");
+            Ok(Self {
+                space,
+                announcement,
+            })
+        }
+
+        /// Publica o anúncio agora e a cada 5 s, para sempre (heartbeat 5 s;
+        /// expires 10 s — contracts.md). Anúncio não concede permissão (D10).
+        pub async fn run(mut self) {
+            let mut revision: u32 = 0;
+            loop {
+                revision = revision.saturating_add(1);
+                let now = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap_or_default()
+                    .as_nanos() as u64;
+                self.announcement.announcement_revision = revision;
+                self.announcement.created_at_ns = now;
+                self.announcement.valid_until_ns = now + 10_000_000_000;
+                if let Err(e) = self
+                    .space
+                    .write_capabilities(self.announcement.clone())
+                    .await
+                {
+                    tracing::warn!(error = %e, "anúncio Agent.Capabilities falhou");
+                }
+                tokio::time::sleep(Duration::from_secs(5)).await;
             }
-            tokio::time::sleep(Duration::from_secs(5)).await;
         }
     }
 }

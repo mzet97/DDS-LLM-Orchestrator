@@ -443,6 +443,17 @@ impl AgentDds {
         })
     }
 
+    /// Guard da fila de tasks diferidas, recuperando o `Mutex` se estiver
+    /// envenenado (P2 do review de 2026-12-18): com `expect("deferred")`, um
+    /// pânico com o guard preso derrubava a ingestão E o sweeper de diferidas
+    /// — o agente parava de reivindicar tasks para sempre. O `Vec` interno é
+    /// sempre válido.
+    fn deferred_guard(&self) -> std::sync::MutexGuard<'_, Vec<Task>> {
+        self.deferred
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
     /// T-202/T-203: claim loop principal.
     ///
     /// Duas camadas separadas por uma fila bounded (RUST-CLAIM-012):
@@ -505,7 +516,7 @@ impl AgentDds {
                                     crate::adaptive::Blocked::UnresolvedNode
                                 )
                             ) {
-                                let mut d = this.deferred.lock().expect("deferred");
+                                let mut d = this.deferred_guard();
                                 if d.len() < 64 {
                                     d.push((*task).clone());
                                 }
@@ -534,7 +545,7 @@ impl AgentDds {
                 loop {
                     interval.tick().await;
                     let retry: Vec<_> = {
-                        let mut d = this.deferred.lock().expect("deferred");
+                        let mut d = this.deferred_guard();
                         std::mem::take(&mut *d)
                     };
                     for task in retry {
@@ -547,7 +558,7 @@ impl AgentDds {
                                 })
                                 .await;
                         } else {
-                            let mut d = this.deferred.lock().expect("deferred");
+                            let mut d = this.deferred_guard();
                             if d.len() < 64 {
                                 d.push((*arc).clone());
                             }

@@ -234,20 +234,6 @@ async fn main() -> Result<()> {
         );
     }
 
-    // T-900-M3-02: config extra para o runtime adaptativo (o base é movido).
-    #[cfg(feature = "dds")]
-    let adaptive_config = AgentConfig {
-        agent_id: args.agent_id.clone(),
-        hostname: hostname::get()
-            .map(|h| h.to_string_lossy().to_string())
-            .unwrap_or_else(|_| "unknown".to_string()),
-        model: args.model.clone(),
-        specialization: spec,
-        slots: args.slots,
-        dds_domain: args.dds_domain,
-        target_agent_prefix: args.target_agent_prefix.clone(),
-    };
-
     let config = AgentConfig {
         agent_id: args.agent_id.clone(),
         hostname: hostname::get()
@@ -286,8 +272,15 @@ async fn main() -> Result<()> {
         None => rt,
     };
 
+    // P2 (review de 2026-12-18): UM construtor para o runtime, usado com ou
+    // sem `--adaptive`. Antes o runtime base era construído sempre e, com
+    // `--adaptive`, um SEGUNDO `AgentDds` (outro participant DDS) era criado
+    // por cima — o base seguia vivo e ocioso até o fim do processo, porque o
+    // rebinding só trocava o nome. De quebra o runtime adaptativo passa a
+    // honrar `--dds-secure`: era criado com `AgentDds::new`, sem a
+    // configuração de segurança.
     #[cfg(feature = "security")]
-    let runtime = {
+    let build_runtime = |cfg: AgentConfig| -> Result<AgentDds> {
         use std::path::PathBuf;
         let security = if args.dds_secure {
             let dir = args
@@ -301,19 +294,21 @@ async fn main() -> Result<()> {
         } else {
             None
         };
-        Arc::new(with_coalescing(AgentDds::new_with_security(
-            config, security,
-        )?))
+        Ok(with_coalescing(AgentDds::new_with_security(cfg, security)?))
     };
     #[cfg(not(feature = "security"))]
-    let runtime = Arc::new(with_coalescing(AgentDds::new(config)?));
+    let build_runtime =
+        |cfg: AgentConfig| -> Result<AgentDds> { Ok(with_coalescing(AgentDds::new(cfg)?)) };
 
     // T-900-M3-02: modo adaptativo OPT-IN — barreira + feeders + auto-anúncio.
-    #[cfg(feature = "dds")]
-    let _adaptive_guard = if args.adaptive {
-        use agent::adaptive::dds_feeder;
+    // Com `--adaptive` o runtime leva a barreira; sem, é o runtime base. Só UM
+    // é construído (ver `build_runtime`).
+    let (runtime, _adaptive_background): (
+        Arc<AgentDds>,
+        Option<agent::adaptive::dds_feeder::AdaptiveBackground>,
+    ) = if args.adaptive {
+        use agent::adaptive::dds_feeder::{self, AbortOnDrop, AdaptiveBackground};
         use agent::adaptive::AdaptiveBarrier;
-        use std::sync::Arc;
 
         let caps: Vec<String> = args
             .adaptive_capabilities
@@ -327,24 +322,28 @@ async fn main() -> Result<()> {
         );
         let barrier = Arc::new(AdaptiveBarrier::new(&args.agent_id));
         let space = Arc::new(dds_feeder::mount(args.adaptive_domain)?);
-        dds_feeder::spawn_feeders(Arc::clone(&space), Arc::clone(&barrier)).await;
-        let announcer = tokio::spawn(dds_feeder::announce_self(
-            space,
-            args.agent_id.clone(),
-            caps,
+        // Validação do anúncio na LARGADA (catálogo, rótulos) — não dentro da
+        // task em background, onde o erro morria com o handle descartado.
+        // Antes de qualquer feeder: rótulo inválido não sobe nada.
+        let announcement = dds_feeder::SelfAnnouncement::new(
+            Arc::clone(&space),
+            &args.agent_id,
+            &caps,
             args.catalog_revision,
-        ));
-        // AgentDds não é Clone: recria o runtime base e aplica a barreira.
-        let rt = with_coalescing(AgentDds::new(adaptive_config.clone())?.with_adaptive(barrier));
-        Some((Arc::new(rt), announcer))
+        )?;
+        let feeders = dds_feeder::spawn_feeders(Arc::clone(&space), Arc::clone(&barrier)).await;
+        let announcer = AbortOnDrop::new(tokio::spawn(announcement.run()));
+        let background = AdaptiveBackground::new(feeders, announcer);
+        (
+            Arc::new(build_runtime(config)?.with_adaptive(barrier)),
+            Some(background),
+        )
     } else {
-        None
+        (Arc::new(build_runtime(config)?), None)
     };
-    // rebinding: usa o runtime COM barreira quando --adaptive
-    let runtime = match _adaptive_guard.as_ref() {
-        Some((rt, _)) => Arc::clone(rt),
-        None => runtime,
-    };
+    // `_adaptive_background` fica vivo até o fim do `main`: saindo por `?` ou
+    // por retorno, o `Drop` cancela os três feeders e o anunciante.
+
     // P2 (review PR#10): o heartbeat corre NO runtime que processa (com
     // adaptive, o runtime original nunca via os slots/completions — o
     // registry reportava o agente permanentemente idle).
