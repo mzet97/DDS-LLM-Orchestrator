@@ -349,10 +349,15 @@ impl TopicCaches {
     /// entregam — T-820-06).
     fn reject<T>(&self, arc: Arc<T>) -> Arc<T> {
         let total = self.rejections.fetch_add(1, Ordering::Relaxed) + 1;
-        tracing::warn!(
-            rejected_total = total,
-            "cache admission: amostra rejeitada (cap)"
-        );
+        // P2 (review 2026-12-18): um `warn!` por amostra rejeitada amplifica o
+        // log sob saturação. Registra a primeira e depois a cada 256 — o
+        // contador `cache_rejections()` continua exato.
+        if total == 1 || total.is_multiple_of(256) {
+            tracing::warn!(
+                rejected_total = total,
+                "cache admission: amostra rejeitada (cap)"
+            );
+        }
         arc
     }
 

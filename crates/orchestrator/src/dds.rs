@@ -455,6 +455,10 @@ impl OrchestratorDds {
         tokio::spawn(async move {
             let mut stream = Box::pin(this.dataspace.stream_agent_states());
             let mut interval = tokio::time::interval(check_every);
+            // Sem isto, ticks perdidos disparam em rajada (default `Burst`): se
+            // um ciclo de reaper exceder `check_every`, os reapers rodam N vezes
+            // seguidas.
+            interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
             // P1-6 (review 2026-12-18): antes, `None` no stream encerrava o
             // monitor PARA SEMPRE — e junto com ele os três reapers, que rodam
             // nesta mesma task (o `break` saía do laço). Agora o stream é
@@ -826,6 +830,10 @@ impl OrchestratorDds {
         let this = Arc::clone(self);
         tokio::spawn(async move {
             let mut interval = tokio::time::interval(period);
+            // P2 (review 2026-12-18): o default `Burst` dispara os ticks
+            // perdidos em rajada — se um ciclo (`decide_once` + `set_qos`)
+            // exceder `period`, o laço degenera em N decisões FCM seguidas.
+            interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
             let mut stability = qos_nfcm::stability::StabilityController::new(Default::default());
             loop {
                 interval.tick().await;

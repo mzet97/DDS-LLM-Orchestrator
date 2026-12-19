@@ -131,28 +131,70 @@ mod dds_impl {
     use crate::tool_loop::TurnModel;
     use async_stream::stream;
     use cyclonedds::{DataReader, DataWriter, DomainParticipant, Publisher, Subscriber, Topic};
+    use dashmap::DashMap;
     use dds_contract::cloud_inference_topics;
+    use dds_dataspace::dispatch::SharedWaitSet;
     use dds_dataspace::qos::profiles;
     use futures_core::Stream;
-    use futures_util::StreamExt;
     use std::future::Future;
     use std::io::Write;
     use std::pin::Pin;
     use std::sync::{Arc, Mutex};
     use std::time::{Duration, Instant};
+    use tokio::sync::mpsc;
+
+    type PendingCloudMap =
+        Arc<DashMap<String, mpsc::UnboundedSender<Result<CloudInferenceResult, EngineError>>>>;
+
+    struct PendingCloudGuard {
+        pending: PendingCloudMap,
+        req_id: String,
+    }
+
+    impl Drop for PendingCloudGuard {
+        fn drop(&mut self) {
+            self.pending.remove(&self.req_id);
+        }
+    }
+
+    async fn settle_once() {
+        // `OnceCell` assíncrono serializa os primeiros chamadores: com
+        // `OnceLock` + `get().is_none()`, as N primeiras requests concorrentes
+        // pagavam 250 ms cada (P2 do review de 2026-12-18).
+        static SETTLED: tokio::sync::OnceCell<()> = tokio::sync::OnceCell::const_new();
+        SETTLED
+            .get_or_init(|| async {
+                tokio::time::sleep(Duration::from_millis(250)).await;
+            })
+            .await;
+    }
 
     /// Engine DDS-First que delega toda inferência cloud ao `llm-gateway`.
+    ///
+    /// Mantém 1 `DataWriter<CloudInferenceRequest>`, 1 `DataReader<CloudInferenceResult>`,
+    /// 1 `DataReader<CloudInferenceError>` e 1 `SharedWaitSet` persistentes durante toda
+    /// a vida do engine, demultiplexando respostas por `request_id` via `DashMap` (sem
+    /// recriar readers/WaitSets nem disparar discovery SEDP a cada turno ou chamada).
     pub struct DdsCloudGatewayEngine {
+        request_writer: Arc<DataWriter<CloudInferenceRequest>>,
+        pending: PendingCloudMap,
+        demux_handles: [tokio::task::JoinHandle<()>; 2],
+        #[allow(dead_code)]
+        shared_waitset: Arc<SharedWaitSet>,
         #[allow(dead_code)]
         participant: DomainParticipant,
-        subscriber: Arc<Subscriber>,
-        request_writer: Arc<DataWriter<CloudInferenceRequest>>,
-        res_topic: Arc<Topic<CloudInferenceResult>>,
-        err_topic: Arc<Topic<CloudInferenceError>>,
         agent_id: String,
         provider_constraint: ProviderConstraint,
         turn_timeout: Duration,
         telemetry_jsonl: Option<Arc<Mutex<std::fs::File>>>,
+    }
+
+    impl Drop for DdsCloudGatewayEngine {
+        fn drop(&mut self) {
+            for h in &self.demux_handles {
+                h.abort();
+            }
+        }
     }
 
     impl DdsCloudGatewayEngine {
@@ -189,6 +231,7 @@ mod dds_impl {
             let err = |e: cyclonedds::DdsError| EngineError::DdsError(e.to_string());
             let publisher = Publisher::new(&participant).map_err(err)?;
             let subscriber = Subscriber::new(&participant).map_err(err)?;
+            let shared_waitset = SharedWaitSet::new(&participant).map_err(err)?;
 
             let qos = profiles::llm().map_err(err)?;
             let qos_result = profiles::llm_result().map_err(err)?;
@@ -213,13 +256,98 @@ mod dds_impl {
             .map_err(err)?;
             let request_writer =
                 DataWriter::with_qos(&publisher, &req_topic, Some(&qos)).map_err(err)?;
+            let res_reader = DataReader::<CloudInferenceResult>::with_qos(
+                &subscriber,
+                &res_topic,
+                Some(&qos_result),
+            )
+            .map_err(err)?;
+            let err_reader =
+                DataReader::<CloudInferenceError>::with_qos(&subscriber, &err_topic, Some(&qos))
+                    .map_err(err)?;
+
+            let res_reg = shared_waitset.register(&res_reader).map_err(err)?;
+            let err_reg = shared_waitset.register(&err_reader).map_err(err)?;
+
+            let pending: PendingCloudMap = Arc::new(DashMap::new());
+            let res_pending = Arc::clone(&pending);
+            let res_handle = tokio::spawn(async move {
+                loop {
+                    if res_reg.is_shutdown() {
+                        return;
+                    }
+                    let notified = res_reg.notified();
+                    tokio::pin!(notified);
+                    notified.as_mut().enable();
+                    loop {
+                        match res_reader.take_async().await {
+                            Ok(batch) if !batch.is_empty() => {
+                                for r in batch {
+                                    if let Some(tx) = res_pending.get(&r.request_id) {
+                                        let _ = tx.send(Ok(r));
+                                    }
+                                }
+                            }
+                            Ok(_) => break,
+                            Err(e) => {
+                                tracing::warn!(
+                                    error = %e,
+                                    "engine_dds_cloud: take_async(CloudResult) falhou"
+                                );
+                                tokio::time::sleep(Duration::from_millis(10)).await;
+                                break;
+                            }
+                        }
+                    }
+                    if res_reg.is_shutdown() {
+                        return;
+                    }
+                    notified.await;
+                }
+            });
+
+            let err_pending = Arc::clone(&pending);
+            let err_handle = tokio::spawn(async move {
+                loop {
+                    if err_reg.is_shutdown() {
+                        return;
+                    }
+                    let notified = err_reg.notified();
+                    tokio::pin!(notified);
+                    notified.as_mut().enable();
+                    loop {
+                        match err_reader.take_async().await {
+                            Ok(batch) if !batch.is_empty() => {
+                                for e in batch {
+                                    if let Some(tx) = err_pending.get(&e.request_id) {
+                                        let _ = tx.send(Err(map_cloud_error(&e)));
+                                    }
+                                }
+                            }
+                            Ok(_) => break,
+                            Err(e) => {
+                                tracing::warn!(
+                                    error = %e,
+                                    "engine_dds_cloud: take_async(CloudError) falhou"
+                                );
+                                tokio::time::sleep(Duration::from_millis(10)).await;
+                                break;
+                            }
+                        }
+                    }
+                    if err_reg.is_shutdown() {
+                        return;
+                    }
+                    notified.await;
+                }
+            });
 
             Ok(Self {
-                participant,
-                subscriber: Arc::new(subscriber),
                 request_writer: Arc::new(request_writer),
-                res_topic: Arc::new(res_topic),
-                err_topic: Arc::new(err_topic),
+                pending,
+                demux_handles: [res_handle, err_handle],
+                shared_waitset,
+                participant,
                 agent_id,
                 provider_constraint,
                 turn_timeout,
@@ -266,99 +394,63 @@ mod dds_impl {
             &self,
             req: InferRequest,
         ) -> Pin<Box<dyn Stream<Item = Result<Chunk, EngineError>> + Send>> {
-            let subscriber = Arc::clone(&self.subscriber);
             let req_writer = Arc::clone(&self.request_writer);
-            let res_topic = Arc::clone(&self.res_topic);
-            let err_topic = Arc::clone(&self.err_topic);
+            let pending = Arc::clone(&self.pending);
             let agent_id = self.agent_id.clone();
             let constraint = self.provider_constraint;
             let telemetry = self.telemetry_jsonl.clone();
 
             Box::pin(stream! {
-                let qos = match profiles::llm() {
-                    Ok(q) => q,
-                    Err(e) => { yield Err(EngineError::DdsError(e.to_string())); return; }
-                };
-                let qos_result = match profiles::llm_result() {
-                    Ok(q) => q,
-                    Err(e) => { yield Err(EngineError::DdsError(e.to_string())); return; }
-                };
-                let res_reader = match DataReader::<CloudInferenceResult>::with_qos(
-                    &subscriber, &res_topic, Some(&qos_result),
-                ) {
-                    Ok(r) => r,
-                    Err(e) => { yield Err(EngineError::DdsError(e.to_string())); return; }
-                };
-                let err_reader = match DataReader::<CloudInferenceError>::with_qos(
-                    &subscriber, &err_topic, Some(&qos),
-                ) {
-                    Ok(r) => r,
-                    Err(e) => { yield Err(EngineError::DdsError(e.to_string())); return; }
-                };
-
-                static SETTLED: std::sync::OnceLock<()> = std::sync::OnceLock::new();
-                if SETTLED.get().is_none() {
-                    tokio::time::sleep(Duration::from_millis(250)).await;
-                    let _ = SETTLED.set(());
-                }
+                settle_once().await;
 
                 let cloud_req = build_stream_cloud_request(&agent_id, constraint, &req);
                 let req_id = cloud_req.request_id.clone();
+                let (tx, mut rx) = mpsc::unbounded_channel();
+                pending.insert(req_id.clone(), tx);
+                let _guard = PendingCloudGuard {
+                    pending: Arc::clone(&pending),
+                    req_id,
+                };
+
                 let started = Instant::now();
                 if let Err(e) = req_writer.write(&cloud_req) {
                     yield Err(EngineError::DdsError(e.to_string()));
                     return;
                 }
 
-                let deadline = Instant::now() + Duration::from_millis(req.timeout_ms);
-                let mut res_stream = Box::pin(res_reader.take_aiter_timeout(200_000_000));
-                let mut err_stream = Box::pin(err_reader.take_aiter_timeout(200_000_000));
+                let sleep = tokio::time::sleep(Duration::from_millis(req.timeout_ms));
+                tokio::pin!(sleep);
 
                 loop {
-                    let remaining = deadline.saturating_duration_since(Instant::now());
-                    if remaining.is_zero() {
-                        yield Err(EngineError::Timeout(req.timeout_ms));
-                        return;
-                    }
                     tokio::select! {
-                        batch = res_stream.next() => {
-                            match batch {
-                                Some(Ok(results)) => {
-                                    for r in results {
-                                        if r.request_id != req_id { continue; }
-                                        let is_final = r.is_final;
-                                        if is_final {
-                                            Self::record_telemetry(
-                                                &telemetry,
-                                                &r,
-                                                started.elapsed().as_millis() as u64,
-                                            );
-                                        }
-                                        yield Ok(Chunk {
-                                            content: r.content,
-                                            seq_num: r.seq_num,
-                                            is_final,
-                                            tokens_prompt: r.tokens_prompt,
-                                            tokens_completion: r.tokens_completion,
-                                        });
-                                        if is_final { return; }
+                        item = rx.recv() => {
+                            match item {
+                                Some(Ok(r)) => {
+                                    let is_final = r.is_final;
+                                    if is_final {
+                                        Self::record_telemetry(
+                                            &telemetry,
+                                            &r,
+                                            started.elapsed().as_millis() as u64,
+                                        );
                                     }
+                                    yield Ok(Chunk {
+                                        content: r.content,
+                                        seq_num: r.seq_num,
+                                        is_final,
+                                        tokens_prompt: r.tokens_prompt,
+                                        tokens_completion: r.tokens_completion,
+                                    });
+                                    if is_final { return; }
                                 }
-                                Some(Err(e)) => { yield Err(EngineError::DdsError(e.to_string())); return; }
+                                Some(Err(e)) => {
+                                    yield Err(e);
+                                    return;
+                                }
                                 None => return,
                             }
                         }
-                        batch = err_stream.next() => {
-                            if let Some(Ok(errors)) = batch {
-                                for e in errors {
-                                    if e.request_id == req_id {
-                                        yield Err(map_cloud_error(&e));
-                                        return;
-                                    }
-                                }
-                            }
-                        }
-                        _ = tokio::time::sleep(remaining) => {
+                        _ = &mut sleep => {
                             yield Err(EngineError::Timeout(req.timeout_ms));
                             return;
                         }
@@ -383,6 +475,8 @@ mod dds_impl {
         ) -> Pin<Box<dyn Future<Output = Result<TurnOutput, EngineError>> + Send + 'a>> {
             let engine = Arc::clone(&self.engine);
             Box::pin(async move {
+                settle_once().await;
+
                 let cloud_req = build_turn_cloud_request(
                     &engine.agent_id,
                     engine.provider_constraint,
@@ -393,21 +487,12 @@ mod dds_impl {
                 )?;
                 let req_id = cloud_req.request_id.clone();
 
-                let qos = profiles::llm().map_err(|e| EngineError::DdsError(e.to_string()))?;
-                let qos_result =
-                    profiles::llm_result().map_err(|e| EngineError::DdsError(e.to_string()))?;
-                let res_reader = DataReader::<CloudInferenceResult>::with_qos(
-                    &engine.subscriber,
-                    &engine.res_topic,
-                    Some(&qos_result),
-                )
-                .map_err(|e| EngineError::DdsError(e.to_string()))?;
-                let err_reader = DataReader::<CloudInferenceError>::with_qos(
-                    &engine.subscriber,
-                    &engine.err_topic,
-                    Some(&qos),
-                )
-                .map_err(|e| EngineError::DdsError(e.to_string()))?;
+                let (tx, mut rx) = mpsc::unbounded_channel();
+                engine.pending.insert(req_id.clone(), tx);
+                let _guard = PendingCloudGuard {
+                    pending: Arc::clone(&engine.pending),
+                    req_id,
+                };
 
                 let started = Instant::now();
                 engine
@@ -415,44 +500,32 @@ mod dds_impl {
                     .write(&cloud_req)
                     .map_err(|e| EngineError::DdsError(e.to_string()))?;
 
-                let deadline = Instant::now() + engine.turn_timeout;
-                let mut res_stream = Box::pin(res_reader.take_aiter_timeout(200_000_000));
-                let mut err_stream = Box::pin(err_reader.take_aiter_timeout(200_000_000));
+                let sleep = tokio::time::sleep(engine.turn_timeout);
+                tokio::pin!(sleep);
 
                 loop {
-                    let remaining = deadline.saturating_duration_since(Instant::now());
-                    if remaining.is_zero() {
-                        return Err(EngineError::Timeout(engine.turn_timeout.as_millis() as u64));
-                    }
                     tokio::select! {
-                        batch = res_stream.next() => {
-                            match batch {
-                                Some(Ok(results)) => {
-                                    for r in results {
-                                        if r.request_id == req_id && r.is_final {
-                                            DdsCloudGatewayEngine::record_telemetry(
-                                                &engine.telemetry_jsonl,
-                                                &r,
-                                                started.elapsed().as_millis() as u64,
-                                            );
-                                            return parse_turn_cloud_result(r);
-                                        }
+                        item = rx.recv() => {
+                            match item {
+                                Some(Ok(r)) => {
+                                    if r.is_final {
+                                        DdsCloudGatewayEngine::record_telemetry(
+                                            &engine.telemetry_jsonl,
+                                            &r,
+                                            started.elapsed().as_millis() as u64,
+                                        );
+                                        return parse_turn_cloud_result(r);
                                     }
                                 }
-                                Some(Err(e)) => return Err(EngineError::DdsError(e.to_string())),
-                                None => return Err(EngineError::DdsError("cloud result stream closed".into())),
-                            }
-                        }
-                        batch = err_stream.next() => {
-                            if let Some(Ok(errors)) = batch {
-                                for e in errors {
-                                    if e.request_id == req_id {
-                                        return Err(map_cloud_error(&e));
-                                    }
+                                Some(Err(e)) => return Err(e),
+                                None => {
+                                    return Err(EngineError::DdsError(
+                                        "cloud result stream closed".into(),
+                                    ));
                                 }
                             }
                         }
-                        _ = tokio::time::sleep(remaining) => {
+                        _ = &mut sleep => {
                             return Err(EngineError::Timeout(engine.turn_timeout.as_millis() as u64));
                         }
                     }
