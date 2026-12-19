@@ -23,7 +23,7 @@ use dds_contract::generated::dds_llm_orchestrator::Task;
 use dds_dataspace::DataSpace;
 use futures::StreamExt;
 use std::sync::Arc;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const DOMAIN: u32 = 86;
 const N: usize = 20;
@@ -290,4 +290,114 @@ async fn drop_do_dataspace_encerra_streams_graciosamente() {
         ended.expect("timeout na verificação de fim").is_none(),
         "fim gracioso do stream após shutdown deve ser None"
     );
+}
+
+/// P1-5 (review de 2026-12-18), causa raiz: um reader anexado cru ao WaitSet
+/// fica "disparado" por qualquer status habilitado que esteja seteado — e
+/// `SUBSCRIPTION_MATCHED` fica seteado desde o primeiro match com um writer,
+/// sem ninguém para consumi-lo. Medido: ~55 mil wakeups/s e 1,3 núcleo de CPU
+/// em qualquer processo com uma `stream_*` aberta e um writer na malha, sem
+/// dado novo. O registro agora anexa uma condição de leitura: sem amostra
+/// não lida, o driver não acorda.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn stream_ociosa_nao_faz_o_driver_girar() {
+    const DOMAIN_IDLE: u32 = 110;
+    let ds = DataSpace::new(DOMAIN_IDLE, DataSpace::STRENGTH_ORCHESTRATOR).unwrap();
+
+    // Registrada e nunca sondada; os writers do próprio `DataSpace` já dão o
+    // match de subscription que antes disparava o reader cru.
+    let hold = Box::pin(ds.stream_tasks());
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(ds.shared_waitset().registration_count(), 1);
+
+    let wakeups0 = ds.shared_waitset().driver_wakeups();
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let wakeups = ds.shared_waitset().driver_wakeups() - wakeups0;
+    assert_eq!(wakeups, 0, "driver acordou sem nenhum dado publicado");
+
+    drop(hold);
+    ds.shutdown().await.unwrap();
+}
+
+/// P1-5, regime quente: com amostra não lida no reader (consumidor atrás), a
+/// condição de leitura fica disparada e `wait_async` volta na hora. O driver
+/// pausa em vez de girar — sem a pausa eram ~55 mil wakeups/s (medido).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn backlog_nao_drenado_nao_faz_o_driver_girar() {
+    const DOMAIN_BACKLOG: u32 = 111;
+    let ds = DataSpace::new(DOMAIN_BACKLOG, DataSpace::STRENGTH_ORCHESTRATOR).unwrap();
+
+    let hold = Box::pin(ds.stream_tasks()); // nunca sondada
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    for i in 0..50 {
+        ds.write_task_sync(&make_task(&format!("spin-{i}")))
+            .expect("write_task_sync");
+    }
+    // Deixa o regime quente instalar (voltas imediatas consecutivas).
+    tokio::time::sleep(Duration::from_millis(100)).await;
+
+    let wakeups0 = ds.shared_waitset().driver_wakeups();
+    let pauses0 = ds.shared_waitset().driver_hot_pauses();
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let wakeups = ds.shared_waitset().driver_wakeups() - wakeups0;
+    let pauses = ds.shared_waitset().driver_hot_pauses() - pauses0;
+
+    assert!(pauses > 0, "o regime quente deveria ter sido detectado");
+    assert!(
+        wakeups < 2_000,
+        "driver girou com backlog não drenado: {wakeups} wakeups em 500 ms"
+    );
+
+    drop(hold);
+    ds.shutdown().await.unwrap();
+}
+
+/// P1-5: a pausa do regime quente não pode atrasar um consumidor saudável —
+/// enquanto um reader mantém backlog, uma stream drenada recebe a próxima
+/// amostra em poucos milissegundos.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn stream_ativa_recebe_enquanto_outra_tem_backlog() {
+    const DOMAIN_MIX: u32 = 112;
+    let ds = DataSpace::new(DOMAIN_MIX, DataSpace::STRENGTH_ORCHESTRATOR).unwrap();
+
+    let hold = Box::pin(ds.stream_tasks()); // backlog
+    let mut active = Box::pin(ds.stream_tasks());
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    for i in 0..50 {
+        ds.write_task_sync(&make_task(&format!("mix-{i}")))
+            .expect("write_task_sync");
+    }
+    // Regime quente instalado por causa do backlog do `hold`.
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(ds.shared_waitset().driver_hot_pauses() > 0);
+
+    let started = Instant::now();
+    ds.write_task_sync(&make_task("mix-late"))
+        .expect("write_task_sync");
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    let mut got_late = false;
+    while tokio::time::Instant::now() < deadline {
+        match tokio::time::timeout_at(deadline, active.next()).await {
+            Ok(Some(t)) if t.task_id == "mix-late" => {
+                got_late = true;
+                break;
+            }
+            Ok(Some(_)) => {}
+            _ => break,
+        }
+    }
+    let latency = started.elapsed();
+
+    assert!(
+        got_late,
+        "stream ativa não recebeu a amostra nova com backlog na outra"
+    );
+    assert!(
+        latency < Duration::from_millis(50),
+        "atraso na stream ativa com o driver em regime quente: {latency:?}"
+    );
+
+    drop(active);
+    drop(hold);
+    ds.shutdown().await.unwrap();
 }

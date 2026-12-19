@@ -59,6 +59,10 @@ required-features = ["dds"]
 name = "tool_call_probe"
 required-features = ["dds"]
 
+[[example]]
+name = "waitset_backlog_probe"
+required-features = ["dds"]
+
 [[bench]]
 name = "write_loan"
 harness = false

@@ -14,27 +14,50 @@
 //! semântica atual de N assinantes independentes por tópico — cada um vê
 //! TODAS as amostras via seu próprio `dds_take`, sem fan-out/broadcast e sem
 //! corrida de leitura entre assinantes), mas em vez de criar seu próprio
-//! WaitSet, ANEXA esse reader ao WaitSet compartilhado (cookie único por
-//! anexação) e espera por uma notificação local (`tokio::sync::Notify`) em vez
+//! WaitSet, ANEXA uma condição de leitura desse reader ao WaitSet
+//! compartilhado (cookie único por anexação — ver
+//! [`SharedWaitSet::register`] para por que não o reader cru) e espera por
+//! uma notificação local (`tokio::sync::Notify`) em vez
 //! de bloquear uma thread própria. Um único driver (1 task, 1 thread de
 //! blocking-pool por ciclo de `wait_async`) drena os cookies disparados e
 //! notifica só os registros correspondentes.
 
 use crate::shutdown::ShutdownFlag;
-use cyclonedds::{DdsEntity, DdsResult, DomainParticipant, WaitSet};
+use cyclonedds::{
+    DataReader, DdsEntity, DdsResult, DdsType, DomainParticipant, ReadCondition, WaitSet,
+};
 use dashmap::DashMap;
 use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio::sync::Notify;
+
+/// Voltas consecutivas com retorno imediato a partir das quais o driver entra
+/// em regime quente e passa a pausar antes de re-armar o wait.
+///
+/// P1-5 (review de 2026-12-18): a condição de leitura é *level-triggered* —
+/// com amostra não lida no reader, `wait_async` volta na hora e o driver
+/// giraria a ~55 mil voltas/s (1,4 núcleo medido) até o consumidor drenar.
+/// Um consumidor saudável volta a pollar em microssegundos e nunca acumula
+/// voltas suficientes; um consumidor atrás (backpressure da fila de claim,
+/// processamento entre polls) deixa o driver em regime quente. A pausa só
+/// existe nesse regime e custa ≤ 1 ms de atraso na notificação de um reader
+/// que dispare *durante* a pausa — contra um núcleo inteiro queimado.
+const HOT_AFTER_CYCLES: u32 = 8;
+/// Espera que retorna antes disto é "imediata": a condição já estava disparada.
+const IMMEDIATE_WAIT: Duration = Duration::from_millis(1);
+const HOT_PAUSE_STEP: Duration = Duration::from_micros(250);
+const HOT_PAUSE_MAX: Duration = Duration::from_millis(1);
+/// Quantas vezes a pausa cresce antes de bater no teto (1 ms / 250 µs).
+const HOT_PAUSE_MAX_STEPS: u32 = (HOT_PAUSE_MAX.as_micros() / HOT_PAUSE_STEP.as_micros()) as u32;
 
 /// WaitSet único por `DataSpace`, compartilhado por todos os `stream_*()`.
 ///
-/// A condição de dados disponíveis em DDS é *level-triggered* (permanece
-/// disparada enquanto houver amostra não lida) — por isso um `notify_one()`
-/// "perdido" (o `Notify` só retém 1 permit) nunca trava um consumidor: o
-/// driver volta a disparar aquele cookie no próximo ciclo de `wait_async`
-/// enquanto a condição continuar verdadeira.
+/// A notificação é *level-triggered* em amostra não lida: a condição de
+/// leitura anexada permanece disparada enquanto o reader tiver amostras —
+/// por isso um `notify_one()` "perdido" (o `Notify` só retém 1 permit) nunca
+/// trava um consumidor: o driver volta a disparar aquele cookie no próximo
+/// ciclo de `wait_async` enquanto a condição continuar verdadeira.
 pub struct SharedWaitSet {
     waitset: Arc<WaitSet>,
     next_cookie: AtomicI64,
@@ -45,6 +68,19 @@ pub struct SharedWaitSet {
     /// momentaneamente sem entidades anexadas, sob corrida de attach/detach
     /// concorrente) — observabilidade/testes. Ver [`SharedWaitSet::driver_restarts`].
     driver_restarts: Arc<AtomicU64>,
+    /// Nº de wakeups bem-sucedidos do driver (`wait_async` devolveu cookies).
+    /// Com o processo ocioso fica em zero; cresce com as amostras publicadas.
+    /// Crescer na casa das dezenas de milhas por segundo é busy-spin — ou um
+    /// reader anexado cru (status não consumido, corrigido em `register`) ou
+    /// amostra não lida com consumidor atrás (P1-5 do review de 2026-12-18,
+    /// regime medido em [`SharedWaitSet::driver_hot_pauses`]). Ver
+    /// [`SharedWaitSet::driver_wakeups`].
+    driver_wakeups: Arc<AtomicU64>,
+    /// Nº de pausas que o driver fez em regime quente (voltas imediatas
+    /// consecutivas com amostra não lida em algum reader) — P1-5 do review de
+    /// 2026-12-18. Crescer durante uma campanha indica consumidor atrás do
+    /// reader. Ver [`SharedWaitSet::driver_hot_pauses`].
+    driver_hot_pauses: Arc<AtomicU64>,
     /// Marcada no `Drop` para que streams penduradas num `Notified` que nunca
     /// mais dispararia terminem graciosamente (T-820-05/P1-7). Cada
     /// [`Registration`] carrega um clone e expõe [`Registration::is_shutdown`].
@@ -58,10 +94,14 @@ impl SharedWaitSet {
         let waitset = Arc::new(WaitSet::new(participant)?);
         let notifiers: Arc<DashMap<i64, Arc<Notify>>> = Arc::new(DashMap::new());
         let driver_restarts = Arc::new(AtomicU64::new(0));
+        let driver_wakeups = Arc::new(AtomicU64::new(0));
+        let driver_hot_pauses = Arc::new(AtomicU64::new(0));
 
         let driver_waitset = Arc::clone(&waitset);
         let driver_notifiers = Arc::clone(&notifiers);
         let driver_restarts_task = Arc::clone(&driver_restarts);
+        let driver_wakeups_task = Arc::clone(&driver_wakeups);
+        let driver_hot_pauses_task = Arc::clone(&driver_hot_pauses);
         let driver = tokio::spawn(async move {
             // Um `Err` de `wait_async` NÃO implica shutdown intencional: se o
             // WaitSet foi realmente deletado (`Drop for SharedWaitSet`), o
@@ -82,25 +122,59 @@ impl SharedWaitSet {
             let base_backoff = Duration::from_millis(5);
             let max_backoff = Duration::from_millis(500);
             let mut backoff = base_backoff;
+            let mut hot: u32 = 0;
             loop {
+                let waited_at = Instant::now();
                 match driver_waitset.wait_async(i64::MAX).await {
                     Ok(cookies) => {
                         backoff = base_backoff; // reseta após qualquer sucesso
+                        driver_wakeups_task.fetch_add(1, Ordering::Relaxed);
                         for cookie in cookies {
                             if let Some(n) = driver_notifiers.get(&cookie) {
                                 n.notify_one();
                             }
                         }
+                        // Regime quente (ver `HOT_AFTER_CYCLES`): a condição
+                        // continuou disparada em voltas consecutivas — algum
+                        // consumidor está atrás do reader. Pausa antes de
+                        // re-armar, crescendo 250 µs por volta até 1 ms.
+                        if waited_at.elapsed() < IMMEDIATE_WAIT {
+                            hot = hot.saturating_add(1);
+                            if hot >= HOT_AFTER_CYCLES {
+                                let steps = hot
+                                    .saturating_sub(HOT_AFTER_CYCLES - 1)
+                                    .clamp(1, HOT_PAUSE_MAX_STEPS);
+                                driver_hot_pauses_task.fetch_add(1, Ordering::Relaxed);
+                                tokio::time::sleep(HOT_PAUSE_STEP * steps).await;
+                            }
+                        } else {
+                            hot = 0;
+                        }
                     }
                     Err(e) => {
-                        driver_restarts_task.fetch_add(1, Ordering::Relaxed);
-                        tracing::warn!(
-                            error = %e,
-                            backoff_ms = backoff.as_millis(),
-                            "SharedWaitSet: wait_async falhou (provável corrida de \
-                             attach/detach com o waitset momentaneamente vazio); \
-                             retomando após backoff, driver NÃO encerra"
-                        );
+                        hot = 0;
+                        let restarts = driver_restarts_task.fetch_add(1, Ordering::Relaxed) + 1;
+                        // P2 (review de 2026-12-18): um `warn!` por erro
+                        // amplificava o log em falha persistente (a cada 5 ms
+                        // no início do backoff). Registra a primeira e depois a
+                        // cada 64; o contador `driver_restarts()` segue exato.
+                        if restarts == 1 || restarts.is_multiple_of(64) {
+                            tracing::warn!(
+                                error = %e,
+                                backoff_ms = backoff.as_millis(),
+                                restarts_total = restarts,
+                                "SharedWaitSet: wait_async falhou (provável corrida de \
+                                 attach/detach com o waitset momentaneamente vazio); \
+                                 retomando após backoff, driver NÃO encerra"
+                            );
+                        } else {
+                            tracing::debug!(
+                                error = %e,
+                                backoff_ms = backoff.as_millis(),
+                                restarts_total = restarts,
+                                "SharedWaitSet: wait_async falhou; retomando após backoff"
+                            );
+                        }
                         tokio::time::sleep(backoff).await;
                         backoff = (backoff * 2).min(max_backoff);
                     }
@@ -114,8 +188,28 @@ impl SharedWaitSet {
             notifiers,
             driver: Mutex::new(Some(driver)),
             driver_restarts,
+            driver_wakeups,
+            driver_hot_pauses,
             shutdown: ShutdownFlag::new(),
         }))
+    }
+
+    /// Nº de wakeups bem-sucedidos do driver desde a criação deste
+    /// [`SharedWaitSet`] — observabilidade/testes. Deve ficar parado sem
+    /// dados, crescer com as amostras publicadas e crescer devagar sob
+    /// carga; ver [`Self::driver_hot_pauses`] para o regime de consumidor
+    /// atrás.
+    pub fn driver_wakeups(&self) -> u64 {
+        self.driver_wakeups.load(Ordering::Relaxed)
+    }
+
+    /// Nº de pausas em regime quente desde a criação deste [`SharedWaitSet`]
+    /// — observabilidade/testes. Cada pausa é uma volta em que o driver
+    /// encontrou a condição de leitura já disparada (amostra não lida) e
+    /// esperou em vez de girar; crescer durante uma campanha aponta para um
+    /// consumidor atrás do reader.
+    pub fn driver_hot_pauses(&self) -> u64 {
+        self.driver_hot_pauses.load(Ordering::Relaxed)
     }
 
     /// Nº de vezes que o driver se recuperou de um erro transitório em
@@ -142,12 +236,24 @@ impl SharedWaitSet {
     /// também carrega a flag de shutdown do [`SharedWaitSet`]
     /// ([`Registration::is_shutdown`]) para loops de consumo terminarem
     /// graciosamente no teardown.
-    pub fn register(&self, reader: &impl DdsEntity) -> DdsResult<Registration> {
-        let entity = reader.entity();
+    ///
+    /// P1-5 (review de 2026-12-18): anexa uma **condição de leitura**, não o
+    /// reader. Um reader anexado diretamente é "disparado" enquanto qualquer
+    /// status habilitado estiver seteado (`is_triggered` em `dds_waitset.c`;
+    /// readers nascem com todos os status habilitados), e `SUBSCRIPTION_MATCHED`
+    /// fica seteado desde o primeiro match com um writer sem ninguém para
+    /// consumi-lo. Medido antes desta correção: ~55 mil wakeups/s e 1,3 núcleo
+    /// de CPU queimado em qualquer processo com uma `stream_*` aberta e um
+    /// writer na malha — com **zero** dados publicados. A condição de leitura
+    /// só dispara com amostra não lida no reader, que é exatamente o que o
+    /// consumidor vai drenar (`take_async` remove as amostras). A condição
+    /// segura o reader vivo, então não há janela de handle reciclado.
+    pub fn register<T: DdsType>(&self, reader: &DataReader<T>) -> DdsResult<Registration> {
         let cookie = self.next_cookie.fetch_add(1, Ordering::Relaxed);
+        let condition = ReadCondition::not_read(reader)?;
         let notify = Arc::new(Notify::new());
         self.notifiers.insert(cookie, Arc::clone(&notify));
-        if let Err(e) = self.waitset.attach(entity, cookie) {
+        if let Err(e) = self.waitset.attach(condition.entity(), cookie) {
             self.notifiers.remove(&cookie);
             return Err(e);
         }
@@ -155,7 +261,7 @@ impl SharedWaitSet {
             waitset: Arc::clone(&self.waitset),
             notifiers: Arc::clone(&self.notifiers),
             cookie,
-            entity,
+            condition,
             notify,
             shutdown: self.shutdown.clone(),
         })
@@ -206,7 +312,8 @@ pub struct Registration {
     waitset: Arc<WaitSet>,
     notifiers: Arc<DashMap<i64, Arc<Notify>>>,
     cookie: i64,
-    entity: i32,
+    /// Condição de leitura anexada ao WaitSet (segura o reader vivo).
+    condition: ReadCondition,
     notify: Arc<Notify>,
     shutdown: ShutdownFlag,
 }
@@ -244,8 +351,9 @@ impl Registration {
 impl Drop for Registration {
     fn drop(&mut self) {
         // Ignora erro: se o WaitSet/reader já foi deletado (shutdown em
-        // andamento), não há o que desanexar.
-        let _ = self.waitset.detach(self.entity);
+        // andamento), não há o que desanexar. A condição é deletada logo
+        // depois, pelo `Drop` do campo — depois de desanexada.
+        let _ = self.waitset.detach(self.condition.entity());
         self.notifiers.remove(&self.cookie);
     }
 }
