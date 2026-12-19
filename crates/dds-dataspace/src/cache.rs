@@ -27,7 +27,7 @@ use dds_contract::generated::dds_llm_orchestrator::{
 use dds_contract::generated::orchestrator::{
     LLMInferenceError, LLMInferenceRequest, LLMInferenceResult, ServerStatus,
 };
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::ops::Deref;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
@@ -306,17 +306,21 @@ pub struct TopicCaches {
 
     // Tópicos Context (2)
     pub context_snapshots: FastMap<String, ArcContextSnapshot>,
-    pub context_updates: FastMap<String, Vec<ArcContextUpdate>>,
+    /// `VecDeque` (P2 do review de 2026-12-18): com o cap de
+    /// [`MAX_CHUNKS_PER_KEY`] atingido, cada inserção fazia `Vec::remove(0)` —
+    /// um memmove de 8.191 ponteiros por amostra. O mesmo vale para
+    /// `execution_traces` e `security_updates`.
+    pub context_updates: FastMap<String, VecDeque<ArcContextUpdate>>,
 
     // Tópicos ToolCall (1)
     pub tool_calls: FastMap<String, ArcToolCallRequest>,
 
     // Tópicos ExecutionTrace (1)
-    pub execution_traces: FastMap<String, Vec<ArcExecutionTraceEvent>>,
+    pub execution_traces: FastMap<String, VecDeque<ArcExecutionTraceEvent>>,
 
     // Tópicos Security (2)
     pub security_snapshots: FastMap<String, ArcSecurityPolicySnapshot>,
-    pub security_updates: FastMap<String, Vec<ArcSecurityPolicyUpdate>>,
+    pub security_updates: FastMap<String, VecDeque<ArcSecurityPolicyUpdate>>,
 
     // Tópicos QoS (3)
     pub qos_routing: FastMap<String, ArcQoSRoutingProfile>,
@@ -337,6 +341,23 @@ pub struct TopicCaches {
     /// que devolve `(_, false)` incrementa aqui, para que a perda não seja
     /// silenciosa como era antes da generalização do RUST-CACHE-006.
     rejections: AtomicU64,
+    /// Amostras de `TaskOutput` rejeitadas pelo teto de bytes (FIX12) —
+    /// o `warn!` detalhado é limitado por este contador (P2 do review de
+    /// 2026-12-18).
+    output_bytes_rejected: AtomicU64,
+}
+
+/// A rejeição N é logada na primeira vez e depois a cada tantas: um `warn!`
+/// por amostra rejeitada amplificava o log justamente sob saturação. Os
+/// contadores (`task_cache_stats`, [`TopicCaches::cache_rejections`],
+/// [`TopicCaches::output_bytes_rejected`]) continuam exatos.
+const REJECTION_LOG_EVERY: u64 = 256;
+
+fn log_rejection(rejected_total: u64) -> bool {
+    // Os contadores começam em 1; o `> 0` só fecha a porta para um eventual
+    // chamador passando 0 (0 é múltiplo de tudo).
+    rejected_total == 1
+        || (rejected_total > 0 && rejected_total.is_multiple_of(REJECTION_LOG_EVERY))
 }
 
 impl TopicCaches {
@@ -349,14 +370,14 @@ impl TopicCaches {
     /// entregam — T-820-06).
     fn reject<T>(&self, arc: Arc<T>) -> Arc<T> {
         let total = self.rejections.fetch_add(1, Ordering::Relaxed) + 1;
-        // P2 (review 2026-12-18): um `warn!` por amostra rejeitada amplifica o
-        // log sob saturação. Registra a primeira e depois a cada 256 — o
-        // contador `cache_rejections()` continua exato.
-        if total == 1 || total.is_multiple_of(256) {
-            tracing::warn!(
-                rejected_total = total,
-                "cache admission: amostra rejeitada (cap)"
-            );
+        self.reject_counted(arc, total)
+    }
+
+    /// Fecha uma rejeição cujo contador genérico JÁ foi incrementado (o
+    /// chamador quer logar a causa específica antes).
+    fn reject_counted<T>(&self, arc: Arc<T>, rejected_total: u64) -> Arc<T> {
+        if log_rejection(rejected_total) {
+            tracing::warn!(rejected_total, "cache admission: amostra rejeitada (cap)");
         }
         arc
     }
@@ -365,6 +386,28 @@ impl TopicCaches {
     /// próprios contadores em [`Self::task_cache_stats`]).
     pub fn cache_rejections(&self) -> u64 {
         self.rejections.load(Ordering::Relaxed)
+    }
+
+    /// Amostras de `TaskOutput` rejeitadas pelo teto de bytes (FIX12).
+    pub fn output_bytes_rejected(&self) -> u64 {
+        self.output_bytes_rejected.load(Ordering::Relaxed)
+    }
+
+    /// Rejeição pelo teto de bytes dos outputs: loga a causa na primeira vez
+    /// e depois a cada [`REJECTION_LOG_EVERY`] e fecha a rejeição genérica.
+    fn reject_output_bytes(&self, arc: ArcTaskOutput, chunk_bytes: usize) -> ArcTaskOutput {
+        let by_bytes = self.output_bytes_rejected.fetch_add(1, Ordering::Relaxed) + 1;
+        let total = self.rejections.fetch_add(1, Ordering::Relaxed) + 1;
+        if log_rejection(by_bytes) {
+            tracing::warn!(
+                task_id = %arc.task_id,
+                chunk_bytes,
+                total_bytes = self.output_budget.total(),
+                rejected_by_bytes = by_bytes,
+                "cache de outputs: teto de bytes atingido; amostra rejeitada (NAO entregue)"
+            );
+        }
+        self.reject_counted(arc, total)
     }
 
     /// Upsert monotônico de task: só substitui se `task` supera a versão atual.
@@ -388,11 +431,15 @@ impl TopicCaches {
             self.evict_terminal_tasks(TERMINAL_TTL_UNDER_PRESSURE);
             if self.tasks.len() >= MAX_TASKS_IN_CACHE {
                 let rejected_total = self.tasks_rejected.fetch_add(1, Ordering::Relaxed) + 1;
-                tracing::warn!(
-                    cache_size = self.tasks.len(),
-                    rejected_total,
-                    "task cache full, rejecting new task (NOT delivered downstream)"
-                );
+                // P2 (review de 2026-12-18): era um `warn!` por task
+                // rejeitada — sob saturação o log virava o gargalo.
+                if log_rejection(rejected_total) {
+                    tracing::warn!(
+                        cache_size = self.tasks.len(),
+                        rejected_total,
+                        "task cache full, rejecting new task (NOT delivered downstream)"
+                    );
+                }
                 return TaskUpsert::Rejected(Arc::new(task));
             }
         }
@@ -480,14 +527,8 @@ impl TopicCaches {
                     None => self.output_budget.admits(&arc.task_id, chunk_bytes),
                 };
                 if !fits {
-                    tracing::warn!(
-                        task_id = %arc.task_id,
-                        chunk_bytes,
-                        total_bytes = self.output_budget.total(),
-                        "cache de outputs: teto de bytes atingido; amostra rejeitada (NAO entregue)"
-                    );
                     drop(occupied);
-                    return (self.reject(arc), false);
+                    return (self.reject_output_bytes(arc, chunk_bytes), false);
                 }
                 if let Some(existing) = entry.get_mut(&seq) {
                     if arc.emitted_at_ns >= existing.emitted_at_ns {
@@ -513,14 +554,8 @@ impl TopicCaches {
             }
             Entry::Vacant(vacant) => {
                 if !self.output_budget.admits(&arc.task_id, chunk_bytes) {
-                    tracing::warn!(
-                        task_id = %arc.task_id,
-                        chunk_bytes,
-                        total_bytes = self.output_budget.total(),
-                        "cache de outputs: teto de bytes atingido; amostra rejeitada (NAO entregue)"
-                    );
                     drop(vacant);
-                    return (self.reject(arc), false);
+                    return (self.reject_output_bytes(arc, chunk_bytes), false);
                 }
                 let mut chunks: BTreeMap<u32, ArcTaskOutput> = BTreeMap::new();
                 chunks.insert(seq, arc.clone());
@@ -679,9 +714,9 @@ impl TopicCaches {
             .entry(arc.context_id.clone())
             .or_default();
         if entry.len() >= MAX_CHUNKS_PER_KEY {
-            entry.remove(0);
+            let _ = entry.pop_front();
         }
-        entry.push(arc.clone());
+        entry.push_back(arc.clone());
         (arc, true)
     }
 
@@ -730,9 +765,9 @@ impl TopicCaches {
             }
         } else {
             if entry.len() >= MAX_CHUNKS_PER_KEY {
-                entry.remove(0);
+                let _ = entry.pop_front();
             }
-            entry.push(arc.clone());
+            entry.push_back(arc.clone());
         }
         (arc, true)
     }
@@ -777,9 +812,9 @@ impl TopicCaches {
             .entry(arc.policy_id.clone())
             .or_default();
         if entry.len() >= MAX_CHUNKS_PER_KEY {
-            entry.remove(0);
+            let _ = entry.pop_front();
         }
-        entry.push(arc.clone());
+        entry.push_back(arc.clone());
         (arc, true)
     }
 
@@ -1117,4 +1152,87 @@ fn call_supersedes_tool_call(new: &ToolCallRequest, cur: &ToolCallRequest) -> bo
 /// em vez de magic numbers (T-820-06/P3).
 fn is_call_terminal(status: i32) -> bool {
     orch_common::ToolCallStatus::is_terminal_i32(status)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        log_rejection, ContextUpdate, TopicCaches, MAX_CHUNKS_PER_KEY, MAX_TASKS_IN_CACHE,
+        REJECTION_LOG_EVERY,
+    };
+    use std::time::Instant;
+
+    fn update(context_id: &str, seq: u64) -> ContextUpdate {
+        ContextUpdate {
+            context_id: context_id.into(),
+            update_type: 0,
+            messages_delta_json: String::new(),
+            metadata_delta_json: String::new(),
+            updated_at_ns: seq,
+        }
+    }
+
+    /// P2 (review de 2026-12-18): os três caches de deltas eram `Vec` e, com
+    /// o cap de 8192 atingido, cada inserção fazia `remove(0)` — um memmove
+    /// de até 8.191 ponteiros por amostra. A janela continua sendo os 8192
+    /// mais recentes, em ordem de chegada.
+    #[test]
+    fn cache_de_deltas_no_cap_mantem_os_mais_recentes_em_ordem() {
+        let caches = TopicCaches::new();
+        let total = MAX_CHUNKS_PER_KEY + 10;
+        for seq in 0..total as u64 {
+            assert!(caches.push_context_update(update("ctx", seq)).1);
+        }
+        let entry = caches.context_updates.get("ctx").expect("chave presente");
+        assert_eq!(entry.len(), MAX_CHUNKS_PER_KEY);
+        let retidos: Vec<u64> = entry.iter().map(|u| u.updated_at_ns).collect();
+        let esperados: Vec<u64> = (10..total as u64).collect();
+        assert_eq!(retidos, esperados);
+    }
+
+    /// O `warn!` de rejeição é limitado; o contador não pode ser.
+    #[test]
+    fn log_de_rejeicao_registra_a_primeira_e_depois_a_cada_256() {
+        assert!(log_rejection(1));
+        assert!(log_rejection(REJECTION_LOG_EVERY));
+        assert!(log_rejection(2 * REJECTION_LOG_EVERY));
+        assert!(!log_rejection(0));
+        for n in [2, 3, REJECTION_LOG_EVERY - 1, REJECTION_LOG_EVERY + 1] {
+            assert!(!log_rejection(n), "{n} nao deveria ser logado");
+        }
+    }
+
+    #[test]
+    fn rejeicao_acima_do_cap_de_chaves_conta_e_nao_entrega() {
+        let caches = TopicCaches::new();
+        for i in 0..MAX_TASKS_IN_CACHE {
+            assert!(caches.push_context_update(update(&format!("k{i}"), 0)).1);
+        }
+        for extra in 0..3 {
+            assert!(!caches.push_context_update(update("extra", extra as u64)).1);
+        }
+        assert_eq!(caches.cache_rejections(), 3);
+    }
+
+    /// Medição do caminho saturado (sem assert de tempo). Rodar com
+    /// `cargo test -p dds-dataspace --lib -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "medicao de tempo; rodar com --ignored --nocapture"]
+    fn medicao_insercao_em_chave_saturada() {
+        let caches = TopicCaches::new();
+        for seq in 0..MAX_CHUNKS_PER_KEY as u64 {
+            caches.push_context_update(update("ctx", seq));
+        }
+        let extra = 20_000u64;
+        let t0 = Instant::now();
+        for seq in 0..extra {
+            caches.push_context_update(update("ctx", u64::MAX - seq));
+        }
+        let dt = t0.elapsed();
+        eprintln!(
+            "[P2 cache] {extra} insercoes em chave saturada (janela de {MAX_CHUNKS_PER_KEY}): \
+             {dt:?} ({:.0} ns/insercao)",
+            dt.as_nanos() as f64 / extra as f64
+        );
+    }
 }

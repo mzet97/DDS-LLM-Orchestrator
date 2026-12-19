@@ -36,7 +36,9 @@ pub type TopicCache<T> = Arc<DashMap<String, T>>;
 #[cfg(feature = "security")]
 pub use cyclonedds::SecurityConfig;
 #[cfg(feature = "dds")]
-use cyclonedds::{DataReader, DataWriter, DomainParticipant, Publisher, Subscriber, Topic};
+use cyclonedds::{
+    DataReader, DataWriter, DdsEntity, DomainParticipant, Publisher, Subscriber, Topic,
+};
 #[cfg(feature = "dds")]
 use dds_contract::generated::dds_llm_orchestrator::{
     AgentState, ContextSnapshot, ContextUpdate, DiscoveryEvent, ExecutionTraceEvent, QoSMetric,
@@ -708,9 +710,17 @@ impl DataSpace {
         &self,
         knobs: &dds_contract::qos::OnlineKnobs,
     ) -> Result<(), api::DataSpaceError> {
-        let qos =
-            qos::profiles::tasks_with_knobs(Some(self.ownership_strength), knobs).map_err(err)?;
+        // P2 (review de 2026-12-18): o pool de writers do agente tem UMA força
+        // por slot (ver `build_tasks_writer_pool`); aplicar a todos o perfil
+        // com a força do papel igualaria os slots no primeiro knob. A força
+        // corrente de CADA writer é lida e preservada.
         for w in &self.tasks_writers {
+            let current = w
+                .get_qos()
+                .and_then(|q| q.ownership_strength())
+                .map_err(err)?
+                .unwrap_or(self.ownership_strength);
+            let qos = qos::profiles::tasks_with_knobs(Some(current), knobs).map_err(err)?;
             w.set_qos(&qos).map_err(err)?;
         }
         // P1-14 (review 2026-12-18): o writer de cliente (strength 10) — o que
@@ -2579,5 +2589,65 @@ mod tests {
         }
         assert_eq!(select_task_writer_slot("qualquer", 1), 0);
         assert_eq!(select_task_writer_slot("qualquer", 0), 0);
+    }
+    /// P2 (review de 2026-12-18): `apply_tasks_knobs` aplicava a TODOS os
+    /// writers do pool a força do PAPEL — num pool de agente (64 slots, uma
+    /// força por slot) o primeiro knob igualaria os slots e desfaria a
+    /// distribuição de força do `build_tasks_writer_pool`. A força corrente de
+    /// cada writer tem de sobreviver ao knob; o knob continua valendo para o
+    /// transporte (prioridade) e para o writer de cliente (força fixa).
+    #[cfg(feature = "dds")]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn apply_tasks_knobs_preserva_a_forca_por_slot() {
+        use super::DataSpace;
+        use cyclonedds::DdsEntity;
+
+        let ds = DataSpace::new(121, DataSpace::STRENGTH_AGENT).expect("DataSpace de agente sobe");
+        assert_eq!(ds.tasks_writers.len(), DataSpace::AGENT_TASKS_WRITER_POOL);
+        let forcas: Vec<i32> = ds
+            .tasks_writers
+            .iter()
+            .map(|w| w.get_qos().unwrap().ownership_strength().unwrap().unwrap())
+            .collect();
+        // Sem variação por slot o teste não provaria nada.
+        let distintas: std::collections::HashSet<i32> = forcas.iter().copied().collect();
+        assert!(
+            distintas.len() > 1,
+            "pool sem variacao de forca por slot: {forcas:?}"
+        );
+
+        let knobs = dds_contract::qos::OnlineKnobs {
+            transport_priority: 7,
+            latency_budget_ms: 5.0,
+            // Valor que NÃO pode chegar a nenhum writer do pool.
+            ownership_strength: 999,
+        };
+        ds.apply_tasks_knobs(&knobs).expect("aplica os knobs");
+
+        for (slot, w) in ds.tasks_writers.iter().enumerate() {
+            let qos = w.get_qos().unwrap();
+            assert_eq!(
+                qos.ownership_strength().unwrap(),
+                Some(forcas[slot]),
+                "slot {slot} perdeu a forca propria"
+            );
+            assert_eq!(qos.transport_priority().unwrap(), Some(7));
+        }
+        assert_eq!(
+            ds.tasks_writer_client
+                .get_qos()
+                .unwrap()
+                .ownership_strength()
+                .unwrap(),
+            Some(DataSpace::STRENGTH_CLIENT)
+        );
+        assert_eq!(
+            ds.tasks_writer_client
+                .get_qos()
+                .unwrap()
+                .transport_priority()
+                .unwrap(),
+            Some(7)
+        );
     }
 }
