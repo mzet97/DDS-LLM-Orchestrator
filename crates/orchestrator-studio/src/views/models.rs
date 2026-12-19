@@ -63,7 +63,7 @@ mod models_table;
 use models_artifacts::show_artifacts;
 use models_cards::show_cards;
 use models_directory::show_directory;
-use models_helpers::{caption, fmt_gb2, fmt_hhmmss, fs_info, fs_total_bytes, hostname, short_sha};
+use models_helpers::{caption, fmt_gb2, fmt_hhmmss, hostname, short_sha};
 use models_progress::show_progress;
 use models_table::show_table;
 
