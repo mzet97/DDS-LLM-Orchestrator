@@ -464,3 +464,53 @@ async fn cliente_com_timeout_curto_nao_entra_em_loop_infinito() {
 
     assert!(matches!(erro, McpError::Timeout(_)), "veio {erro:?}");
 }
+
+/// P2 (review de 2026-12-18): a ESCRITA também tem timeout no cliente legado.
+/// Sem ele, um servidor MCP que para de ler o stdin enche o pipe e o chamador
+/// fica preso em `send_line` para sempre — fora do timeout da chamada.
+#[tokio::test]
+async fn escrita_que_trava_estoura_timeout_e_o_cliente_fica_morto() {
+    let transport = FakeTransport::write_hanging();
+    let mut client = client_with(transport, Duration::from_millis(50));
+    let started = std::time::Instant::now();
+
+    // Sem o timeout de escrita, `initialize` nunca voltaria.
+    let erro = tokio::time::timeout(Duration::from_secs(5), client.initialize())
+        .await
+        .expect("initialize tem de voltar")
+        .expect_err("escrita travada deve estourar o timeout");
+
+    assert!(matches!(erro, McpError::Timeout(_)), "veio {erro:?}");
+    assert!(started.elapsed() < Duration::from_secs(4));
+    assert!(
+        client.is_write_dead(),
+        "o cliente esta morto depois do estouro"
+    );
+
+    // Morto não escreve de novo: falha na hora, sem esperar timeout.
+    let started = std::time::Instant::now();
+    let erro2 = tokio::time::timeout(Duration::from_secs(5), client.initialize())
+        .await
+        .expect("initialize morto tem de voltar")
+        .expect_err("cliente morto");
+    assert!(matches!(erro2, McpError::Eof), "veio {erro2:?}");
+    assert!(started.elapsed() < Duration::from_millis(400));
+}
+
+/// A notificação `notifications/initialized` também passa pelo timeout de
+/// escrita — e o cliente só fica `initialized` depois de ela ser enviada.
+#[tokio::test]
+async fn notificacao_do_handshake_tambem_tem_timeout_de_escrita() {
+    // A 1ª escrita (o `initialize`) passa; o pipe enche antes da notificação.
+    let transport = FakeTransport::write_hanging_after(1, vec![ok(1, initialize_result())]);
+    let mut client = client_with(transport, Duration::from_millis(50));
+
+    let erro = tokio::time::timeout(Duration::from_secs(5), client.initialize())
+        .await
+        .expect("initialize tem de voltar")
+        .expect_err("a notificação trava no pipe cheio");
+
+    assert!(matches!(erro, McpError::Timeout(_)), "veio {erro:?}");
+    assert!(!client.is_initialized());
+    assert!(client.is_write_dead());
+}

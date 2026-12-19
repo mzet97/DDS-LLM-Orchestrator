@@ -167,3 +167,57 @@ async fn chamadas_concorrentes_multiplexam_fora_de_ordem_no_stdio() {
         "chamada rapida ({fast_at:?}) deveria terminar antes da lenta ({slow_at:?}) sem head-of-line blocking"
     );
 }
+
+/// P2 (review de 2026-12-18): `recv_line` é cancelável no MEIO de uma linha.
+///
+/// O servidor escreve a primeira resposta em dois pedaços separados por uma
+/// pausa; a leitura é cancelada (timeout curto) depois do primeiro pedaço. O
+/// pedaço já lido tem de ficar no transporte: a leitura seguinte devolve a
+/// linha INTEIRA. Com o buffer local de antes, ela devolvia só a segunda
+/// metade — JSON truncado, stream dessincronizado.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn linha_partida_sobrevive_ao_cancelamento_no_meio_da_leitura() {
+    use mcp_gateway::mcp::{McpTransport, StdioTransport};
+
+    let mut transport = StdioTransport::spawn(
+        env!("CARGO_BIN_EXE_mock-mcp-server"),
+        &["--split-first-response".to_string(), "400".to_string()],
+    )
+    .await
+    .expect("sobe o mock-mcp-server");
+
+    transport
+        .send_line(r#"{"jsonrpc":"2.0","id":1,"method":"initialize"}"#)
+        .await
+        .expect("envia");
+
+    // Cancela a leitura enquanto a linha está pela metade (o servidor ainda
+    // vai levar ~400 ms para escrever o resto).
+    let cancelada = tokio::time::timeout(Duration::from_millis(100), transport.recv_line()).await;
+    assert!(cancelada.is_err(), "a leitura não devia ter terminado");
+
+    // De onde parou: a linha inteira, com o JSON válido.
+    let line = tokio::time::timeout(Duration::from_secs(10), transport.recv_line())
+        .await
+        .expect("a segunda metade chega")
+        .expect("linha completa");
+    let message: serde_json::Value = serde_json::from_str(&line)
+        .unwrap_or_else(|error| panic!("JSON truncado: {error}; linha: {line}"));
+    assert_eq!(message["id"], 1);
+    assert_eq!(message["result"]["serverInfo"]["name"], "mock-mcp-server");
+
+    // E o stream segue sincronizado: a próxima resposta é outra linha inteira.
+    transport
+        .send_line(r#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#)
+        .await
+        .expect("envia");
+    let line = tokio::time::timeout(Duration::from_secs(10), transport.recv_line())
+        .await
+        .expect("tools/list chega")
+        .expect("linha completa");
+    let message: serde_json::Value = serde_json::from_str(&line)
+        .unwrap_or_else(|error| panic!("JSON truncado: {error}; linha: {line}"));
+    assert_eq!(message["id"], 2);
+
+    let _ = transport.shutdown().await;
+}

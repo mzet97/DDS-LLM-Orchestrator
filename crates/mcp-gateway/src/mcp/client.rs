@@ -127,6 +127,9 @@ pub struct McpClient {
     call_timeout: Duration,
     client_name: String,
     initialized: bool,
+    /// `true` depois que uma escrita estourou o timeout (ver
+    /// [`McpClient::send_line`]): o cliente não aceita mais chamadas.
+    write_dead: bool,
 }
 
 impl McpClient {
@@ -138,6 +141,42 @@ impl McpClient {
             call_timeout,
             client_name: MCP_CLIENT_NAME.to_string(),
             initialized: false,
+            write_dead: false,
+        }
+    }
+
+    /// `true` depois que uma escrita no transporte estourou o timeout.
+    pub fn is_write_dead(&self) -> bool {
+        self.write_dead
+    }
+
+    /// Escreve uma linha no transporte **com timeout**.
+    ///
+    /// P2 do review de 2026-12-18: o cliente multiplexado já tinha
+    /// (`MultiplexedMcpClient::send_raw_line`); este só aplicava timeout à
+    /// ESPERA da resposta — um servidor MCP que para de ler o stdin enche o
+    /// pipe e o chamador ficava preso em `send_line` para sempre, fora de
+    /// qualquer timeout. Timeout efetivo: `min(call_timeout, MCP_WRITE_TIMEOUT)`.
+    ///
+    /// No estouro o transporte é encerrado e o cliente fica morto
+    /// ([`Self::is_write_dead`]): cancelar a escrita pode deixar uma linha
+    /// parcial no pipe, e a próxima escrita concatenaria nela.
+    async fn send_line(&mut self, line: &str) -> Result<(), McpError> {
+        if self.write_dead {
+            return Err(McpError::Eof);
+        }
+        let write_timeout = self.call_timeout.min(MCP_WRITE_TIMEOUT);
+        match tokio::time::timeout(write_timeout, self.transport.send_line(line)).await {
+            Ok(result) => result,
+            Err(_) => {
+                tracing::error!(
+                    "mcp-gateway: escrita no stdin do servidor MCP excedeu {write_timeout:?}; \
+                     encerrando o processo filho (cliente MCP legado)"
+                );
+                self.write_dead = true;
+                let _ = self.transport.shutdown().await;
+                Err(McpError::Timeout(write_timeout))
+            }
         }
     }
 
@@ -172,7 +211,7 @@ impl McpClient {
         });
         let result = self.request("initialize", params).await?;
         let notification = Self::notification_frame("notifications/initialized", json!({}));
-        self.transport.send_line(&notification).await?;
+        self.send_line(&notification).await?;
         self.initialized = true;
         Ok(McpServerInfo {
             protocol_version: result
@@ -287,7 +326,7 @@ impl McpClient {
     /// Envia a requisição e espera a resposta correspondente (com timeout).
     async fn request(&mut self, method: &str, params: Value) -> Result<Value, McpError> {
         let (id, frame) = self.request_frame(method, params);
-        self.transport.send_line(&frame).await?;
+        self.send_line(&frame).await?;
         match tokio::time::timeout(self.call_timeout, self.await_response(id)).await {
             Ok(result) => result,
             Err(_) => Err(McpError::Timeout(self.call_timeout)),

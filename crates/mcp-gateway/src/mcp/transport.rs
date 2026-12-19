@@ -109,6 +109,8 @@ pub struct StdioTransport {
     child: Child,
     stdin: Option<ChildStdin>,
     stdout: BufReader<ChildStdout>,
+    /// Pedaço de uma linha ainda incompleta (ver [`read_json_line`]).
+    partial_line: Vec<u8>,
 }
 
 impl StdioTransport {
@@ -136,6 +138,7 @@ impl StdioTransport {
             child,
             stdin: Some(stdin),
             stdout: BufReader::new(stdout),
+            partial_line: Vec::new(),
         })
     }
 
@@ -148,6 +151,7 @@ impl StdioTransport {
             StdioWriter { stdin },
             StdioReader {
                 stdout: self.stdout,
+                partial_line: self.partial_line,
             },
             self.child,
         ))
@@ -178,61 +182,73 @@ impl StdioWriter {
 /// Metade de leitura (`stdout`) de um [`StdioTransport`] dividido.
 pub struct StdioReader {
     stdout: BufReader<ChildStdout>,
+    partial_line: Vec<u8>,
+}
+
+/// Lê a próxima linha JSON não vazia de `reader`, guardando em `partial` o
+/// pedaço já lido de uma linha ainda sem `\\n`.
+///
+/// P2 (review de 2026-12-18): a leitura é cancelável de verdade. O cliente
+/// legado chama `recv_line` dentro do timeout da chamada; se o timeout estoura
+/// no MEIO de uma linha (o servidor escreveu a primeira metade e ainda não a
+/// segunda), a future é descartada — com um buffer local, os bytes já lidos
+/// iam junto, e a próxima leitura devolvia só a segunda metade: JSON truncado
+/// e stream dessincronizado. Com o buffer no transporte, a próxima chamada
+/// continua de onde parou.
+async fn read_json_line(
+    reader: &mut BufReader<ChildStdout>,
+    partial: &mut Vec<u8>,
+) -> Result<String, McpError> {
+    loop {
+        let read = reader.read_until(b'\n', partial).await?;
+        if read == 0 {
+            // EOF: um resto sem `\n` não é linha.
+            partial.clear();
+            return Err(McpError::Eof);
+        }
+        if partial.last() != Some(&b'\n') {
+            // Leu um pedaço, mas a linha não acabou: continua esperando.
+            continue;
+        }
+        let mut line = std::mem::take(partial);
+        while line.last() == Some(&b'\n') || line.last() == Some(&b'\r') {
+            line.pop();
+        }
+        if line.is_empty() {
+            // Linha vazia: ignora e lê a próxima.
+            continue;
+        }
+        return String::from_utf8(line).map_err(|error| McpError::Protocol(error.to_string()));
+    }
 }
 
 impl StdioReader {
-    /// Lê a próxima linha JSON não vazia (cancel-safe via `read_until`).
+    /// Lê a próxima linha JSON não vazia (cancel-safe: ver [`read_json_line`]).
     pub async fn recv_line(&mut self) -> Result<String, McpError> {
-        loop {
-            let mut buffer = Vec::new();
-            let read = self.stdout.read_until(b'\n', &mut buffer).await?;
-            if read == 0 {
-                return Err(McpError::Eof);
-            }
-            while buffer.last() == Some(&b'\n') || buffer.last() == Some(&b'\r') {
-                buffer.pop();
-            }
-            if buffer.is_empty() {
-                continue;
-            }
-            return String::from_utf8(buffer)
-                .map_err(|error| McpError::Protocol(error.to_string()));
-        }
+        read_json_line(&mut self.stdout, &mut self.partial_line).await
     }
 }
 
 impl McpTransport for StdioTransport {
+    /// Corpo e `\\n` numa ÚNICA escrita (P2 do review de 2026-12-18): eram
+    /// dois `write_all`, e uma escrita cancelada entre eles (o timeout de
+    /// escrita do cliente) deixaria JSON sem `\\n` no pipe — o próximo
+    /// `send_line` concatenaria nele. Mesma regra de [`StdioWriter::send_line`].
     fn send_line<'a>(&'a mut self, line: &'a str) -> TransportSendFuture<'a> {
         Box::pin(async move {
             let stdin = self.stdin.as_mut().ok_or(McpError::Eof)?;
-            stdin.write_all(line.as_bytes()).await?;
-            stdin.write_all(b"\n").await?;
+            let mut frame = Vec::with_capacity(line.len() + 1);
+            frame.extend_from_slice(line.as_bytes());
+            frame.push(b'\n');
+            stdin.write_all(&frame).await?;
             stdin.flush().await?;
             Ok(())
         })
     }
 
+    /// Lê UMA linha JSON (cancel-safe: ver [`read_json_line`]).
     fn recv_line<'a>(&'a mut self) -> TransportRecvFuture<'a> {
-        Box::pin(async move {
-            loop {
-                let mut buffer = Vec::new();
-                // read_until (e nao read_line) porque e cancel-safe: um timeout
-                // no meio da leitura nao perde bytes do stream.
-                let read = self.stdout.read_until(b'\n', &mut buffer).await?;
-                if read == 0 {
-                    return Err(McpError::Eof);
-                }
-                while buffer.last() == Some(&b'\n') || buffer.last() == Some(&b'\r') {
-                    buffer.pop();
-                }
-                if buffer.is_empty() {
-                    // Linha vazia: ignora e le a proxima.
-                    continue;
-                }
-                return String::from_utf8(buffer)
-                    .map_err(|error| McpError::Protocol(error.to_string()));
-            }
-        })
+        Box::pin(read_json_line(&mut self.stdout, &mut self.partial_line))
     }
 
     fn shutdown<'a>(&'a mut self) -> TransportSendFuture<'a> {

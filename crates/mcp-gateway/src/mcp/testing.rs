@@ -26,6 +26,9 @@ struct FakeState {
     hang: bool,
     /// Responde o que está na fila e depois trava (sem EOF).
     hang_after: bool,
+    /// Número de escritas aceitas antes de o stdin "encher" (as seguintes
+    /// travam para sempre, como um pipe que o servidor parou de ler).
+    writes_before_hang: Option<usize>,
 }
 
 /// Transporte falso: respostas roteirizadas em memória.
@@ -43,32 +46,55 @@ impl FakeTransport {
                 sent: Vec::new(),
                 hang: false,
                 hang_after: false,
+                writes_before_hang: None,
             })),
         }
     }
 
     /// Transporte que **nunca** responde (a chamada estoura o timeout).
     pub fn hanging() -> Self {
-        Self {
-            state: Arc::new(Mutex::new(FakeState {
-                inbox: VecDeque::new(),
-                sent: Vec::new(),
-                hang: true,
-                hang_after: false,
-            })),
-        }
+        Self::with_state(FakeState {
+            inbox: VecDeque::new(),
+            sent: Vec::new(),
+            hang: true,
+            hang_after: false,
+            writes_before_hang: None,
+        })
     }
 
     /// Transporte que devolve as respostas da fila e **depois trava** (sem
     /// EOF): usado para testar o timeout de uma chamada específica.
     pub fn hanging_after(responses: Vec<String>) -> Self {
+        Self::with_state(FakeState {
+            inbox: responses.into(),
+            sent: Vec::new(),
+            hang: false,
+            hang_after: true,
+            writes_before_hang: None,
+        })
+    }
+
+    /// Transporte cujo stdin **encheu**: `send_line` trava para sempre ja na
+    /// primeira escrita (servidor que parou de ler o pipe).
+    pub fn write_hanging() -> Self {
+        Self::write_hanging_after(0, Vec::new())
+    }
+
+    /// Transporte que aceita `writes` escritas e depois trava na seguinte
+    /// (o pipe enche depois do handshake, por exemplo).
+    pub fn write_hanging_after(writes: usize, responses: Vec<String>) -> Self {
+        Self::with_state(FakeState {
+            inbox: responses.into(),
+            sent: Vec::new(),
+            hang: false,
+            hang_after: false,
+            writes_before_hang: Some(writes),
+        })
+    }
+
+    fn with_state(state: FakeState) -> Self {
         Self {
-            state: Arc::new(Mutex::new(FakeState {
-                inbox: responses.into(),
-                sent: Vec::new(),
-                hang: false,
-                hang_after: true,
-            })),
+            state: Arc::new(Mutex::new(state)),
         }
     }
 
@@ -104,7 +130,20 @@ impl FakeTransport {
 
 impl McpTransport for FakeTransport {
     fn send_line<'a>(&'a mut self, line: &'a str) -> TransportSendFuture<'a> {
-        self.lock().sent.push(line.to_string());
+        let full = {
+            let mut state = self.lock();
+            match state.writes_before_hang {
+                Some(limit) if state.sent.len() >= limit => true,
+                _ => {
+                    state.sent.push(line.to_string());
+                    false
+                }
+            }
+        };
+        if full {
+            // Pipe cheio: a escrita nunca conclui.
+            return Box::pin(async move { std::future::pending::<Result<(), McpError>>().await });
+        }
         Box::pin(async move { Ok(()) })
     }
 

@@ -92,10 +92,31 @@ fn tools_call_result(name: &str, arguments: &Value) -> Value {
     })
 }
 
+/// Modo de teste (P2 do review de 2026-12-18): a PRIMEIRA resposta sai em
+/// dois pedaços separados por uma pausa — reproduz o servidor que escreve uma
+/// linha em mais de uma escrita, com o cliente cancelando a leitura no meio.
+static SPLIT_FIRST_RESPONSE_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 /// Escreve uma resposta JSON-RPC e flusha (o cliente lê linha a linha).
 fn respond(output: &mut impl Write, id: &Value, result: Value) {
     let frame = json!({"jsonrpc": "2.0", "id": id, "result": result});
-    let _ = writeln!(output, "{frame}");
+    let pause_ms = SPLIT_FIRST_RESPONSE_MS.swap(0, std::sync::atomic::Ordering::SeqCst);
+    if pause_ms == 0 {
+        let _ = writeln!(output, "{frame}");
+        let _ = output.flush();
+        return;
+    }
+    let frame = frame.to_string();
+    // Corta no meio da linha (em uma fronteira de caractere).
+    let mut cut = frame.len() / 2;
+    while !frame.is_char_boundary(cut) {
+        cut += 1;
+    }
+    let (head, tail) = frame.split_at(cut);
+    let _ = output.write_all(head.as_bytes());
+    let _ = output.flush();
+    std::thread::sleep(Duration::from_millis(pause_ms));
+    let _ = output.write_all(format!("{tail}\n").as_bytes());
     let _ = output.flush();
 }
 
@@ -117,6 +138,14 @@ fn main() {
     if std::env::args().any(|arg| arg == "--no-drain") {
         std::thread::sleep(std::time::Duration::from_secs(600));
         return;
+    }
+    // Modo de teste: `--split-first-response <ms>` (ver `respond`).
+    if let Some(pos) = std::env::args().position(|arg| arg == "--split-first-response") {
+        let ms = std::env::args()
+            .nth(pos + 1)
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(0);
+        SPLIT_FIRST_RESPONSE_MS.store(ms, std::sync::atomic::Ordering::SeqCst);
     }
 
     let stdin = std::io::stdin();
