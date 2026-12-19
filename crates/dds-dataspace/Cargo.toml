@@ -63,6 +63,10 @@ required-features = ["dds"]
 name = "waitset_backlog_probe"
 required-features = ["dds"]
 
+[[example]]
+name = "write_backpressure_profile"
+required-features = ["dds"]
+
 [[bench]]
 name = "write_loan"
 harness = false

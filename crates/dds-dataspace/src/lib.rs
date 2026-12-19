@@ -752,8 +752,9 @@ impl DataSpace {
     /// Publica um heartbeat de `Studio.NodePresence` (T-890). Escrita
     /// síncrona — o heartbeat de 5 s não justifica o custo de um pool async;
     /// quem chama (studio-node) roda em task Tokio própria e o `write` do
-    /// runtime CycloneDDS é não-bloqueante na prática (mesmo caminho dos
-    /// demais writers do DataSpace).
+    /// runtime CycloneDDS não bloqueia por backpressure nos perfis deste
+    /// workspace (medido — ver a nota P1-3 em `write_task`; mesmo caminho de
+    /// FFI dos demais writers do DataSpace).
     pub fn write_studio_node_presence(
         &self,
         presence: &StudioNodePresence,
@@ -2170,6 +2171,18 @@ impl api::DataSpaceApi for DataSpace {
         // arbitragem de Exclusive Ownership vê um writer novo/desconhecido
         // para a instância e rejeita — ver `task_writer_for` e o comentário
         // em `new()` sobre o pool de writers do papel AGENTE.
+        //
+        // P1-3 (review de 2026-12-18): a FFI do `write` é síncrona e roda
+        // inline na thread do worker tokio — de propósito, nunca em
+        // `spawn_blocking` (reciclagem de handle, ver
+        // `dds-contract/tests/async_soundness.rs`). Medido em 2026-12-19 com
+        // o exemplo `write_backpressure_profile` (perfil profiling, 100 mil
+        // escritas, inclusive com um reader em outro processo suspenso que
+        // nunca confirma): p50 ≤ 10 µs, p99 ≤ 71 µs, p99.9 ≤ 223 µs e
+        // máximo ≤ 3 ms — o `dds_write` não bloqueia por backpressure nos
+        // perfis deste workspace, porque eles não põem ResourceLimits no
+        // writer. Perfis com limite + reader parado podem bloquear até
+        // `max_blocking_time`: refazer a medida antes de adotar um.
         self.task_writer_for(&task.task_id)
             .write(&task)
             .map_err(err)
