@@ -723,6 +723,9 @@ impl AgentDds {
     /// sozinho nunca conta como entrega.
     async fn process_and_publish<E: Engine>(&self, task: &Task, engine: &E) -> Result<()> {
         let task_id = task.task_id.clone();
+        // P1-11: a janela de republicação do terminal conta daqui (o claim já
+        // foi confirmado pelo chamador) — ver `spawn_terminal_republish`.
+        let claimed_at = Instant::now();
 
         // RUNNING
         let mut running = task.clone();
@@ -927,14 +930,13 @@ impl AgentDds {
                     self.agent.status().record_failure();
                     anyhow::bail!("falha ao publicar DONE: {e}");
                 }
-                // O-4b: verificação de chegada + republish idempotente. Se
-                // esta task foi HERDADA de um agente morto cujo writer tinha
-                // força maior, o RHC de TODOS os readers (inclusive o nosso)
-                // rejeita o nosso DONE enquanto o lease do writer morto não
-                // expira (~10 s) — o ack do dds_write só cobre transporte,
-                // não arbitragem de ownership. Republicamos até o readback
-                // do MESH mostrar o nosso DONE (bounded ~lease+margem).
-                Self::spawn_terminal_republish(Arc::clone(&self.dataspace), final_task.clone(), 3);
+                // O-4b: verificação de chegada + republish idempotente (ver
+                // `spawn_terminal_republish`).
+                Self::spawn_terminal_republish(
+                    Arc::clone(&self.dataspace),
+                    &final_task,
+                    claimed_at,
+                );
                 self.agent.status().record_completion(latency_ms);
                 tracing::info!(task_id, latency_ms, "task concluída");
             }
@@ -951,7 +953,11 @@ impl AgentDds {
                     );
                 }
                 // O-4b: mesma garantia para o FAILED (herança de writer morto).
-                Self::spawn_terminal_republish(Arc::clone(&self.dataspace), final_task.clone(), 4);
+                Self::spawn_terminal_republish(
+                    Arc::clone(&self.dataspace),
+                    &final_task,
+                    claimed_at,
+                );
                 self.agent.status().record_failure();
                 anyhow::bail!(err_msg);
             }
@@ -1008,30 +1014,52 @@ impl AgentDds {
         self.writer_pool.stats()
     }
 
-    /// O-4b (ver `specs/905-otimizacao/o4b/OBSERVER_2026-12-08.md`):
-    /// republica o terminal por lease + margem, de forma INCONDICIONAL.
-    /// O republisher condicional antigo (default OFF) era no-op: o readback
-    /// do próprio sobrevivente já aceitava o seu DONE, enquanto o cliente
-    /// seguia sem terminal. A republicação só para se OUTRO dono publicar
-    /// terminal. Desligar com `AGENT_ENSURE_TERMINAL=0`.
-    fn spawn_terminal_republish(dataspace: Arc<DataSpace>, task: Task, want_status: i32) {
-        // O-4b (medido em 2026-12-08 com processo real): o terminal pode
-        // perder a arbitragem de Exclusive Ownership para o writer de um
-        // agente MORTO durante o lease, e o readback do PRÓPRIO sobrevivente
-        // aceita o seu write (por isso o republisher condicional era no-op).
-        // Aqui o terminal é republicado de forma INCONDICIONAL por
-        // lease + margem; só para se outro dono publicar terminal.
-        // `AGENT_ENSURE_TERMINAL=0` desliga (default: ligado).
+    /// Janela de republicação do terminal: lease de liveliness do tópico
+    /// `Tasks` (10 s — `qos::profiles::tasks`) + margem de 2 s, contada da
+    /// CONFIRMAÇÃO DO CLAIM.
+    const TERMINAL_REPUBLISH_WINDOW: Duration = Duration::from_secs(12);
+    const TERMINAL_REPUBLISH_INTERVAL: Duration = Duration::from_secs(2);
+
+    /// O-4b (ver `specs/905-otimizacao/o4b/`): numa task herdada de um agente
+    /// morto, o terminal pode perder a arbitragem de Exclusive Ownership para
+    /// o writer do agente morto — o ack do `dds_write` só cobre transporte,
+    /// não arbitragem. Enquanto o lease desse writer não expira, o RHC dos
+    /// readers rejeita o nosso terminal; republicar depois é o que o torna
+    /// visível (regressão `republish_isolated` em `tests/o4b_observer.rs`).
+    ///
+    /// P1-11 (review de 2026-12-18): a janela era contada do TERMINAL (12 s
+    /// depois dele, 5 reescritas completas da `Task` em toda task). Agora é
+    /// contada da confirmação do claim: o agente morto deixou de ser dono
+    /// antes desse instante, então o lease dele expira no máximo um lease
+    /// depois — uma inferência mais longa que a janela não republica nada.
+    ///
+    /// Por que NÃO é condicional a `retry_count >= 1` (como o plano previa):
+    /// medido em `tests/o4b_process.rs` (`reaper_asserted`), a task herdada
+    /// termina com `retry=0` — o sobrevivente herda pelo replay de um PENDING
+    /// antigo, não pelo requeue do reaper. O sinal exato seria o status de
+    /// ownership perdido do writer (`dds_get_ownership_lost_status`), que
+    /// nem a lib nem os bindings expõem hoje; fica como follow-up da lib.
+    /// Para antes se OUTRO dono publicar terminal.
+    /// `AGENT_ENSURE_TERMINAL=0` desliga.
+    fn spawn_terminal_republish(dataspace: Arc<DataSpace>, task: &Task, claimed_at: Instant) {
         if std::env::var("AGENT_ENSURE_TERMINAL").as_deref() == Ok("0") {
             return;
         }
-        // Em BACKGROUND: nao segura o slot do agente por ~12 s.
+        let deadline = claimed_at + Self::TERMINAL_REPUBLISH_WINDOW;
+        // Inferência mais longa que lease + margem: o lease do writer morto
+        // já expirou quando o terminal foi escrito — nada a republicar.
+        if Instant::now() >= deadline {
+            return;
+        }
+        let task = task.clone();
+        // Em BACKGROUND: não segura o slot do agente.
         tokio::spawn(async move {
             let task_id = task.task_id.clone();
-            let deadline = Instant::now() + Duration::from_secs(12);
             let mut attempts = 0u32;
-            loop {
-                tokio::time::sleep(Duration::from_secs(2)).await;
+            while Instant::now() < deadline {
+                // Espera antes da primeira reescrita: o terminal acabou de ser
+                // escrito e cada reescrita é uma amostra nova na malha.
+                tokio::time::sleep(Self::TERMINAL_REPUBLISH_INTERVAL).await;
                 if Instant::now() >= deadline {
                     break;
                 }
@@ -1047,12 +1075,17 @@ impl AgentDds {
                     }
                 }
                 attempts += 1;
-                let _ = want_status;
                 if let Err(e) = dataspace.write_task(task.clone()).await {
                     tracing::warn!(task_id, error = %e, "republish do terminal falhou");
                 }
             }
-            tracing::debug!(task_id, attempts, "republish do terminal concluido");
+            if attempts > 0 {
+                tracing::info!(
+                    task_id,
+                    attempts,
+                    "terminal republicado dentro da janela do lease"
+                );
+            }
         });
     }
 
