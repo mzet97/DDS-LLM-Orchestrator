@@ -55,6 +55,21 @@ const CONFIRM_TIMEOUT: Duration = Duration::from_secs(10);
 /// não confirmar o `dds_write` do chunk final nesse prazo, a task vai para
 /// FAILED com causa observável em vez de DONE sem saída final.
 const FINAL_WRITE_ACK_TIMEOUT: Duration = Duration::from_secs(10);
+/// P1-10: depois do ack do final, quanto esperar os chunks NÃO finais saírem
+/// do pool. Eles foram enfileirados antes do final e só ficam para trás sob
+/// retry transiente (<= 1+2+4+8 ms) ou backpressure pesada na fila.
+const NON_FINAL_DRAIN_TIMEOUT: Duration = Duration::from_millis(500);
+
+/// Prazo do ack do chunk final: 10 s, ou `AGENT_FINAL_WRITE_ACK_TIMEOUT_MS`
+/// quando definido (experimento de backpressure do P1-10).
+fn final_write_ack_timeout() -> Duration {
+    std::env::var("AGENT_FINAL_WRITE_ACK_TIMEOUT_MS")
+        .ok()
+        .and_then(|v| v.parse::<u64>().ok())
+        .filter(|ms| *ms > 0)
+        .map(Duration::from_millis)
+        .unwrap_or(FINAL_WRITE_ACK_TIMEOUT)
+}
 
 /// Item enfileirado para claim (RUST-CLAIM-012): carrega o instante de
 /// enfileiramento para medir tempo de fila e detectar task vencida enquanto
@@ -763,6 +778,11 @@ impl AgentDds {
         let start = Instant::now();
         let mut failed: Option<String> = None;
         let mut final_ack = None;
+        // P1-10: estado de escrita dos chunks DESTA tentativa — um por task.
+        let write_state = dds_dataspace::writer_pool::OutputWriteState::new();
+        // P1-8: lido do config uma vez por task. O clone que segue é o do
+        // campo `String` do `TaskOutput` (piso do IDL), não mais um do config.
+        let agent_id = self.agent.config.agent_id.as_str();
         // Com ferramentas: o laço de turnos produz UM chunk final (a resposta
         // consolidada). Sem ferramentas: o streaming histórico, intocado.
         let mut stream: std::pin::Pin<
@@ -788,61 +808,54 @@ impl AgentDds {
 
         while let Some(chunk_result) = stream.next().await {
             match chunk_result {
-                Ok(chunk) => {
-                    let emitted = match coalescer.as_mut() {
-                        Some(c) => c.push(&chunk.content, chunk.tokens_completion, Instant::now()),
-                        None => vec![crate::coalesce::Emitted {
+                Ok(chunk) => match coalescer.as_mut() {
+                    Some(c) => {
+                        for e in c.push(&chunk.content, chunk.tokens_completion, Instant::now()) {
+                            if let Err(msg) = self.enqueue_output(
+                                &write_state,
+                                &task_id,
+                                seq_base,
+                                agent_id,
+                                e,
+                                &mut final_ack,
+                            ) {
+                                tracing::warn!(task_id, error = %msg, "backpressure no pool de outputs");
+                                failed = Some(msg);
+                                break;
+                            }
+                        }
+                    }
+                    // P1-8: sem coalescência o chunk vira o `TaskOutput`
+                    // direto. Antes era `vec![Emitted{..}]` — um Vec (e uma
+                    // cópia do conteúdo) alocado por chunk só para caber no
+                    // mesmo laço do coalescer.
+                    None => {
+                        let e = crate::coalesce::Emitted {
                             content: chunk.content,
                             seq_num: chunk.seq_num,
                             is_final: chunk.is_final,
                             token_count: chunk.tokens_completion,
-                        }],
-                    };
-                    for e in emitted {
-                        let out = TaskOutput {
-                            task_id: task_id.clone(),
-                            seq_num: seq_base.saturating_add(e.seq_num),
-                            content: e.content,
-                            is_final: e.is_final,
-                            // T-820-09: campo i32 unificado do IDL — valores do
-                            // enum canônico `orch_common::FinishReason`
-                            // (FR_COMPLETION=1), não literais soltos.
-                            finish_reason: if e.is_final {
-                                i32::from(orch_common::FinishReason::Completion)
-                            } else {
-                                i32::from(orch_common::FinishReason::None)
-                            },
-                            agent_id: self.agent.config.agent_id.clone(),
-                            token_count: e.token_count,
-                            emitted_at_ns: now_ns(),
                         };
-                        if out.is_final {
-                            // Chunk final: exige ack do dds_write (RUST-PROTO-005).
-                            match self.writer_pool.submit_with_ack(out) {
-                                Ok(rx) => final_ack = Some(rx),
-                                Err(e) => {
-                                    let error =
-                                        format!("falha ao enfileirar output final DDS: {e}");
-                                    tracing::warn!(task_id, error = %error, "backpressure no pool de outputs");
-                                    failed = Some(error);
-                                    break;
-                                }
-                            }
-                        } else if let Err(e) = self.writer_pool.submit(WriteRequest::Output(out)) {
-                            let error = format!("falha ao enfileirar output DDS: {e}");
-                            tracing::warn!(task_id, error = %error, "backpressure no pool de outputs");
-                            failed = Some(error);
-                            break;
+                        if let Err(msg) = self.enqueue_output(
+                            &write_state,
+                            &task_id,
+                            seq_base,
+                            agent_id,
+                            e,
+                            &mut final_ack,
+                        ) {
+                            tracing::warn!(task_id, error = %msg, "backpressure no pool de outputs");
+                            failed = Some(msg);
                         }
                     }
-                    if failed.is_some() {
-                        break;
-                    }
-                }
+                },
                 Err(e) => {
                     failed = Some(e.to_string());
                     break;
                 }
+            }
+            if failed.is_some() {
+                break;
             }
         }
 
@@ -850,21 +863,15 @@ impl AgentDds {
         if failed.is_none() {
             if let Some(c) = coalescer.as_mut() {
                 if let Some(last) = c.finish() {
-                    let out = TaskOutput {
-                        task_id: task_id.clone(),
-                        seq_num: seq_base.saturating_add(last.seq_num),
-                        content: last.content,
-                        is_final: true,
-                        finish_reason: i32::from(orch_common::FinishReason::Completion),
-                        agent_id: self.agent.config.agent_id.clone(),
-                        token_count: last.token_count,
-                        emitted_at_ns: now_ns(),
-                    };
-                    match self.writer_pool.submit_with_ack(out) {
-                        Ok(rx) => final_ack = Some(rx),
-                        Err(e) => {
-                            failed = Some(format!("falha ao enfileirar output final DDS: {e}"));
-                        }
+                    if let Err(msg) = self.enqueue_output(
+                        &write_state,
+                        &task_id,
+                        seq_base,
+                        agent_id,
+                        last,
+                        &mut final_ack,
+                    ) {
+                        failed = Some(msg);
                     }
                 }
             }
@@ -880,22 +887,30 @@ impl AgentDds {
         final_task.t_agent_queue_ns = t_agent_queue_ns;
         final_task.t_inference_ns = inference_elapsed.as_nanos() as u64;
 
-        if failed.is_none() {
-            // RUST-PROTO-005: DONE exige o ack do dds_write do chunk final.
-            failed = match final_ack {
-                Some(rx) => match tokio::time::timeout(FINAL_WRITE_ACK_TIMEOUT, rx).await {
-                    Ok(Ok(Ok(()))) => None, // write final confirmado pelo pool
-                    Ok(Ok(Err(e))) => Some(format!("write final DDS falhou: {e}")),
-                    Ok(Err(_closed)) => {
-                        Some("writer pool encerrou sem confirmar o write final".into())
-                    }
-                    Err(_elapsed) => Some(format!(
-                        "timeout ({FINAL_WRITE_ACK_TIMEOUT:?}) aguardando ack do write final"
-                    )),
-                },
-                None => Some("inferência terminou sem output final publicado".into()),
+        // RUST-PROTO-005 + P1-10: o terminal sai do que os writes fizeram —
+        // stream sem erro, ack do final e nenhum chunk do meio perdido. A
+        // regra é pura (`output_terminal::decide_terminal`) e testada à parte.
+        let ack_timeout = final_write_ack_timeout();
+        let final_result = match (failed.is_none(), final_ack) {
+            (true, Some(rx)) => Some(
+                crate::output_terminal::await_final_ack(&self.writer_pool, rx, ack_timeout).await,
+            ),
+            _ => None,
+        };
+        let chunk_error = if failed.is_none() {
+            crate::output_terminal::non_final_error(&write_state, NON_FINAL_DRAIN_TIMEOUT).await
+        } else {
+            None
+        };
+        let failed =
+            match crate::output_terminal::decide_terminal(&crate::output_terminal::WriteOutcome {
+                stream_error: failed,
+                final_ack: final_result,
+                chunk_error,
+            }) {
+                crate::output_terminal::TerminalDecision::Done => None,
+                crate::output_terminal::TerminalDecision::Failed(msg) => Some(msg),
             };
-        }
 
         match failed {
             None => {
@@ -943,6 +958,54 @@ impl AgentDds {
         }
 
         Ok(())
+    }
+
+    /// Enfileira um chunk da task no pool de writers; nunca bloqueia. O chunk
+    /// final vai com ack (RUST-PROTO-005) e todos levam o estado de escrita da
+    /// tentativa (P1-10). `Err` é falha de enqueue — o chamador decide.
+    fn enqueue_output(
+        &self,
+        state: &dds_dataspace::writer_pool::OutputWrite,
+        task_id: &str,
+        seq_base: u32,
+        agent_id: &str,
+        e: crate::coalesce::Emitted,
+        final_ack: &mut Option<
+            tokio::sync::oneshot::Receiver<Result<(), dds_dataspace::api::DataSpaceError>>,
+        >,
+    ) -> Result<(), String> {
+        let out = TaskOutput {
+            task_id: task_id.to_string(),
+            seq_num: seq_base.saturating_add(e.seq_num),
+            content: e.content,
+            is_final: e.is_final,
+            // T-820-09: campo i32 unificado do IDL — valores do enum canônico
+            // `orch_common::FinishReason` (FR_COMPLETION=1), não literais soltos.
+            finish_reason: if e.is_final {
+                i32::from(orch_common::FinishReason::Completion)
+            } else {
+                i32::from(orch_common::FinishReason::None)
+            },
+            agent_id: agent_id.to_string(),
+            token_count: e.token_count,
+            emitted_at_ns: now_ns(),
+        };
+        if out.is_final {
+            self.writer_pool
+                .submit_final_with_ack(state, out)
+                .map(|rx| *final_ack = Some(rx))
+                .map_err(|e| format!("falha ao enfileirar output final DDS: {e}"))
+        } else {
+            self.writer_pool
+                .submit(WriteRequest::Output(Arc::clone(state), out))
+                .map_err(|e| format!("falha ao enfileirar output DDS: {e}"))
+        }
+    }
+
+    /// Contadores do pool de writers (P1-10: `output_ack_timeouts`,
+    /// `output_ghost_final`, `output_chunks_failed`, `output_write_retries`).
+    pub fn writer_pool_stats(&self) -> dds_dataspace::writer_pool::WriterPoolStats {
+        self.writer_pool.stats()
     }
 
     /// O-4b (ver `specs/905-otimizacao/o4b/OBSERVER_2026-12-08.md`):

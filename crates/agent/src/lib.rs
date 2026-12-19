@@ -22,6 +22,7 @@ mod llm_mailbox;
 /// Teto de chunks retidos por request na caixa dos demuxers LLM (P1-2).
 #[cfg(any(feature = "dds", test))]
 pub use llm_mailbox::LLM_DEMUX_BACKLOG;
+pub mod output_terminal;
 pub mod telemetry;
 pub mod tool_loop;
 

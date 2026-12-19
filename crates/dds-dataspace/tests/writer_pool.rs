@@ -5,7 +5,7 @@
 
 use dds_contract::generated::dds_llm_orchestrator::{Task, TaskOutput};
 use dds_dataspace::api::DataSpaceError;
-use dds_dataspace::writer_pool::{WriteRequest, WriterPool};
+use dds_dataspace::writer_pool::{OutputWriteState, WriteRequest, WriterPool};
 use dds_dataspace::DataSpace;
 use futures::StreamExt;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -174,7 +174,7 @@ async fn writer_pool_throughput_5k() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn writer_pool_backpressure_fail_fast() {
     // write_fn lento (mock — sem DDS): 50 ms por item
-    let slow = Arc::new(|_req: WriteRequest| -> Result<(), DataSpaceError> {
+    let slow = Arc::new(|_req: &WriteRequest| -> Result<(), DataSpaceError> {
         std::thread::sleep(Duration::from_millis(50));
         Ok(())
     });
@@ -212,20 +212,17 @@ fn make_final_output(task_id: &str) -> TaskOutput {
 }
 
 /// RUST-PROTO-005: o ack do write final carrega o resultado REAL do write —
-/// sucesso confirmado chega como Ok ao produtor.
+/// sucesso confirmado chega como Ok ao produtor. O ack é enviado pelo worker
+/// do pool a partir do resultado do `write_fn` (P1-10: o `write_fn` não envia).
 #[tokio::test]
 async fn ack_write_final_confirma_sucesso() {
-    let write_fn = Arc::new(|req: WriteRequest| -> Result<(), DataSpaceError> {
-        if let WriteRequest::OutputAck(_o, ack) = req {
-            let _ = ack.send(Ok(()));
-        }
-        Ok(())
-    });
+    let write_fn: dds_dataspace::writer_pool::WriteFn = Arc::new(|_req: &WriteRequest| Ok(()));
     let pool = WriterPool::new(1, 8, write_fn).expect("spawn do pool");
+    let state = OutputWriteState::new();
 
     let rx = pool
-        .submit_with_ack(make_final_output("ack-ok"))
-        .expect("submit_with_ack");
+        .submit_final_with_ack(&state, make_final_output("ack-ok"))
+        .expect("submit_final_with_ack");
     let result = tokio::time::timeout(Duration::from_secs(5), rx)
         .await
         .expect("ack dentro do prazo")
@@ -239,19 +236,17 @@ async fn ack_write_final_confirma_sucesso() {
 /// é o que permite o agente publicar FAILED em vez de DONE sem saída final.
 #[tokio::test]
 async fn ack_write_final_propaga_falha_pos_enqueue() {
-    let write_fn = Arc::new(|req: WriteRequest| -> Result<(), DataSpaceError> {
-        if let WriteRequest::OutputAck(_o, ack) = req {
-            let _ = ack.send(Err(DataSpaceError::WriteFailed("falha injetada".into())));
-        }
-        // T-820-06: o write falho também é reportado ao pool para contagem
-        // de `failed` (o ack E a métrica carregam o mesmo resultado real).
+    // T-820-06: o write falho também é reportado ao pool para contagem de
+    // `failed` (o ack E a métrica carregam o mesmo resultado real).
+    let write_fn = Arc::new(|_req: &WriteRequest| -> Result<(), DataSpaceError> {
         Err(DataSpaceError::WriteFailed("falha injetada".into()))
     });
     let pool = WriterPool::new(1, 8, write_fn).expect("spawn do pool");
+    let state = OutputWriteState::new();
 
     // enqueue tem sucesso; o fracasso aparece somente no ack.
     let rx = pool
-        .submit_with_ack(make_final_output("ack-fail"))
+        .submit_final_with_ack(&state, make_final_output("ack-fail"))
         .expect("enqueue ok");
     let result = tokio::time::timeout(Duration::from_secs(5), rx)
         .await
@@ -267,17 +262,21 @@ async fn ack_write_final_propaga_falha_pos_enqueue() {
 /// produtor fica esperando confirmação que nunca chega.
 #[tokio::test]
 async fn drain_responde_acks_pendentes() {
-    let write_fn = Arc::new(|req: WriteRequest| -> Result<(), DataSpaceError> {
-        if let WriteRequest::OutputAck(_o, ack) = req {
+    let write_fn = Arc::new(|req: &WriteRequest| -> Result<(), DataSpaceError> {
+        if let WriteRequest::OutputAck(..) = req {
             std::thread::sleep(Duration::from_millis(20));
-            let _ = ack.send(Ok(()));
         }
         Ok(())
     });
     let pool = WriterPool::new(1, 8, write_fn).expect("spawn do pool");
+    let state = OutputWriteState::new();
 
-    let rx1 = pool.submit_with_ack(make_final_output("drain-1")).unwrap();
-    let rx2 = pool.submit_with_ack(make_final_output("drain-2")).unwrap();
+    let rx1 = pool
+        .submit_final_with_ack(&state, make_final_output("drain-1"))
+        .unwrap();
+    let rx2 = pool
+        .submit_final_with_ack(&state, make_final_output("drain-2"))
+        .unwrap();
     pool.drain_and_shutdown();
 
     for rx in [rx1, rx2] {
@@ -295,7 +294,7 @@ async fn drain_responde_acks_pendentes() {
 #[test]
 fn metricas_separam_sucesso_e_falha_de_write() {
     let fail_fn: dds_dataspace::writer_pool::WriteFn =
-        Arc::new(|_req: WriteRequest| -> Result<(), DataSpaceError> {
+        Arc::new(|_req: &WriteRequest| -> Result<(), DataSpaceError> {
             Err(DataSpaceError::WriteFailed("falha injetada".into()))
         });
     let pool = WriterPool::new(2, 8, fail_fn).expect("spawn do pool");
@@ -330,10 +329,268 @@ async fn make_write_fn_pool_vazio_falha_sem_panic() {
     let write_fn =
         dds_dataspace::writer_pool::make_write_fn(Vec::new(), agents_writer, outputs_writer)
             .expect("pool de Tasks vazio é aceito (P1-12)");
-    let err = write_fn(WriteRequest::Task(make_task("sem-pool")))
-        .expect_err("WriteRequest::Task sem pool deve falhar");
+    let req = WriteRequest::Task(make_task("sem-pool"));
+    let err = write_fn(&req).expect_err("WriteRequest::Task sem pool deve falhar");
     assert!(
         err.to_string().contains("sem writers de Tasks"),
         "veio {err}"
     );
+}
+
+// ---- P1-10 (review de 2026-12-18): falha de escrita visível ao produtor ----
+//
+// Os testes abaixo não dependem de DDS: o `write_fn` injetado faz o papel do
+// `dds_write` e o que se verifica é a política do pool.
+
+fn make_output(task_id: &str, seq: u32, is_final: bool) -> TaskOutput {
+    TaskOutput {
+        task_id: task_id.into(),
+        seq_num: seq,
+        content: format!("c{seq}"),
+        is_final,
+        finish_reason: i32::from(is_final),
+        agent_id: "agent-test".into(),
+        token_count: seq,
+        emitted_at_ns: 123,
+    }
+}
+
+type WriteFn = dds_dataspace::writer_pool::WriteFn;
+
+/// `write_fn` que conta as tentativas e devolve o erro de `fail_if`.
+fn counting_write_fn(
+    fail_if: impl Fn(&WriteRequest) -> Option<DataSpaceError> + Send + Sync + 'static,
+) -> (WriteFn, Arc<AtomicUsize>) {
+    let attempts = Arc::new(AtomicUsize::new(0));
+    let attempts_in = Arc::clone(&attempts);
+    let write_fn: WriteFn = Arc::new(move |req: &WriteRequest| {
+        attempts_in.fetch_add(1, Ordering::SeqCst);
+        match fail_if(req) {
+            Some(e) => Err(e),
+            None => Ok(()),
+        }
+    });
+    (write_fn, attempts)
+}
+
+/// Um chunk do meio cujo `dds_write` falha fica registrado no estado da task.
+/// Antes a falha era só log do pool: a task ia DONE com buraco no stream.
+#[tokio::test]
+async fn chunk_do_meio_que_falha_fica_registrado_no_estado_da_task() {
+    let (write_fn, _) = counting_write_fn(|req| match req {
+        WriteRequest::Output(_, o) if o.seq_num == 2 => {
+            Some(DataSpaceError::WriteFailed("falha injetada".into()))
+        }
+        _ => None,
+    });
+    let pool = WriterPool::new(1, 8, write_fn).expect("spawn do pool");
+    let state = OutputWriteState::new();
+
+    for seq in 0..5 {
+        pool.submit_output(&state, make_output("buraco", seq, false))
+            .expect("enqueue");
+    }
+    let rx = pool
+        .submit_final_with_ack(&state, make_output("buraco", 5, true))
+        .expect("enqueue");
+    rx.await
+        .expect("canal de ack aberto")
+        .expect("o final em si foi escrito");
+    state
+        .wait_drained(Duration::from_secs(5))
+        .await
+        .expect("todos os chunks finalizados");
+
+    let err = state
+        .first_error()
+        .expect("a falha do chunk 2 tem que estar no estado da task");
+    assert!(err.contains("falha injetada"), "veio {err}");
+    assert_eq!(state.pending(), 0);
+    let stats = pool.stats();
+    assert_eq!((stats.completed, stats.failed), (5, 1));
+    assert_eq!(stats.output_chunks_failed, 1);
+    pool.drain_and_shutdown();
+}
+
+/// Ack abandonado (prazo esgotado, FAILED já publicado): o worker NÃO escreve
+/// o final — antes o chunk saía depois, como terminal fantasma.
+#[tokio::test]
+async fn ack_abandonado_nao_escreve_final_fantasma() {
+    // O primeiro pedido segura o único worker numa barreira: o final fica na
+    // fila até o receiver do ack já ter caído.
+    let gate = Arc::new(std::sync::Barrier::new(2));
+    let (write_fn, attempts) = counting_write_fn({
+        let gate = Arc::clone(&gate);
+        move |_req| {
+            gate.wait();
+            None
+        }
+    });
+    let pool = WriterPool::new(1, 8, write_fn).expect("spawn do pool");
+    let state = OutputWriteState::new();
+
+    pool.submit_output(&state, make_output("fantasma", 0, false))
+        .expect("enqueue");
+    let rx = pool
+        .submit_final_with_ack(&state, make_output("fantasma", 1, true))
+        .expect("enqueue");
+    drop(rx); // produtor desiste do ack
+    gate.wait(); // libera o worker; só agora o final chega a ele
+
+    state
+        .wait_drained(Duration::from_secs(5))
+        .await
+        .expect("o pulo também finaliza o chunk");
+    let stats = pool.stats();
+    assert_eq!(
+        attempts.load(Ordering::SeqCst),
+        1,
+        "o final não pode chegar ao dds_write"
+    );
+    assert_eq!(stats.output_ghost_final, 1);
+    assert_eq!((stats.completed, stats.failed), (1, 0), "pular não é falha");
+    pool.drain_and_shutdown();
+}
+
+/// Erro transiente é retentado pelo worker (backoff curto, até o teto) e some.
+#[tokio::test]
+async fn erro_transiente_e_retratado_ate_dar_certo() {
+    let attempts = Arc::new(AtomicUsize::new(0));
+    let write_fn: WriteFn = {
+        let attempts = Arc::clone(&attempts);
+        Arc::new(move |_req: &WriteRequest| {
+            // As duas primeiras tentativas batem num histórico cheio.
+            if attempts.fetch_add(1, Ordering::SeqCst) < 2 {
+                return Err(DataSpaceError::Timeout("histórico cheio".into()));
+            }
+            Ok(())
+        })
+    };
+    let pool = WriterPool::new(1, 8, write_fn).expect("spawn do pool");
+    let state = OutputWriteState::new();
+
+    pool.submit_output(&state, make_output("retry", 0, false))
+        .expect("enqueue");
+    state
+        .wait_drained(Duration::from_secs(5))
+        .await
+        .expect("chunk finalizado");
+    assert_eq!(attempts.load(Ordering::SeqCst), 3);
+    assert!(
+        state.first_error().is_none(),
+        "retry bem-sucedido não é erro"
+    );
+    let stats = pool.stats();
+    assert_eq!(
+        (
+            stats.completed,
+            stats.failed,
+            stats.output_write_retries,
+            stats.output_chunks_failed
+        ),
+        (1, 0, 2, 0)
+    );
+    pool.drain_and_shutdown();
+}
+
+/// Transiente que não passa vira falha definitiva depois do teto (5 tentativas).
+#[tokio::test]
+async fn erro_transiente_persistente_vira_falha_definitiva() {
+    let (write_fn, attempts) =
+        counting_write_fn(|_| Some(DataSpaceError::Timeout("histórico cheio".into())));
+    let pool = WriterPool::new(1, 8, write_fn).expect("spawn do pool");
+    let state = OutputWriteState::new();
+
+    let rx = pool
+        .submit_final_with_ack(&state, make_output("teimo", 0, true))
+        .expect("enqueue");
+    let err = rx
+        .await
+        .expect("canal de ack aberto")
+        .expect_err("transiente persistente falha o write");
+    assert!(
+        err.to_string().contains("histórico cheio"),
+        "o ack carrega o último erro real: {err}"
+    );
+    state
+        .wait_drained(Duration::from_secs(5))
+        .await
+        .expect("chunk finalizado");
+    assert_eq!(attempts.load(Ordering::SeqCst), 5);
+    let stats = pool.stats();
+    assert_eq!(
+        (
+            stats.completed,
+            stats.failed,
+            stats.output_write_retries,
+            stats.output_chunks_failed
+        ),
+        (0, 1, 4, 1)
+    );
+    pool.drain_and_shutdown();
+}
+
+/// Erro definitivo (não transiente) não é retentado.
+#[tokio::test]
+async fn erro_definitivo_nao_e_retratado() {
+    let (write_fn, attempts) =
+        counting_write_fn(|_| Some(DataSpaceError::WriteFailed("falha injetada".into())));
+    let pool = WriterPool::new(1, 8, write_fn).expect("spawn do pool");
+    let state = OutputWriteState::new();
+
+    pool.submit_output(&state, make_output("definitivo", 0, false))
+        .expect("enqueue");
+    state
+        .wait_drained(Duration::from_secs(5))
+        .await
+        .expect("chunk finalizado");
+    assert_eq!(attempts.load(Ordering::SeqCst), 1);
+    let stats = pool.stats();
+    assert_eq!((stats.failed, stats.output_write_retries), (1, 0));
+    pool.drain_and_shutdown();
+}
+
+/// Rejeição de enqueue devolve a contagem de pendentes e registra a falha — o
+/// produtor decide o terminal sem esperar por um chunk que nunca será escrito.
+#[tokio::test]
+async fn rejeicao_de_enqueue_devolve_a_contagem_e_registra_a_falha() {
+    // Só o PRIMEIRO pedido prende o worker; ele avisa quando já saiu da fila.
+    let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
+    let release_rx = std::sync::Mutex::new(Some(release_rx));
+    let (taken_tx, taken_rx) = std::sync::mpsc::channel();
+    let (write_fn, _) = counting_write_fn(move |_req| {
+        if let Some(rx) = release_rx.lock().unwrap().take() {
+            let _ = taken_tx.send(());
+            let _ = rx.recv(); // fica aqui até o teste liberar
+        }
+        None
+    });
+    // Fila de 1: o worker fica preso no primeiro pedido, o segundo ocupa a
+    // fila e o terceiro é rejeitado.
+    let pool = WriterPool::new(1, 1, write_fn).expect("spawn do pool");
+    let state = OutputWriteState::new();
+
+    pool.submit_output(&state, make_output("rej", 0, false))
+        .expect("1º: vai para o worker");
+    taken_rx
+        .recv_timeout(Duration::from_secs(5))
+        .expect("o worker já pegou o 1º");
+    pool.submit_output(&state, make_output("rej", 1, false))
+        .expect("2º: ocupa a fila");
+    let err = pool
+        .submit_output(&state, make_output("rej", 2, false))
+        .expect_err("3º: fila cheia");
+    assert!(err.to_string().contains("backpressure"), "veio {err}");
+    assert_eq!(state.pending(), 2, "o rejeitado não conta como pendente");
+    assert!(state.first_error().is_some());
+
+    release_tx
+        .send(())
+        .expect("o worker ainda espera a liberação");
+    state
+        .wait_drained(Duration::from_secs(5))
+        .await
+        .expect("os dois enfileirados saem");
+    assert_eq!(state.pending(), 0);
+    pool.drain_and_shutdown();
 }
