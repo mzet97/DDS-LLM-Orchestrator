@@ -41,6 +41,7 @@ async fn chain(
         client_id: format!("studio-wf{workflow_id}"),
         dds_domain: config.domain,
         timeout_ms: config.timeout_ms,
+        event_channel_capacity: client::DEFAULT_EVENT_CHANNEL_CAPACITY,
     };
     let helper = DdsClient::new(config_client.clone());
     let client = match DdsClientDds::new(config_client) {

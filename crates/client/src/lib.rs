@@ -9,6 +9,13 @@
 
 pub mod wf_assembly;
 
+/// Capacidade padrão de cada canal de eventos do cliente (`Tasks` e
+/// `TaskOutput`), em amostras. Os pumps do `DdsClientDds` publicam neles toda
+/// amostra DDS; um consumidor mais lento que a malha enche o canal, e a
+/// request dele falha com [`ClientError::EventLagged`] (`skipped` diz quantas
+/// amostras ficaram para trás).
+pub const DEFAULT_EVENT_CHANNEL_CAPACITY: usize = 4096;
+
 use dds_contract::generated::dds_llm_orchestrator::Task;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -54,6 +61,11 @@ pub struct ClientConfig {
     pub client_id: String,
     pub dds_domain: u32,
     pub timeout_ms: u64,
+    /// Capacidade (em amostras) de cada canal de eventos do cliente
+    /// ([`DEFAULT_EVENT_CHANNEL_CAPACITY`]). P2 do review de 2026-12-18: era
+    /// constante privada do módulo `dds_impl`, sem como ajustar sem
+    /// recompilar. Mínimo efetivo: 1.
+    pub event_channel_capacity: usize,
 }
 
 impl Default for ClientConfig {
@@ -62,6 +74,7 @@ impl Default for ClientConfig {
             client_id: format!("client-{}", uuid::Uuid::new_v4()),
             dds_domain: 0,
             timeout_ms: 120_000,
+            event_channel_capacity: DEFAULT_EVENT_CHANNEL_CAPACITY,
         }
     }
 }
@@ -314,7 +327,8 @@ pub mod dds_impl {
     use tokio::sync::broadcast;
     use tokio::task::JoinHandle;
 
-    const EVENT_CHANNEL_CAPACITY: usize = 4096;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
     const TASKS_TOPIC: &str = "Tasks";
     const TASK_OUTPUT_TOPIC: &str = "TaskOutput";
 
@@ -324,6 +338,10 @@ pub mod dds_impl {
         tasks_rx: broadcast::Receiver<dds_dataspace::cache::ArcTask>,
         outputs_rx: broadcast::Receiver<dds_dataspace::cache::ArcTaskOutput>,
         pump_handles: [JoinHandle<()>; 2],
+        /// Amostras que os pumps publicaram e algum consumidor não alcançou
+        /// ler (canal cheio) — `(Tasks, TaskOutput)`; ver [`Self::events_lagged`].
+        tasks_lagged: AtomicU64,
+        outputs_lagged: AtomicU64,
     }
 
     impl DdsClientDds {
@@ -344,8 +362,10 @@ pub mod dds_impl {
                 DataSpace::new(config.dds_domain, DataSpace::STRENGTH_CLIENT)
                     .map_err(|e| ClientError::DdsError(e.to_string()))?,
             );
-            let (tasks_tx, tasks_rx) = broadcast::channel(EVENT_CHANNEL_CAPACITY);
-            let (outputs_tx, outputs_rx) = broadcast::channel(EVENT_CHANNEL_CAPACITY);
+            // `broadcast::channel(0)` entra em pânico: mínimo efetivo 1.
+            let capacity = config.event_channel_capacity.max(1);
+            let (tasks_tx, tasks_rx) = broadcast::channel(capacity);
+            let (outputs_tx, outputs_rx) = broadcast::channel(capacity);
 
             let tasks_stream = dataspace.stream_tasks();
             if dataspace.shared_waitset().registration_count() != 1 {
@@ -376,7 +396,23 @@ pub mod dds_impl {
                 tasks_rx,
                 outputs_rx,
                 pump_handles: [tasks_pump, outputs_pump],
+                tasks_lagged: AtomicU64::new(0),
+                outputs_lagged: AtomicU64::new(0),
             })
+        }
+
+        /// Amostras que os pumps publicaram mas algum consumidor não alcançou
+        /// ler — `(Tasks, TaskOutput)`, somadas desde a criação do cliente.
+        ///
+        /// P2 do review de 2026-12-18: o `Lagged` já falhava a request afetada
+        /// ([`ClientError::EventLagged`]), mas não deixava rastro no cliente —
+        /// um processo de longa duração não tinha como saber quantas amostras
+        /// a lentidão do próprio consumidor custou.
+        pub fn events_lagged(&self) -> (u64, u64) {
+            (
+                self.tasks_lagged.load(Ordering::Relaxed),
+                self.outputs_lagged.load(Ordering::Relaxed),
+            )
         }
 
         pub fn dataspace(&self) -> &DataSpace {
@@ -453,7 +489,7 @@ pub mod dds_impl {
                             }
                             Ok(_) => {}
                             Err(error) => {
-                                return Err(channel_error(TASK_OUTPUT_TOPIC, error));
+                                return Err(self.channel_error(TASK_OUTPUT_TOPIC, error));
                             }
                         }
                     }
@@ -477,7 +513,7 @@ pub mod dds_impl {
                             }
                             Ok(_) => {}
                             Err(error) => {
-                                return Err(channel_error(TASKS_TOPIC, error));
+                                return Err(self.channel_error(TASKS_TOPIC, error));
                             }
                         }
                     }
@@ -573,7 +609,7 @@ pub mod dds_impl {
                                 }
                                 Ok(_) => continue,
                                 Err(error) => {
-                                    yield Err(channel_error(TASK_OUTPUT_TOPIC, error));
+                                    yield Err(self.channel_error(TASK_OUTPUT_TOPIC, error));
                                     return;
                                 }
                             }
@@ -605,7 +641,7 @@ pub mod dds_impl {
                                 }
                                 Ok(_) => {}
                                 Err(error) => {
-                                    yield Err(channel_error(TASKS_TOPIC, error));
+                                    yield Err(self.channel_error(TASKS_TOPIC, error));
                                     return;
                                 }
                             }
@@ -628,12 +664,31 @@ pub mod dds_impl {
         }
     }
 
-    fn channel_error(topic: &'static str, error: broadcast::error::RecvError) -> ClientError {
-        match error {
-            broadcast::error::RecvError::Lagged(skipped) => {
-                ClientError::EventLagged { topic, skipped }
+    impl DdsClientDds {
+        /// Erro de canal, contando as amostras perdidas no tópico. Canal
+        /// fechado (pump abortado) não é perda de amostras.
+        fn channel_error(
+            &self,
+            topic: &'static str,
+            error: broadcast::error::RecvError,
+        ) -> ClientError {
+            match error {
+                broadcast::error::RecvError::Lagged(skipped) => {
+                    let counter = if topic == TASKS_TOPIC {
+                        &self.tasks_lagged
+                    } else {
+                        &self.outputs_lagged
+                    };
+                    counter.fetch_add(skipped, Ordering::Relaxed);
+                    tracing::warn!(
+                        topic,
+                        skipped,
+                        "canal de eventos do cliente cheio; a request falhou (EventLagged)"
+                    );
+                    ClientError::EventLagged { topic, skipped }
+                }
+                broadcast::error::RecvError::Closed => ClientError::EventChannelClosed(topic),
             }
-            broadcast::error::RecvError::Closed => ClientError::EventChannelClosed(topic),
         }
     }
 
@@ -697,6 +752,7 @@ pub mod dds_impl {
                 client_id: "pump-health".into(),
                 dds_domain: 111,
                 timeout_ms: 1_000,
+                event_channel_capacity: crate::DEFAULT_EVENT_CHANNEL_CAPACITY,
             })
             .unwrap();
             let mut receiver = client.tasks_rx.resubscribe();
@@ -723,7 +779,34 @@ pub mod dds_impl {
             }
         }
 
-        /// P0-1 (review 2026-12-18): a validação usa a base da tentativa
+        /// P2 (review de 2026-12-18): o `Lagged` falha a request E deixa
+        /// rastro, por tópico; canal fechado não conta como perda.
+        #[tokio::test]
+        async fn lagged_conta_as_amostras_perdidas_por_topico() {
+            let client = DdsClientDds::new(ClientConfig {
+                client_id: "lagged".into(),
+                dds_domain: 111,
+                timeout_ms: 1_000,
+                // Capacidade 1 chega a lakear com qualquer rajada — o que
+                // vale aqui é a contabilidade, exercitada direto abaixo.
+                event_channel_capacity: 1,
+            })
+            .unwrap();
+            assert_eq!(client.events_lagged(), (0, 0));
+
+            let e1 = client.channel_error(TASKS_TOPIC, broadcast::error::RecvError::Lagged(7));
+            assert!(matches!(e1, ClientError::EventLagged { skipped: 7, .. }));
+            let e2 =
+                client.channel_error(TASK_OUTPUT_TOPIC, broadcast::error::RecvError::Lagged(5));
+            assert!(matches!(e2, ClientError::EventLagged { skipped: 5, .. }));
+            assert_eq!(client.events_lagged(), (7, 5));
+
+            let e3 = client.channel_error(TASKS_TOPIC, broadcast::error::RecvError::Closed);
+            assert!(matches!(e3, ClientError::EventChannelClosed(_)));
+            assert_eq!(client.events_lagged(), (7, 5));
+        }
+
+        /// P0-1 (review de 2026-12-18): a validação usa a base da tentativa
         /// terminal e ignora os chunks das tentativas superadas — um `is_final`
         /// da tentativa que morreu não pode encerrar a resposta.
         #[test]
