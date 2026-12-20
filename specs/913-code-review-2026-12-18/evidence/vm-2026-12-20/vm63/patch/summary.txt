@@ -1,0 +1,12 @@
+BUILD orchestrator (dds) RC=0 (103 s) lib_no_log=1
+PATCH dds-contract (dds) RC=101 (12 s) fim=19:51:57 binarios_ok=6 binarios_falhos=1 passaram=37 erros=1 lib_compilada_aqui=1 registry_312=0
+PATCH dds-dataspace (dds) RC=0 (122 s) fim=19:53:59 binarios_ok=19 binarios_falhos=0 passaram=77 erros=0 lib_compilada_aqui=1 registry_312=0
+PATCH client (dds) RC=0 (26 s) fim=19:54:25 binarios_ok=6 binarios_falhos=0 passaram=14 erros=0 lib_compilada_aqui=1 registry_312=0
+PATCH mcp-gateway (dds) RC=0 (73 s) fim=19:55:38 binarios_ok=19 binarios_falhos=0 passaram=63 erros=0 lib_compilada_aqui=0 registry_312=0
+PATCH agent (dds) RC=0 (229 s) fim=19:59:27 binarios_ok=16 binarios_falhos=0 passaram=97 erros=0 lib_compilada_aqui=0 registry_312=0
+PATCH orchestrator (dds) RC=0 (34 s) fim=20:00:01 binarios_ok=9 binarios_falhos=0 passaram=52 erros=0 lib_compilada_aqui=0 registry_312=0
+RERUN dds-contract --test t809_reproducibility #1 RC=101 (17 s)
+RERUN dds-contract --test t809_reproducibility #2 RC=101 (6 s)
+RERUN dds-contract --test t809_reproducibility #3 RC=101 (5 s)
+LIB_CORRIGIDA_USADA (cyclonedds v3.1.3 compilada de /home/agent/tese-review-2026-12-20/lib; nenhuma crate da lib veio do registry)
+PATCH_CHECK_DONE (628 s)

@@ -2200,14 +2200,17 @@ impl api::DataSpaceApi for DataSpace {
         // P1-3 (review de 2026-12-18): a FFI do `write` é síncrona e roda
         // inline na thread do worker tokio — de propósito, nunca em
         // `spawn_blocking` (reciclagem de handle, ver
-        // `dds-contract/tests/async_soundness.rs`). Medido em 2026-12-19 com
-        // o exemplo `write_backpressure_profile` (perfil profiling, 100 mil
-        // escritas, inclusive com um reader em outro processo suspenso que
-        // nunca confirma): p50 ≤ 10 µs, p99 ≤ 71 µs, p99.9 ≤ 223 µs e
-        // máximo ≤ 3 ms — o `dds_write` não bloqueia por backpressure nos
-        // perfis deste workspace, porque eles não põem ResourceLimits no
-        // writer. Perfis com limite + reader parado podem bloquear até
-        // `max_blocking_time`: refazer a medida antes de adotar um.
+        // `dds-contract/tests/async_soundness.rs`). Medido em 2026-12-20, numa
+        // VM Linux do cluster, com o exemplo `write_backpressure_profile`
+        // (perfil profiling; 20 000 escritas de 100 B e 5 000 de 4 KB por
+        // tópico e cenário — sem reader, reader que nunca lê, reader derrubado
+        // na metade e reader de outro processo suspenso, que nunca confirma):
+        // p50 de 1,4 a 23 µs, p99 até 64 µs, p99.9 até 226 µs, e 2,4 ms no
+        // máximo, em 2 das 200 000 escritas — o `dds_write` não bloqueia por
+        // backpressure nos perfis deste workspace. Nem no perfil `llm`, que
+        // tem ResourceLimits: com o par suspenso, p99 de 8 µs e nenhum erro.
+        // Perfil novo, com limite mais apertado: medir com o mesmo exemplo
+        // antes de adotar.
         self.task_writer_for(&task.task_id)
             .write(&task)
             .map_err(err)

@@ -1,0 +1,5 @@
+llm_gateway-6e55ec2461ba5712: RC=0 erros=0 bytes_perdidos=0
+llm-gateway: RC=2 erros=0 bytes_perdidos=0
+cloud_gateway-950b8d5c6b0b4c6c: RC=0 erros=0 bytes_perdidos=0
+gateway-ba49901f1234538f: RC=101 erros=0 bytes_perdidos=0
+llm_gateway-c7d2a7295692ecaa: RC=0 erros=0 bytes_perdidos=0

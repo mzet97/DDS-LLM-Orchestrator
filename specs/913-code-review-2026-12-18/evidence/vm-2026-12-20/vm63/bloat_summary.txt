@@ -1,0 +1,6 @@
+cargo-bloat: 0.12.1; HEAD: 428c759
+agent: RC=0 (562 s); 
+orchestrator: RC=0 (93 s); 
+llm-gateway: RC=0 (88 s); 
+mcp-gateway: RC=0 (197 s); 
+BLOAT_DONE

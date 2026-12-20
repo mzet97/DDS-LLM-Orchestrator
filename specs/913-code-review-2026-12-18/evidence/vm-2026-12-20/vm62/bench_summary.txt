@@ -1,0 +1,33 @@
+carga no inicio: 1.59 1.75 1.40
+REP=1 tree=ws-before bench=cache_hotpath --save-baseline before1 RC=0 (88 s) carga=1.74
+REP=1 tree=ws-before bench=write_loan --save-baseline before1 RC=0 (73 s) carga=2.83
+REP=1 tree=ws-before bench=cache_hasher --save-baseline before1 RC=0 (115 s) carga=1.88
+REP=1 tree=ws-fix bench=cache_hotpath --save-baseline fix1 RC=0 (103 s) carga=2.55
+REP=1 tree=ws-fix bench=write_loan --save-baseline fix1 RC=0 (77 s) carga=2.30
+REP=1 tree=ws-fix bench=cache_hasher --save-baseline fix1 RC=0 (114 s) carga=2.35
+REP=1 tree=ws bench=cache_hotpath --save-baseline tip1 RC=0 (105 s) carga=2.46
+REP=1 tree=ws bench=write_loan --save-baseline tip1 RC=0 (92 s) carga=3.09
+REP=1 tree=ws bench=cache_hasher --save-baseline tip1 RC=0 (170 s) carga=3.23
+REP=2 tree=ws-before bench=cache_hotpath --save-baseline before2 RC=0 (102 s) carga=2.59
+REP=2 tree=ws-before bench=write_loan --save-baseline before2 RC=0 (72 s) carga=2.68
+REP=2 tree=ws-before bench=cache_hasher --save-baseline before2 RC=0 (92 s) carga=1.65
+REP=2 tree=ws-fix bench=cache_hotpath --save-baseline fix2 RC=0 (102 s) carga=1.93
+REP=2 tree=ws-fix bench=write_loan --save-baseline fix2 RC=0 (106 s) carga=3.11
+REP=2 tree=ws-fix bench=cache_hasher --save-baseline fix2 RC=0 (92 s) carga=2.76
+REP=2 tree=ws bench=cache_hotpath --save-baseline tip2 RC=0 (109 s) carga=2.18
+REP=2 tree=ws bench=write_loan --save-baseline tip2 RC=0 (68 s) carga=3.14
+REP=2 tree=ws bench=cache_hasher --save-baseline tip2 RC=0 (144 s) carga=2.82
+REP=3 tree=ws-before bench=cache_hotpath --save-baseline before3 RC=0 (123 s) carga=1.88
+REP=3 tree=ws-before bench=write_loan --save-baseline before3 RC=0 (81 s) carga=1.89
+REP=3 tree=ws-before bench=cache_hasher --save-baseline before3 RC=0 (92 s) carga=1.82
+REP=3 tree=ws-fix bench=cache_hotpath --save-baseline fix3 RC=0 (95 s) carga=1.77
+REP=3 tree=ws-fix bench=write_loan --save-baseline fix3 RC=0 (66 s) carga=2.12
+REP=3 tree=ws-fix bench=cache_hasher --save-baseline fix3 RC=0 (100 s) carga=2.70
+REP=3 tree=ws bench=cache_hotpath --save-baseline tip3 RC=0 (98 s) carga=2.66
+REP=3 tree=ws bench=write_loan --save-baseline tip3 RC=0 (64 s) carga=2.24
+REP=3 tree=ws bench=cache_hasher --save-baseline tip3 RC=0 (90 s) carga=1.56
+crit_summary RC=0
+dhat tree=ws-before RC=0
+dhat tree=ws-fix RC=0
+dhat tree=ws RC=0
+BENCH_DONE

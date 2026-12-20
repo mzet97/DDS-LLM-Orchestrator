@@ -1,0 +1,17 @@
+alvo por arvore; criterion anterior guardado em criterion-bench (8.3M); disco livre antes: 6.8G
+ws-before: HEAD c0de629; bench adaptado (so sequential_calls); rustc rustc 1.95.0 (59807616e 2026-04-14)
+ws-fix: HEAD efd9846; bench adaptado (so sequential_calls); rustc rustc 1.95.0 (59807616e 2026-04-14)
+ws: HEAD 593e9a4; bench nativo; rustc rustc 1.95.0 (59807616e 2026-04-14)
+REP=1 tree=ws-before RC=0 (142 s) carga=2.54 alvo=785M
+REP=1 tree=ws-fix RC=0 (178 s) carga=4.42 alvo=786M
+REP=1 tree=ws RC=0 (215 s) carga=5.25 alvo=787M
+REP=2 tree=ws-before RC=0 (60 s) carga=3.85 alvo=785M
+REP=2 tree=ws-fix RC=0 (73 s) carga=3.30 alvo=786M
+REP=2 tree=ws RC=0 (61 s) carga=3.10 alvo=787M
+REP=3 tree=ws-before RC=0 (60 s) carga=3.44 alvo=785M
+REP=3 tree=ws-fix RC=0 (59 s) carga=3.15 alvo=786M
+REP=3 tree=ws RC=0 (61 s) carga=3.16 alvo=787M
+agent_tool_loop_batch/sequential_calls/1 antes 3.201 ms [3.174..3.219] n=3      fix 3.177 ms [3.148..3.200] n=3      (-0.8%) tip 3.182 ms [3.154..3.202] n=3      (-0.6%)
+agent_tool_loop_batch/sequential_calls/4 antes 12.798 ms [12.735..12.865] n=3   fix 12.690 ms [12.599..12.813] n=3   (-0.8%) tip 12.705 ms [12.602..12.860] n=3   (-0.7%)
+agent_tool_loop_batch/sequential_calls/8 antes 25.521 ms [25.384..25.639] n=3   fix 25.224 ms [25.000..25.495] n=3   (-1.2%) tip 25.347 ms [25.097..25.667] n=3   (-0.7%)
+TOOL_LOOP_BENCH2_DONE

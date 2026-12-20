@@ -1,0 +1,24 @@
+carga no inicio: 0.97 1.67 1.94; rustc: binary: rustc
+REP=1 tree=ws-before RC=0 (163 s) carga=1.85
+REP=1 tree=ws-fix RC=0 (99 s) carga=2.02
+REP=1 tree=ws RC=0 (139 s) carga=2.30
+REP=2 tree=ws-before RC=0 (92 s) carga=1.48
+REP=2 tree=ws-fix RC=0 (86 s) carga=1.38
+REP=2 tree=ws RC=0 (88 s) carga=1.22
+REP=3 tree=ws-before RC=0 (91 s) carga=1.29
+REP=3 tree=ws-fix RC=0 (94 s) carga=1.15
+REP=3 tree=ws RC=0 (93 s) carga=1.64
+REP=4 tree=ws-before RC=0 (90 s) carga=1.65
+REP=4 tree=ws-fix RC=0 (93 s) carga=1.28
+REP=4 tree=ws RC=0 (125 s) carga=2.01
+REP=5 tree=ws-before RC=0 (87 s) carga=1.51
+REP=5 tree=ws-fix RC=0 (101 s) carga=2.30
+REP=5 tree=ws RC=0 (94 s) carga=1.97
+REP=6 tree=ws-before RC=0 (87 s) carga=1.92
+REP=6 tree=ws-fix RC=0 (108 s) carga=2.02
+REP=6 tree=ws RC=0 (97 s) carga=1.88
+dashmap_insert/sip_hash_default/10000        antes 2.439 ms [2.228..3.033] n=6    fix 2.339 ms [2.204..2.565] n=6    (-4.1%) tip 2.362 ms [2.179..2.535] n=6    (-3.2%)
+dashmap_insert/ahash/10000                   antes 1.989 ms [1.893..2.213] n=6    fix 1.939 ms [1.860..2.024] n=6    (-2.5%) tip 1.984 ms [1.928..2.078] n=6    (-0.3%)
+dashmap_lookup/sip_hash_default/10000        antes 657.202 us [635.267..679.932] n=6 fix 668.702 us [643.179..710.666] n=6 (+1.7%) tip 668.120 us [634.512..715.464] n=6 (+1.7%)
+dashmap_lookup/ahash/10000                   antes 426.214 us [413.343..439.569] n=6 fix 431.019 us [411.451..449.582] n=6 (+1.1%) tip 432.098 us [411.699..454.207] n=6 (+1.4%)
+BENCH_ONE_DONE

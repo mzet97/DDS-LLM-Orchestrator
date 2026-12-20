@@ -1,0 +1,5 @@
+PATCH dds-contract (dds) RC=101 (103 s) binarios_ok=6 binarios_falhos=1 erros=1
+PATCH dds-dataspace (dds) RC=0 (121 s) binarios_ok=19 binarios_falhos=0 erros=0
+PATCH client (dds) RC=0 (69 s) binarios_ok=6 binarios_falhos=0 erros=0
+PATCH mcp-gateway (dds) RC=101 (116 s) binarios_ok=8 binarios_falhos=1 erros=1
+PATCH agent (dds) RC=101 (124 s) binarios_ok=10 binarios_falhos=1 erros=1

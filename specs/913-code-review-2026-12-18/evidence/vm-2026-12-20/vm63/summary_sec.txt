@@ -1,0 +1,14 @@
+SEC fmt RC=0 (2 s) alvo=
+SEC check_dds-dataspace RC=0 (140 s) alvo=219M
+SEC check_dds-contract RC=0 (11 s) alvo=284M
+SEC check_agent RC=0 (24 s) alvo=468M
+SEC check_llm-gateway RC=0 (11 s) alvo=469M
+SEC check_orchestrator RC=0 (37 s) alvo=511M
+SEC check_mcp-gateway RC=0 (7 s) alvo=521M
+SEC clippy_dds-dataspace RC=0 (14 s) alvo=565M
+SEC clippy_agent RC=0 (15 s) alvo=604M
+SEC clippy_llm-gateway RC=0 (10 s) alvo=609M
+SEC clippy_orchestrator RC=0 (11 s) alvo=616M
+SEC clippy_mcp-gateway RC=0 (9 s) alvo=621M
+LOCK_UNCHANGED
+SEC_CHECK_DONE

@@ -1,0 +1,28 @@
+// Controle positivo do LSan: um bloco de 1 MB vazado de proposito, sem nenhum
+// ponteiro para ele sobrando (o ponteiro so existe dentro de `leak_it`, e a
+// pilha e amontada com zeros depois). Pergunta ao LSan em tempo de execucao e
+// tambem deixa a checagem de saida rodar.
+extern "C" {
+    fn __lsan_do_recoverable_leak_check() -> i32;
+}
+
+#[inline(never)]
+fn leak_it() {
+    let b: &'static mut [u8] = Box::leak(vec![7u8; 1 << 20].into_boxed_slice());
+    std::hint::black_box(b.as_ptr());
+}
+
+#[inline(never)]
+fn clobber() {
+    let x = [0u64; 8192];
+    std::hint::black_box(&x);
+}
+
+fn main() {
+    leak_it();
+    clobber();
+    clobber();
+    let r = unsafe { __lsan_do_recoverable_leak_check() };
+    eprintln!("__lsan_do_recoverable_leak_check -> {}", r);
+    std::process::exit(0);
+}

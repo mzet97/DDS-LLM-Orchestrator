@@ -1,0 +1,25 @@
+HEAD f3893fb; rustc rustc 1.103.0-nightly (1e69bab43 2026-12-19)
+GATE asanw_dds-dataspace RC=0 (120 s) ok=18 falhos=0 passaram=77 relatorios=0 alvo=4.3G livre_mb=7690
+GATE asanw_client RC=0 (24 s) ok=5 falhos=0 passaram=14 relatorios=0 alvo=4.4G livre_mb=7583
+GATE asanw_mcp-gateway RC=0 (55 s) ok=18 falhos=0 passaram=63 relatorios=0 alvo=5.0G livre_mb=7017
+GATE asanw_agent RC=101 (110 s) ok=10 falhos=1 passaram=88 relatorios=0 alvo=6.1G livre_mb=5877
+GATE asanw_dds-contract RC=0 (20 s) ok=10 falhos=0 passaram=55 relatorios=0 alvo=6.5G livre_mb=5479
+GATE asanw_orchestrator RC=0 (176 s) ok=8 falhos=0 passaram=52 relatorios=0 alvo=7.2G livre_mb=4791
+GATE asanw_llm-gateway RC=0 (28 s) ok=4 falhos=0 passaram=26 relatorios=0 alvo=7.5G livre_mb=4458
+GATE asanw_workflow-engine RC=0 (31 s) ok=9 falhos=0 passaram=78 relatorios=0 alvo=7.9G livre_mb=3978
+GATE asanw_policy-engine RC=0 (19 s) ok=7 falhos=0 passaram=43 relatorios=0 alvo=8.2G livre_mb=3730
+GATE asanw_studio-node RC=0 (36 s) ok=4 falhos=0 passaram=55 relatorios=0 alvo=8.5G livre_mb=3378
+GATE asanw_context-store RC=0 (23 s) ok=4 falhos=0 passaram=18 relatorios=0 alvo=8.7G livre_mb=3217
+GATE asanw_observability RC=0 (19 s) ok=2 falhos=0 passaram=21 relatorios=0 alvo=8.7G livre_mb=3159
+GATE asanw_luna-planner RC=101 (19 s) ok=0 falhos=0 passaram=0 relatorios=0 alvo=6.3G livre_mb=5696
+GATE asanw_decision-router RC=0 (66 s) ok=4 falhos=0 passaram=37 relatorios=0 alvo=6.9G livre_mb=5048
+GATE asanw_frontier-runtime RC=0 (33 s) ok=6 falhos=0 passaram=28 relatorios=0 alvo=7.3G livre_mb=4610
+GATE asanw_spike-interop RC=0 (39 s) ok=11 falhos=0 passaram=0 relatorios=0 alvo=7.8G livre_mb=4166
+GATE asanw_benchmarks RC=0 (60 s) ok=3 falhos=0 passaram=30 relatorios=0 alvo=8.1G livre_mb=3871
+GATE leakw_client RC=0 (27 s) ok=1 falhos=0 passaram=3 relatorios=0 alvo=8.1G livre_mb=3871
+GATE leakw_ddsdataspace RC=0 (15 s) ok=1 falhos=0 passaram=2 relatorios=0 alvo=8.1G livre_mb=3871
+LOCK_UNCHANGED
+SAN_DDS_WIDE_DONE
+GATE asanw_luna-planner (repetido) RC=0 (23 s) ok=5 falhos=0 passaram=115 relatorios=0
+GATE asanw_agent (repetido) RC=101 (56 s) ok=6 falhos=1 passaram=82 relatorios=0
+GATE asanw_agent (repetido 2, sem sobreposicao; linha escrita a partir do log porque o canal SSH caiu antes do echo do involucro) ok=15 falhos=0 passaram=97 relatorios=0

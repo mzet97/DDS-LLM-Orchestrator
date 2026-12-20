@@ -1,0 +1,71 @@
+   Compiling smallvec v1.15.2
+   Compiling syn v3.0.3
+   Compiling syn v2.0.119
+   Compiling futures-sink v0.3.34
+   Compiling rustix v1.1.6
+   Compiling linux-raw-sys v0.12.1
+   Compiling bitflags v2.13.1
+   Compiling futures-channel v0.3.34
+   Compiling parking_lot_core v0.9.12
+   Compiling parking_lot v0.12.5
+   Compiling dashmap v6.2.1
+   Compiling tracing-attributes v0.1.31
+   Compiling thiserror-impl v1.0.69
+   Compiling async-stream-impl v0.3.6
+   Compiling async-stream v0.3.6
+   Compiling serde_derive v1.0.230
+   Compiling futures-macro v0.3.34
+   Compiling thiserror-impl v2.0.20
+   Compiling tokio-macros v2.7.2
+   Compiling cyclonedds-derive v3.1.2
+   Compiling tracing v0.1.44
+   Compiling tokio v1.54.2
+   Compiling futures-util v0.3.34
+   Compiling thiserror v1.0.69
+   Compiling async-trait v0.1.92
+   Compiling thiserror v2.0.20
+   Compiling serde v1.0.230
+   Compiling cyclonedds-build v3.1.2
+   Compiling tracing-serde v0.2.0
+   Compiling orch-common v0.1.0 (/home/agent/tese-review-2026-12-20/ws-sec/crates/orch-common)
+   Compiling tracing-subscriber v0.3.23
+   Compiling dds-contract v0.1.0 (/home/agent/tese-review-2026-12-20/ws-sec/crates/dds-contract)
+   Compiling futures-executor v0.3.34
+   Compiling futures v0.3.34
+   Compiling cyclonedds v3.1.2
+   Compiling dds-dataspace v0.1.0 (/home/agent/tese-review-2026-12-20/ws-sec/crates/dds-dataspace)
+   Compiling policy-engine v0.1.0 (/home/agent/tese-review-2026-12-20/ws-sec/crates/policy-engine)
+   Compiling mcp-gateway v0.1.0 (/home/agent/tese-review-2026-12-20/ws-sec/crates/mcp-gateway)
+    Finished `release` profile [optimized] target(s) in 2m 36s
+    Analyzing /home/agent/tese-review-2026-12-20/target-bloat/release/mcp-gateway
+
+ File  .text     Size Crate
+ 4.9%  25.5% 550.8KiB std
+ 3.3%  17.3% 373.1KiB [Unknown]
+ 2.7%  13.9% 300.4KiB cyclonedds_rust_sys
+ 1.3%   6.7% 145.0KiB regex_syntax
+ 1.1%   5.5% 118.5KiB mcp_gateway
+ 1.0%   5.2% 111.7KiB regex_automata
+ 0.9%   4.7% 100.8KiB tokio
+ 0.7%   3.8%  81.5KiB dds_dataspace
+ 0.6%   3.2%  70.0KiB tracing_subscriber
+ 0.6%   3.0%  64.9KiB serde_json
+ 0.5%   2.8%  60.9KiB cyclonedds
+ 0.3%   1.4%  30.3KiB dds_contract
+ 0.1%   0.6%  13.4KiB parking_lot
+ 0.1%   0.6%  13.1KiB policy_engine
+ 0.1%   0.5%  11.8KiB futures_util
+ 0.1%   0.5%  11.6KiB tracing_core
+ 0.1%   0.4%   7.7KiB dashmap
+ 0.1%   0.3%   6.1KiB anyhow
+ 0.1%   0.3%   6.0KiB sharded_slab
+ 0.1%   0.3%   5.8KiB smallvec
+ 0.0%   0.2%   5.4KiB memchr
+ 0.0%   0.2%   4.2KiB signal_hook_registry
+ 0.0%   0.2%   4.0KiB tracing_log
+ 0.0%   0.2%   4.0KiB serde_core
+ 0.0%   0.2%   3.8KiB parking_lot_core
+ 0.2%   0.8%  16.8KiB And 14 more crates. Use -n N to show more.
+19.4% 100.0%   2.1MiB .text section size, the file size is 10.9MiB
+
+Note: numbers above are a result of guesswork. They are not 100% correct and never will be.

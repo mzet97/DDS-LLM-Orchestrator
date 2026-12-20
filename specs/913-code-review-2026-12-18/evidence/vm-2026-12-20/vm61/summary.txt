@@ -1,0 +1,6 @@
+GATE fmt RC=0 (2 s) target=
+GATE ws_clippy RC=0 (833 s) target=1.5G
+GATE ws_test RC=0 (1958 s) target=8.4G
+WS_MAIN_DONE
+GATE ws_test_repo RC=0 (1414 s); WS_TEST_FAIL=0 WS_TEST_ENV_BLOCKED=0 ; carga no fim: 2.93 3.00 2.58
+WS_TEST_REPO_DONE

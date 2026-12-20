@@ -1,0 +1,6 @@
+# Binarios do ASan da 1a corrida (sem CYCLONEDDS_STATIC): bibliotecas dinamicas exigidas
+client-92b52d0eea26a1fb:  NEEDED libddsc.so.11  NEEDED libgcc_s.so.1  NEEDED libm.so.6  NEEDED libc.so.6 
+agent: ausente
+orchestrator: ausente
+libddsc compartilhada usada: /home/agent/tese-review-2026-12-20/target-san/x86_64-unknown-linux-gnu/debug/build/cyclonedds-rust-sys/cbca40786f03b497/out/cyclonedds-build/cyclonedds/lib
+# flags do runtime ASan desses binarios (ASAN_OPTIONS=help=1):

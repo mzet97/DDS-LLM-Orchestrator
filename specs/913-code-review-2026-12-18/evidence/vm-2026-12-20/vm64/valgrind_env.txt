@@ -1,0 +1,6 @@
+valgrind-3.22.0
+rustc 1.95.0 (59807616e 2026-04-14)
+binary: rustc
+HEAD: 428c759 fix(deps): owned_ttf_parser 0.25.1 no lock; a 0.25.2 e a 0.25.3 quebram o ab_glyph 0.2.32
+nproc: 8
+target: /home/agent/tese-review-2026-12-20/target-vg -> /dev/mapper/ubuntu--vg-ubuntu--lv   48G   40G  5.5G  88% /

@@ -1,0 +1,9 @@
+# Evidência do gate nas VMs do cluster (2026-12-20) — resumos versionados; os
+# `.log` já são cobertos pelo .gitignore do workspace. Aqui ficam fora só as
+# saídas brutas por binário: o resumo de cada uma está no `*_summary.txt` da VM.
+vm64/*/*.out
+vm64/*/*.err
+vm64/*/_build.jsonl
+# Registros por task do dds-bench (um JSONL por corrida, ~20 MB de dado bruto):
+# o resumo e os percentis estão em vm62/exp/summary.txt e latency_percentis.txt.
+vm62/exp/*/
