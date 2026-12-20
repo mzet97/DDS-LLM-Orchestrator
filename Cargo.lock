@@ -182,6 +182,7 @@ dependencies = [
  "async-stream",
  "clap",
  "cyclonedds",
+ "dashmap",
  "dds-contract",
  "dds-dataspace",
  "futures-core",

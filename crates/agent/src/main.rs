@@ -508,7 +508,7 @@ async fn main() -> Result<()> {
                     .map_err(|e| anyhow::anyhow!("tools-file {tools_path}: {e}"))?;
                 let specs: Vec<agent::tool_loop::ToolSpec> = serde_json::from_str(&raw)
                     .map_err(|e| anyhow::anyhow!("tools-file {tools_path}: {e}"))?;
-                let map = agent::tool_loop::tool_bus_map(&specs);
+                let map = agent::tool_loop::bus_name_map(&specs);
                 let telemetry = match &args.tool_telemetry_jsonl {
                     Some(tpath) => Some(Arc::new(std::sync::Mutex::new(
                         std::fs::OpenOptions::new()
