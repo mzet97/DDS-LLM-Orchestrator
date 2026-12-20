@@ -66,9 +66,9 @@ impl LlmGatewayDds {
         let qos_llm = profiles::llm().context("qos llm")?;
         let qos_result = profiles::llm_result().context("qos llm_result")?;
         let qos_status = profiles::server_status().context("qos status")?;
-        let qos_policy_snap = profiles::policy_snapshot().context("qos policy_snapshot")?;
-        let qos_policy_upd = profiles::policy_update().context("qos policy_update")?;
-        let qos_trace = profiles::trace().context("qos trace")?;
+        let qos_policy_snap = profiles::security_snapshot().context("qos security_snapshot")?;
+        let qos_policy_upd = profiles::security_update().context("qos security_update")?;
+        let qos_trace = profiles::execution_trace().context("qos execution_trace")?;
 
         let req_topic = Topic::<CloudInferenceRequest>::with_qos(
             &participant,

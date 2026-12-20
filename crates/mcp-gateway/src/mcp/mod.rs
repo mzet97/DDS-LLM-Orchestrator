@@ -43,7 +43,7 @@ mod transport;
 
 pub use client::{
     connect_registry, dds_to_mcp_name, mcp_to_dds_name, registry_from_client, McpClient,
-    McpServerInfo, McpTool, McpToolContent, McpToolHandler, McpToolResult,
+    McpServerInfo, McpTool, McpToolContent, McpToolHandler, McpToolResult, MultiplexedMcpClient,
     DEFAULT_MCP_CALL_TIMEOUT, MCP_CLIENT_NAME, MCP_PROTOCOL_VERSION,
 };
 pub use error::McpError;
