@@ -1,0 +1,30 @@
+{
+  "baseline": {
+    "file": "/home/agent/.cache/tese-offline-opt-2026-12-18/seq/maf-seq.jsonl",
+    "n": 30,
+    "p50_s": 0.25896287399882567,
+    "p95_s": 0.2851429155984078,
+    "mean_s": 0.260861185699711
+  },
+  "comparison": {
+    "file": "/home/agent/.cache/tese-offline-opt-2026-12-18/seq/dds-seq.jsonl",
+    "n": 30,
+    "p50_s": 0.28010992749841535,
+    "p95_s": 0.3509662019489041,
+    "mean_s": 0.2920966024001245
+  },
+  "tost": {
+    "verdict": "NAO-equivalente",
+    "n": 30,
+    "mean_delta": 0.031235416700413528,
+    "sd_delta": 0.0302118657520842,
+    "ci90_low": 0.02186319039387076,
+    "ci90_high": 0.040607643006956295,
+    "mei": 0.02,
+    "hodges_lehmann": 0.024742064997553825,
+    "p_tost": 0.9745607110545892
+  },
+  "mei_s": 0.02,
+  "alpha": 0.05,
+  "nota": "veredicto de equivalência (TOST), não de superioridade"
+}

@@ -1,0 +1,5 @@
+task_output_write_copy  time:   [4.0982 µs 4.2796 µs 4.4514 µs]
+
+task_output_write_loan_zero_copy
+                        time:   [4.2913 µs 4.4903 µs 4.6695 µs]
+

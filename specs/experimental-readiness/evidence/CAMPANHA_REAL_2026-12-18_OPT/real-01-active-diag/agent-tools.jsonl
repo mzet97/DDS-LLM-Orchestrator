@@ -1,0 +1,2 @@
+{"call_id":"laya1-9c73be290b444e0e0e3cb34a2fbdb56d36131ae2296f10098c090f2d2627651c#0#t0#c0","duration_ms":33,"error":null,"event":"tool_call","ok":true,"source":"agent","tool_name":"filesystem.read_file","ts_unix_ns":1797606873640514252}
+{"call_id":"laya1-9c73be290b444e0e0e3cb34a2fbdb56d36131ae2296f10098c090f2d2627651c#0#t0#c1","duration_ms":37,"error":null,"event":"tool_call","ok":true,"source":"agent","tool_name":"filesystem.read_file","ts_unix_ns":1797606873645191980}

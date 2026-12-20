@@ -1,0 +1,358 @@
+# Resumo da campanha real (gerado em 2026-12-13T17:15:19Z)
+
+## Ledger
+
+## Celula: real-01-legacy
+{'scenario': 'seq', 'systems': ['langgraph', 'maf', 'dds'], 'runs': 3, 'warmup': 1, 'case': 'real-01', 'model': 'z-ai/glm-5.3', 'prompts_dir': '/home/agent/frontier-verify/src/rust/baselines/py/baselines/prompts/real', 'cases_file': '/home/agent/frontier-verify/src/rust/baselines/py/baselines/fixtures/cases_real.jsonl', 'provider': 'openrouter', 'tier': 'medium', 'budget_microusd': 5000000}
+== dds completed t_total=255.7s warmup=True
+   stage A turns= None tool_calls= None dur= 108.0 cost= None tok= 0 / 22711
+   stage B turns= None tool_calls= None dur= 50.5 cost= None tok= 0 / 7449
+   stage C turns= None tool_calls= None dur= 97.2 cost= None tok= 0 / 19459
+   head[A] = '## ACHADOS\n\n**Escopo verificado.** O contrato canônico V4 está e'
+   head[B] = ''
+   head[C] = 'A REVISAO veio vazia, entao nada foi reprovado; mas o metodo exi'
+== dds completed t_total=241.1s warmup=False
+   stage A turns= None tool_calls= None dur= 73.2 cost= None tok= 0 / 15121
+   stage B turns= None tool_calls= None dur= 116.8 cost= None tok= 0 / 25496
+   stage C turns= None tool_calls= None dur= 51.1 cost= None tok= 0 / 12303
+   head[A] = 'ACHADOS\n\n1. O IDL canônico `crates/dds-contract/idl/Orchestrator'
+   head[B] = '# AUDITORIA DA ANÁLISE\n\n## VEREDITO POR AFIRMAÇÃO\n\n**Afirmação 1'
+   head[C] = 'RELATORIO:\n\n(1) O IDL `crates/dds-contract/idl/OrchestratorV4.id'
+== dds completed t_total=160.4s warmup=False
+   stage A turns= None tool_calls= None dur= 42.5 cost= None tok= 0 / 10310
+   stage B turns= None tool_calls= None dur= 90.4 cost= None tok= 0 / 16254
+   stage C turns= None tool_calls= None dur= 27.5 cost= None tok= 0 / 8325
+   head[A] = ''
+   head[B] = ''
+   head[C] = '- timestamp_ns: unsigned long long vs u64 ✓\n\nContextSnapshot:\n- '
+== dds completed t_total=154.2s warmup=False
+   stage A turns= None tool_calls= None dur= 85.8 cost= None tok= 0 / 15954
+   stage B turns= None tool_calls= None dur= 39.8 cost= None tok= 0 / 9187
+   stage C turns= None tool_calls= None dur= 28.5 cost= None tok= 0 / 5793
+   head[A] = ''
+   head[B] = '## VEREDITO POR AFIRMAÇÃO\n\nA ANALISE recebida está vazia — não h'
+   head[C] = ''
+== langgraph completed t_total=274.9s warmup=True
+   stage A turns= 7 tool_calls= 8 dur= 41.4 cost= 15897 tok= 54570 / 8644
+   stage B turns= 4 tool_calls= 9 dur= 101.1 cost= 37654 tok= 46280 / 24593
+   stage C turns= 5 tool_calls= 16 dur= 132.4 cost= 38772 tok= 68268 / 24325
+   head[A] = ''
+   head[B] = '**VEREDITO POR AFIRMAÇÃO**\n\nA ANALISE recebida está vazia: conté'
+   head[C] = 'RELATORIO\n\n**(1) Structs do IDL.** `crates/dds-contract/idl/Orch'
+== langgraph completed t_total=103.1s warmup=False
+   stage A turns= 7 tool_calls= 10 dur= 72.5 cost= 26228 tok= 57792 / 15862
+   stage B turns= 3 tool_calls= 2 dur= 5.0 cost= 2875 tok= 31525 / 484
+   stage C turns= 3 tool_calls= 2 dur= 25.7 cost= 8508 tok= 31084 / 4530
+   head[A] = 'ACHADOS\n\n**1. Structs do IDL (`crates/dds-contract/idl/Orchestra'
+   head[B] = ''
+   head[C] = ''
+== langgraph completed t_total=151.2s warmup=False
+   stage A turns= 6 tool_calls= 8 dur= 61.1 cost= 24752 tok= 40398 / 15687
+   stage B turns= 3 tool_calls= 2 dur= 16.1 cost= 5379 tok= 31598 / 2270
+   stage C turns= 6 tool_calls= 9 dur= 74.0 cost= 31370 tok= 70494 / 18909
+   head[A] = '# ACHADOS\n\n## (1) Structs do IDL `crates/dds-contract/idl/Orches'
+   head[B] = ''
+   head[C] = 'RELATORIO:\n\n**(1) Structs do IDL** — `OrchestratorV4.idl` declar'
+== langgraph completed t_total=221.5s warmup=False
+   stage A turns= 7 tool_calls= 11 dur= 64.3 cost= 22023 tok= 58420 / 12836
+   stage B turns= 5 tool_calls= 7 dur= 59.2 cost= 23485 tok= 63904 / 13602
+   stage C turns= 6 tool_calls= 12 dur= 97.9 cost= 39184 tok= 80581 / 23994
+   head[A] = ''
+   head[B] = ''
+   head[C] = 'RELATÓRIO:\n\n**(1) Structs do IDL** — `OrchestratorV4.idl` define'
+== maf completed t_total=146.2s warmup=True
+   stage A turns= 5 tool_calls= 6 dur= 41.2 cost= 13410 tok= 24641 / 8366
+   stage B turns= 3 tool_calls= 6 dur= 69.0 cost= 25166 tok= 41244 / 15933
+   stage C turns= 3 tool_calls= 2 dur= 35.9 cost= 11105 tok= 34128 / 6233
+   head[A] = ' e models.py::ModelSpecialization." — no. "// `Task.model_requir'
+   head[B] = '# Auditoria da análise — contrato IDL × mock\n\n## VEREDITO POR AF'
+   head[C] = ''
+== maf completed t_total=428.9s warmup=False
+   stage A turns= 12 tool_calls= 26 dur= 197.0 cost= 72220 tok= 282099 / 37645
+   stage B turns= 7 tool_calls= 16 dur= 186.1 cost= 50794 tok= 110004 / 30857
+   stage C turns= 3 tool_calls= 4 dur= 45.6 cost= 15146 tok= 34035 / 9125
+   head[A] = 'ACHADOS\n\n**Escopo verificado.** O IDL canônico `crates/dds-contr'
+   head[B] = 'A auditoria fechou: li integralmente os dois arquivos, confirmei'
+   head[C] = ''
+== maf completed t_total=198.5s warmup=False
+   stage A turns= 6 tool_calls= 9 dur= 57.4 cost= 24805 tok= 41471 / 15676
+   stage B turns= 4 tool_calls= 7 dur= 95.6 cost= 33864 tok= 51710 / 21616
+   stage C turns= 4 tool_calls= 6 dur= 45.3 cost= 15846 tok= 40554 / 9314
+   head[A] = 'Count: 9. Match.\n\n`LLMInferenceError` IDL (line 54): fields 55-6'
+   head[B] = '# AUDITORIA DA ANÁLISE — OrchestratorV4.idl vs. mock em `crates/'
+   head[C] = 'RELATORIO\n\n(1) Structs do IDL `crates/dds-contract/idl/Orchestra'
+== maf completed t_total=235.2s warmup=False
+   stage A turns= 9 tool_calls= 20 dur= 150.6 cost= 56390 tok= 138437 / 33419
+   stage B turns= 3 tool_calls= 2 dur= 31.9 cost= 8872 tok= 31468 / 4771
+   stage C turns= 3 tool_calls= 2 dur= 52.5 cost= 14884 tok= 31026 / 9087
+   head[A] = '**ACHADOS**\n\n1. O IDL canônico `crates/dds-contract/idl/Orchestr'
+   head[B] = ''
+   head[C] = ''
+-- agent-telemetry.jsonl: 54 linhas  custo=283374 micro-USD
+-- agent-tools.jsonl: 87 linhas tools={"filesystem.list_directory": 21, "filesystem.read_file": 30, "filesystem.search_text": 36} 
+
+## Celula: real-02-legacy
+{'scenario': 'seq', 'systems': ['langgraph', 'maf', 'dds'], 'runs': 3, 'warmup': 1, 'case': 'real-02', 'model': 'z-ai/glm-5.3', 'prompts_dir': '/home/agent/frontier-verify/src/rust/baselines/py/baselines/prompts/real', 'cases_file': '/home/agent/frontier-verify/src/rust/baselines/py/baselines/fixtures/cases_real.jsonl', 'provider': 'openrouter', 'tier': 'medium', 'budget_microusd': 5000000}
+== dds completed t_total=245.4s warmup=True
+   stage A turns= None tool_calls= None dur= 175.5 cost= None tok= 0 / 30505
+   stage B turns= None tool_calls= None dur= 27.8 cost= None tok= 0 / 6366
+   stage C turns= None tool_calls= None dur= 42.2 cost= None tok= 0 / 8192
+   head[A] = '# ACHADOS\n\n## (1) Crates do workspace e versões declaradas por d'
+   head[B] = '# AUDITORIA DA ANÁLISE\n\n## VEREDITO POR AFIRMAÇÃO\n\n**Sobre a ENT'
+   head[C] = 'fields for cyclonedds entries. Hmm, but the actual Cargo.toml mi'
+== dds failed t_total=330.7s warmup=False
+   stage A turns= None tool_calls= None dur= 88.2 cost= None tok= 0 / 10950
+== dds completed t_total=339.8s warmup=False
+   stage A turns= None tool_calls= None dur= 70.0 cost= None tok= 0 / 11260
+   stage B turns= None tool_calls= None dur= 192.6 cost= None tok= 0 / 29645
+   stage C turns= None tool_calls= None dur= 77.1 cost= None tok= 0 / 14616
+   head[A] = 'Line 43: blank\nLine 44: [dev-dependencies]\nLine 45: tower = { ve'
+   head[B] = '# AUDITORIA — deny.toml vs .cargo/audit.toml vs manifestos\n\n## V'
+   head[C] = 'RELATORIO:\n\n(1) O workspace tem 26 membros (Cargo.toml:8-35, `me'
+== dds completed t_total=496.6s warmup=False
+   stage A turns= None tool_calls= None dur= 98.8 cost= None tok= 0 / 15031
+   stage B turns= None tool_calls= None dur= 80.8 cost= None tok= 0 / 11506
+   stage C turns= None tool_calls= None dur= 316.9 cost= None tok= 0 / 29903
+   head[A] = '# ACHADOS\n\n## (0) Base do workspace\n\n- O workspace declara 26 me'
+   head[B] = '# AUDITORIA — campanha DDS-LLM, revisão crítica\n\nA ANÁLISE receb'
+   head[C] = 'RELATORIO\n\n(1) Crates do workspace e versões declaradas — o work'
+== langgraph completed t_total=572.0s warmup=True
+   stage A turns= 16 tool_calls= 49 dur= 136.7 cost= 61592 tok= 489837 / 19736
+   stage B turns= 17 tool_calls= 114 dur= 206.4 cost= 86959 tok= 434738 / 40640
+   stage C turns= 12 tool_calls= 35 dur= 228.9 cost= 72834 tok= 144576 / 44898
+   head[A] = 'ACHADOS\n\n**Escopo verificado**: li `deny.toml`, `.cargo/audit.to'
+   head[B] = 'VEREDITO POR AFIRMAÇÃO\n\n| # | Afirmação da ANÁLISE | Veredito | '
+   head[C] = 'serde_json workspace\n17: anyhow workspace\n18: tracing workspace\n'
+== langgraph completed t_total=549.6s warmup=False
+   stage A turns= 17 tool_calls= 48 dur= 144.0 cost= 94907 tok= 696657 / 33366
+   stage B turns= 17 tool_calls= 41 dur= 84.3 cost= 43629 tok= 366405 / 13034
+   stage C turns= 12 tool_calls= 41 dur= 321.4 cost= 96311 tok= 395872 / 49184
+   head[A] = ''
+   head[B] = '**VEREDITO POR AFIRMACAO**\n\nA ANALISE recebida está vazia: nenhu'
+   head[C] = 'RELATORIO\n\n**(1) Crates do workspace e versões declaradas.** O w'
+== langgraph completed t_total=404.8s warmup=False
+   stage A turns= 17 tool_calls= 47 dur= 153.9 cost= 64209 tok= 514292 / 20398
+   stage B turns= 14 tool_calls= 33 dur= 123.7 cost= 46646 tok= 275590 / 19641
+   stage C turns= 17 tool_calls= 56 dur= 127.2 cost= 40145 tok= 172775 / 20159
+   head[A] = ', cyclonedds (workspace opt), dds-dataspace (path opt)\n\n**fronti'
+   head[B] = ''
+   head[C] = ''
+== langgraph completed t_total=418.2s warmup=False
+   stage A turns= 16 tool_calls= 70 dur= 182.4 cost= 93000 tok= 678468 / 32971
+   stage B turns= 6 tool_calls= 12 dur= 70.3 cost= 24534 tok= 29825 / 16046
+   stage C turns= 12 tool_calls= 39 dur= 165.4 cost= 62150 tok= 289418 / 30050
+   head[A] = '# ACHADOS\n\n## (1) Crates do workspace e dependências externas de'
+   head[B] = '# AUDITORIA DA ANÁLISE\n\nA ANALISE recebida está truncada: cobre '
+   head[C] = '[features]\n...\n[dev-dependencies]\nrussh = { workspace = true }\nr'
+== maf completed t_total=295.0s warmup=True
+   stage A turns= 15 tool_calls= 54 dur= 74.6 cost= 61086 tok= 505832 / 18670
+   stage B turns= 6 tool_calls= 15 dur= 67.9 cost= 21454 tok= 31443 / 13765
+   stage C turns= 13 tool_calls= 40 dur= 152.3 cost= 58697 tok= 310501 / 26541
+   head[A] = '# ACHADOS\n\n## (1) Crates do workspace e dependências externas de'
+   head[B] = '# AUDITORIA DA ANÁLISE\n\n**Estado geral:** a ANALISE foi entregue'
+   head[C] = 'RELATORIO:\n\n**(1) Crates do workspace e dependências externas de'
+== maf completed t_total=405.6s warmup=False
+   stage A turns= 17 tool_calls= 64 dur= 268.8 cost= 96076 tok= 596556 / 39147
+   stage B turns= 5 tool_calls= 6 dur= 51.9 cost= 15760 tok= 25741 / 9979
+   stage C turns= 3 tool_calls= 4 dur= 84.7 cost= 19633 tok= 13597 / 13347
+   head[A] = '## ONDE NÃO CONSEGUI VERIFICAR\n\n- As licenças realmente declarad'
+   head[B] = '## VEREDITO POR AFIRMAÇÃO\n\n**Seção "ONDE NÃO CONSEGUI VERIFICAR"'
+   head[C] = '# RELATORIO\n\n**1. Crates do workspace e versões declaradas.** O '
+== maf completed t_total=540.1s warmup=False
+   stage A turns= 17 tool_calls= 61 dur= 118.4 cost= 64286 tok= 550435 / 18739
+   stage B turns= 13 tool_calls= 35 dur= 231.8 cost= 84131 tok= 535444 / 33609
+   stage C turns= 14 tool_calls= 61 dur= 189.8 cost= 88146 tok= 638636 / 31481
+   head[A] = ''
+   head[B] = '# REVISÃO CRÍTICA — AUDITORIA DA ANALISE RECEBIDA\n\n## VEREDITO P'
+   head[C] = 'RELATÓRIO\n\n**(1) Crates do workspace e versões declaradas.** O w'
+== maf completed t_total=431.9s warmup=False
+   stage A turns= 17 tool_calls= 72 dur= 220.5 cost= 110785 tok= 930585 / 33192
+   stage B turns= 8 tool_calls= 23 dur= 129.9 cost= 39284 tok= 49287 / 25630
+   stage C turns= 8 tool_calls= 15 dur= 81.4 cost= 29438 tok= 167354 / 12721
+   head[A] = '# ACHADOS\n\n## (1) Crates do workspace e dependências externas de'
+   head[B] = '.rs` (que já é\n# `#![cfg(feature = "dds")]`) — ver docs/history/'
+   head[C] = ''
+-- agent-telemetry.jsonl: 114 linhas  custo=407961 micro-USD
+-- agent-tools.jsonl: 359 linhas tools={"filesystem.list_directory": 26, "filesystem.read_file": 260, "filesystem.search_text": 68, "database.list_tables": 4, "database.describe_table": 1} 
+
+## Celula: real-03-legacy
+{'scenario': 'seq', 'systems': ['langgraph', 'maf', 'dds'], 'runs': 3, 'warmup': 1, 'case': 'real-03', 'model': 'z-ai/glm-5.3', 'prompts_dir': '/home/agent/frontier-verify/src/rust/baselines/py/baselines/prompts/real', 'cases_file': '/home/agent/frontier-verify/src/rust/baselines/py/baselines/fixtures/cases_real.jsonl', 'provider': 'openrouter', 'tier': 'medium', 'budget_microusd': 5000000}
+== dds completed t_total=477.6s warmup=True
+   stage A turns= None tool_calls= None dur= 163.4 cost= None tok= 0 / 11749
+   stage B turns= None tool_calls= None dur= 106.1 cost= None tok= 0 / 16749
+   stage C turns= None tool_calls= None dur= 208.1 cost= None tok= 0 / 22810
+   head[A] = '## ACHADOS\n\n### (1) Sequência exata do caminho de claim\n\n**Elegi'
+   head[B] = '## VEREDITO POR AFIRMAÇÃO\n\nA ANALISE recebida está truncada: ter'
+   head[C] = 'table only covers up to where it ends? The table ends at #18 (dd'
+== dds completed t_total=933.9s warmup=False
+   stage A turns= None tool_calls= None dur= 118.0 cost= None tok= 0 / 16921
+   stage B turns= None tool_calls= None dur= 733.5 cost= None tok= 0 / 60544
+   stage C turns= None tool_calls= None dur= 82.5 cost= None tok= 0 / 13488
+   head[A] = '## ACHADOS\n\n**1. Sequência exata do caminho de claim (elegibilid'
+   head[B] = '## VEREDITO POR AFIRMAÇÃO\n\nA ANALISE recebida está **truncada** '
+   head[C] = '321:         let defs: Vec<openrouter::ToolDefinition> =\n322:   '
+== dds completed t_total=497.1s warmup=False
+   stage A turns= None tool_calls= None dur= 59.7 cost= None tok= 0 / 9996
+   stage B turns= None tool_calls= None dur= 161.9 cost= None tok= 0 / 28043
+   stage C turns= None tool_calls= None dur= 275.5 cost= None tok= 0 / 43089
+   head[A] = '# ACHADOS\n\n## (1) Sequência exata do caminho de claim\n\n**Camada '
+   head[B] = '# AUDITORIA DA ANÁLISE\n\n**Estado da entrega:** a ANALISE recebid'
+   head[C] = 'RELATORIO\n\n**(1) Sequência exata do caminho de claim.** A ingest'
+== dds failed t_total=310.6s warmup=False
+   stage A turns= None tool_calls= None dur= 80.4 cost= None tok= 0 / 9946
+== langgraph completed t_total=760.6s warmup=True
+   stage A turns= 7 tool_calls= 11 dur= 89.2 cost= 18682 tok= 78279 / 9482
+   stage B turns= 10 tool_calls= 36 dur= 163.4 cost= 42247 tok= 179883 / 21307
+   stage C turns= 10 tool_calls= 102 dur= 507.9 cost= 95771 tok= 238946 / 56627
+   head[A] = 'specs.iter().map(|s| s.definition()).collect();\n- 323:         l'
+   head[B] = 'Revisor crítico — auditoria da análise sobre claim otimista em `'
+   head[C] = 'RELATORIO\n\n**(1) Sequência exata do caminho de claim.** A ingest'
+== langgraph completed t_total=599.4s warmup=False
+   stage A turns= 17 tool_calls= 67 dur= 179.1 cost= 58460 tok= 401110 / 21972
+   stage B turns= 13 tool_calls= 34 dur= 257.1 cost= 73619 tok= 302725 / 37655
+   stage C turns= 6 tool_calls= 33 dur= 163.2 cost= 38961 tok= 85956 / 23589
+   head[A] = '# ACHADOS\n\n## (1) Sequência exata do caminho de claim\n\n**Camada '
+   head[B] = '# Auditoria da ANALISE\n\n**Estado da entrega:** a ANALISE recebid'
+   head[C] = 'RELATORIO:\n\n**(1) Sequência do caminho de claim.** A ingestão as'
+== langgraph completed t_total=451.8s warmup=False
+   stage A turns= 16 tool_calls= 36 dur= 195.6 cost= 76494 tok= 445772 / 32678
+   stage B turns= 17 tool_calls= 56 dur= 136.3 cost= 47949 tok= 286101 / 20144
+   stage C turns= 3 tool_calls= 4 dur= 119.9 cost= 33535 tok= 27228 / 22600
+   head[A] = '## ACHADOS\n\n**Sequência exata do caminho de claim (da elegibilid'
+   head[B] = '## VEREDITO POR AFIRMAÇÃO\n\n- "Ingestão drena `stream_tasks()` (d'
+   head[C] = '.barrier.check(task, own_state.as_ref(), &cfg.target_agent_prefi'
+== langgraph completed t_total=660.1s warmup=False
+   stage A turns= 14 tool_calls= 22 dur= 91.3 cost= 46112 tok= 335442 / 16399
+   stage B turns= 13 tool_calls= 54 dur= 248.5 cost= 78744 tok= 246537 / 44091
+   stage C turns= 16 tool_calls= 47 dur= 320.3 cost= 86908 tok= 326338 / 45997
+   head[A] = '# ACHADOS\n\n## (1) Sequência exata do caminho de claim (elegibili'
+   head[B] = '# AUDITORIA DA ANÁLISE\n\nA ANÁLISE recebida está **truncada**: te'
+   head[C] = 'RELATÓRIO:\n\n**(1) Sequência do caminho de claim.** A ingestão ab'
+== maf completed t_total=538.6s warmup=True
+   stage A turns= 12 tool_calls= 21 dur= 156.8 cost= 40505 tok= 254088 / 16408
+   stage B turns= 7 tool_calls= 51 dur= 233.7 cost= 51398 tok= 117149 / 30929
+   stage C turns= 3 tool_calls= 5 dur= 148.0 cost= 34697 tok= 40131 / 22798
+   head[A] = '## ACHADOS\n\n### (1) Sequência exata do caminho de claim (elegibi'
+   head[B] = 'A análise foi entregue truncada (corta no meio do item 1, etapa '
+   head[C] = 'RELATORIO:\n\n**(1) Sequência do caminho de claim (elegibilidade →'
+== maf completed t_total=559.5s warmup=False
+   stage A turns= 17 tool_calls= 34 dur= 75.3 cost= 44589 tok= 428414 / 10683
+   stage B turns= 9 tool_calls= 18 dur= 321.6 cost= 69486 tok= 213008 / 39123
+   stage C turns= 3 tool_calls= 6 dur= 162.4 cost= 34840 tok= 40983 / 22855
+   head[A] = 'ACHADOS\n\n**(1) Sequência exata do caminho de claim (elegibilidad'
+   head[B] = 'Auditoria concluída. Li `crates/agent/src/claim.rs`, `crates/age'
+   head[C] = 'RELATORIO:\n\n**(1) Sequência do caminho de claim.** A ingestão dr'
+== maf completed t_total=841.8s warmup=False
+   stage A turns= 17 tool_calls= 29 dur= 136.5 cost= 50443 tok= 434950 / 14586
+   stage B turns= 17 tool_calls= 48 dur= 339.7 cost= 88904 tok= 507221 / 38463
+   stage C turns= 12 tool_calls= 60 dur= 365.5 cost= 85579 tok= 236043 / 49492
+   head[A] = '## ACHADOS\n\n### (1) Sequência exata do caminho de claim (elegibi'
+   head[B] = '## VEREDITO POR AFIRMAÇÃO\n\n| # | Afirmação da análise | Veredito'
+   head[C] = 'RELATORIO:\n\n(1) Sequência do caminho de claim, da elegibilidade '
+== maf completed t_total=480.0s warmup=False
+   stage A turns= 17 tool_calls= 29 dur= 32.4 cost= 32545 tok= 414669 / 2786
+   stage B turns= 17 tool_calls= 29 dur= 93.1 cost= 50994 tok= 448295 / 14308
+   stage C turns= 8 tool_calls= 14 dur= 354.3 cost= 89202 tok= 286604 / 49586
+   head[A] = ''
+   head[B] = '# VEREDITO POR AFIRMACÃO\n\nA ANALISE chegou vazia ("analysis:" se'
+   head[C] = 'RELATÓRIO:\n\n**(1) Sequência exata do caminho de claim.** A elegi'
+-- agent-telemetry.jsonl: 112 linhas  custo=518003 micro-USD
+-- agent-tools.jsonl: 417 linhas tools={"filesystem.list_directory": 20, "filesystem.read_file": 46, "filesystem.search_text": 351} 
+
+## Celula: real-04-legacy
+{'scenario': 'seq', 'systems': ['langgraph', 'maf', 'dds'], 'runs': 3, 'warmup': 1, 'case': 'real-04', 'model': 'z-ai/glm-5.3', 'prompts_dir': '/home/agent/frontier-verify/src/rust/baselines/py/baselines/prompts/real', 'cases_file': '/home/agent/frontier-verify/src/rust/baselines/py/baselines/fixtures/cases_real.jsonl', 'provider': 'openrouter', 'tier': 'medium', 'budget_microusd': 5000000}
+== dds completed t_total=667.2s warmup=True
+   stage A turns= None tool_calls= None dur= 214.0 cost= None tok= 0 / 35399
+   stage B turns= None tool_calls= None dur= 278.1 cost= None tok= 0 / 42360
+   stage C turns= None tool_calls= None dur= 175.1 cost= None tok= 0 / 37420
+   head[A] = 'ACHADOS\n\n**Escopo do que existe de documentação no crate:** o ca'
+   head[B] = 'Auditoria concluída. Li os dois cabeçalhos na íntegra, refiz a b'
+   head[C] = 'RELATÓRIO\n\n**(1) Flags documentadas, comportamento prometido e i'
+== dds failed t_total=1058.5s warmup=False
+   stage A turns= None tool_calls= None dur= 147.4 cost= None tok= 0 / 22743
+   stage B turns= None tool_calls= None dur= 730.4 cost= None tok= 0 / 82953
+== dds completed t_total=503.3s warmup=False
+   stage A turns= None tool_calls= None dur= 158.8 cost= None tok= 0 / 23451
+   stage B turns= None tool_calls= None dur= 221.9 cost= None tok= 0 / 41577
+   stage C turns= None tool_calls= None dur= 122.6 cost= None tok= 0 / 22839
+   head[A] = '**ACHADOS**\n\n**Nota de escopo das fontes:** a "documentação do c'
+   head[B] = 'A resposta anterior saiu truncada. Segue agora a resposta final '
+   head[C] = 'RELATORIO:\n\n**(1) Flags documentadas, comportamento prometido e '
+== dds failed t_total=669.6s warmup=False
+   stage A turns= None tool_calls= None dur= 195.6 cost= None tok= 0 / 26713
+== langgraph completed t_total=467.3s warmup=True
+   stage A turns= 5 tool_calls= 8 dur= 131.2 cost= 25805 tok= 44612 / 16226
+   stage B turns= 5 tool_calls= 32 dur= 228.3 cost= 46718 tok= 57551 / 30528
+   stage C turns= 15 tool_calls= 28 dur= 107.8 cost= 45950 tok= 185303 / 23694
+   head[A] = 'estrutura: "mock" | "cloud" | "http" | "dds" | other → bail "--e'
+   head[B] = ':         }\n489:         other => anyhow::bail!(\n490:           '
+   head[C] = 'engine_http;`\nLine 18: `pub mod heartbeat;`\nLine 19: `pub mod te'
+== langgraph completed t_total=390.7s warmup=False
+   stage A turns= 10 tool_calls= 17 dur= 116.3 cost= 41257 tok= 119029 / 23600
+   stage B turns= 6 tool_calls= 10 dur= 142.7 cost= 46367 tok= 61510 / 30084
+   stage C turns= 17 tool_calls= 30 dur= 131.7 cost= 60065 tok= 247380 / 30697
+   head[A] = 'de ownership`\n- line 10: `//! - `heartbeat`: Heartbeat dedicado '
+   head[B] = ' 45, dds_domain 0 at main.rs:33). So no divergence there — but t'
+   head[C] = 'RELATÓRIO:\n\n(1) Flags documentadas e implementação correspondent'
+== langgraph completed t_total=412.3s warmup=False
+   stage A turns= 7 tool_calls= 19 dur= 246.2 cost= 46994 tok= 70958 / 30064
+   stage B turns= 2 tool_calls= 2 dur= 56.5 cost= 12448 tok= 12813 / 8255
+   stage C turns= 4 tool_calls= 19 dur= 109.6 cost= 26048 tok= 38473 / 16706
+   head[A] = '- main.rs:114-118 provider_constraint doc: "Sem valor explícito,'
+   head[B] = '    let args = Args::parse();\n    let spec = parse_specializatio'
+   head[C] = ' ToolCall.Request no barramento e devolve o resultado ao modelo.'
+== langgraph completed t_total=658.8s warmup=False
+   stage A turns= 17 tool_calls= 49 dur= 177.8 cost= 60885 tok= 251733 / 31074
+   stage B turns= 6 tool_calls= 57 dur= 257.9 cost= 61359 tok= 72048 / 40272
+   stage C turns= 5 tool_calls= 27 dur= 223.0 cost= 53646 tok= 52143 / 35745
+   head[A] = 'ACHADOS\n\nDocumentação existente nos dois cabeçalhos\n\n1. O cabeça'
+   head[B] = '# AUDITORIA DA ANÁLISE — flags do binário `agent` × documentação'
+   head[C] = 'RELATORIO\n\n(1) Flags documentadas × implementação. O cabeçalho d'
+== maf completed t_total=944.3s warmup=True
+   stage A turns= 17 tool_calls= 33 dur= 231.6 cost= 81887 tok= 417001 / 37922
+   stage B turns= 10 tool_calls= 28 dur= 401.9 cost= 90300 tok= 175419 / 55811
+   stage C turns= 9 tool_calls= 17 dur= 310.7 cost= 82560 tok= 158581 / 51152
+   head[A] = '# ACHADOS\n\n**Contagem base (executada por busca literal, `trunca'
+   head[B] = '# AUDITORIA DA ANÁLISE\n\nFontes lidas por completo para esta audi'
+   head[C] = 'RELATORIO\n\n**(1) Flags documentadas, comportamento prometido e i'
+== maf completed t_total=886.7s warmup=False
+   stage A turns= 4 tool_calls= 11 dur= 86.5 cost= 23735 tok= 25906 / 15677
+   stage B turns= 14 tool_calls= 101 dur= 428.9 cost= 139712 tok= 421299 / 79035
+   stage C turns= 16 tool_calls= 63 dur= 371.1 cost= 103317 tok= 310742 / 58487
+   head[A] = 'Line 78: `}`\nLine 79: (blank)\nLine 80: `/// Cria uma task ASSIGN'
+   head[B] = '# AUDITORIA — flags do binário `agent` vs. documentação do crate'
+   head[C] = 'RELATORIO\n\n**(1) Flags documentadas, comportamento prometido e i'
+== maf completed t_total=916.7s warmup=False
+   stage A turns= 17 tool_calls= 30 dur= 318.0 cost= 98979 tok= 439672 / 48987
+   stage B turns= 13 tool_calls= 51 dur= 515.9 cost= 143497 tok= 274727 / 88958
+   stage C turns= 2 tool_calls= 3 dur= 82.7 cost= 23811 tok= 15552 / 16235
+   head[A] = 'ACHADOS\n\n**(1) Flags documentadas, comportamento prometido e imp'
+   head[B] = 'A auditoria está completa. Li `main.rs`, `lib.rs`, `dds.rs`, `en'
+   head[C] = 'RELATORIO:\n\n**(1) Flags documentadas, comportamento prometido e '
+== maf completed t_total=593.7s warmup=False
+   stage A turns= 17 tool_calls= 59 dur= 120.2 cost= 32942 tok= 198084 / 13760
+   stage B turns= 7 tool_calls= 57 dur= 375.9 cost= 69430 tok= 76756 / 45806
+   stage C turns= 3 tool_calls= 3 dur= 97.5 cost= 24028 tok= 31060 / 15623
+   head[A] = '## ACHADOS\n\n**Escopo da documentação lida:** o cabeçalho de `cra'
+   head[B] = '## VEREDITO POR AFIRMAÇÃO\n\n1. "Cabeçalho de `lib.rs` = linhas 1–'
+   head[C] = 'RELATORIO\n\n(1) Flags documentadas, comportamento prometido e imp'
+-- agent-telemetry.jsonl: 108 linhas  custo=706526 micro-USD
+-- agent-tools.jsonl: 358 linhas tools={"filesystem.list_directory": 16, "filesystem.read_file": 50, "filesystem.search_text": 292} 
+
+## Celula: real-05-legacy
+{'scenario': 'seq', 'systems': ['langgraph', 'maf', 'dds'], 'runs': 3, 'warmup': 1, 'case': 'real-05', 'model': 'z-ai/glm-5.3', 'prompts_dir': '/home/agent/frontier-verify/src/rust/baselines/py/baselines/prompts/real', 'cases_file': '/home/agent/frontier-verify/src/rust/baselines/py/baselines/fixtures/cases_real.jsonl', 'provider': 'openrouter', 'tier': 'medium', 'budget_microusd': 5000000}
+== dds failed t_total=0.2s warmup=True
+== dds failed t_total=0.2s warmup=False
+== dds failed t_total=0.2s warmup=False
+== dds failed t_total=0.1s warmup=False
+== langgraph failed t_total=0.3s warmup=True
+== langgraph failed t_total=0.1s warmup=False
+== langgraph failed t_total=0.1s warmup=False
+== langgraph failed t_total=0.1s warmup=False
+== maf failed t_total=0.2s warmup=True
+== maf failed t_total=0.2s warmup=False
+== maf failed t_total=0.2s warmup=False
+== maf failed t_total=0.2s warmup=False
+-- agent-telemetry.jsonl: 4 linhas  
+-- agent-tools.jsonl: 0 linhas  
+

@@ -1,0 +1,22 @@
+agent_tool_loop_batch/sequential_calls/1
+                        time:   [3.1460 ms 3.1602 ms 3.1714 ms]
+Found 1 outliers among 20 measurements (5.00%)
+  1 (5.00%) low mild
+agent_tool_loop_batch/sequential_calls/4
+                        time:   [12.546 ms 12.587 ms 12.625 ms]
+agent_tool_loop_batch/concurrent_4/4
+                        time:   [3.1720 ms 3.1788 ms 3.1849 ms]
+agent_tool_loop_batch/concurrent_8/4
+                        time:   [3.1546 ms 3.1652 ms 3.1762 ms]
+Found 2 outliers among 20 measurements (10.00%)
+  1 (5.00%) low severe
+  1 (5.00%) high mild
+agent_tool_loop_batch/sequential_calls/8
+                        time:   [25.207 ms 25.255 ms 25.305 ms]
+agent_tool_loop_batch/concurrent_4/8
+                        time:   [6.3469 ms 6.3620 ms 6.3762 ms]
+agent_tool_loop_batch/concurrent_8/8
+                        time:   [3.1917 ms 3.2003 ms 3.2079 ms]
+Found 1 outliers among 20 measurements (5.00%)
+  1 (5.00%) low severe
+

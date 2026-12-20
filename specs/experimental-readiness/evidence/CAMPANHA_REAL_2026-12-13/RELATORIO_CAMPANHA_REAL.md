@@ -116,9 +116,9 @@ Agentes `camp-a1..a4` autorizados com as tools de leitura; `filesystem.write_fil
 `real-02` e `real-03` **0/3 em todos os braços**; `real-04` e `real-05` parciais.
 Causa dominante: o estágio do analista batia no teto de 12 turnos e o laço **falhava a task**.
 
-### 4.2 Rodada 2 (grade legada, 16 turnos, teto graceful) — em andamento
+### 4.2 Rodada 2 (grade legada, 16 turnos, teto graceful) — concluída
 
-Três células fechadas no momento deste relatório:
+Cinco células × 3 braços × (3 runs + 1 warmup), 15 runs medidos por braço:
 
 | caso | braço | n | concluídos | mediana (s) | tool calls | custo (US$) |
 |---|---|---|---|---|---|---|
@@ -131,15 +131,26 @@ Três células fechadas no momento deste relatório:
 | real-03 | langgraph | 3 | 3 | 599,4 | 353 | 0,5408 |
 | real-03 | maf | 3 | 3 | 559,5 | 267 | 0,5466 |
 | real-03 | dds | 3 | 2 | 497,1 | 417 | 0,5180 |
+| real-04 | langgraph | 3 | 3 | 412,3 | 230 | 0,4091 |
+| real-04 | maf | 3 | 3 | 886,7 | 378 | 0,6595 |
+| real-04 | dds | 3 | 1 | 669,6 | 358 | 0,7065 |
+| real-05 | langgraph | 3 | 0 | 0,1 | 0 | 0,0000 |
+| real-05 | maf | 3 | 0 | 0,2 | 0 | 0,0000 |
+| real-05 | dds | 3 | 0 | 0,2 | 0 | 0,0000 |
 
-Acumulado das três células: **LangGraph 9/9, MAF 9/9, DDS 7/9**; 803 / 700 / 863 chamadas de tool;
-custo US$ 1,29 / 1,39 / 1,21. `real-04` e `real-05` ainda em execução.
+Acumulado: **LangGraph 12/15, MAF 12/15, DDS 8/15**; 1033 / 1078 / 1221 chamadas de tool;
+custo US$ 1,70 / 2,05 / 1,92.
+
+`real-05` (caso só de PostgreSQL) falhou nos três braços com **HTTP 402 — pagamento/crédito
+recusado** no OpenRouter: o crédito da conta acabou durante a campanha. Não é o teto do ledger
+(o ledger estava em ~US$ 10 de um teto de US$ 200). A célula precisa ser repetida depois de
+recompor o crédito.
 
 ### 4.3 Ledger da campanha
 
-Teto US$ 200,00; confirmado **US$ 9,07**; US$ 1,00 em reservas abertas (uma por célula, de chamadas
-em andamento quando o agente é encerrado); 18 reservas de custo desconhecido (retêm o teto por
-segurança); saldo US$ 189,93.
+Teto US$ 200,00; confirmado **US$ 10,50**; US$ 1,75 em reservas abertas (uma por célula, de chamadas
+em andamento quando o agente é encerrado); 34 reservas de custo desconhecido (retêm o teto por
+segurança); saldo US$ 187,75.
 
 ## 5. Problemas encontrados e corrigidos
 
@@ -160,6 +171,9 @@ segurança); saldo US$ 189,93.
 
 ## 6. Pendências
 
+- **Crédito do provedor esgotado (bloqueia `real-05`)**: a última célula falhou com HTTP 402 em
+  todos os braços. É preciso recompor o crédito da conta OpenRouter (ou usar outra chave) e repetir
+  a célula `real-05`.
 - **Modo ativo bloqueado**: o planner `gpt-6-luna` responde, mas a proposta volta com status
   `rejected` e o compilador v2 recusa (`proposta nao esta ready: Rejected`). Nenhuma proposta é
   gravada no journal. Precisa investigar a resposta bruta do planner no adaptador.

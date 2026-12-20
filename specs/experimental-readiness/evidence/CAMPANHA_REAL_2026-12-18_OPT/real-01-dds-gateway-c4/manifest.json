@@ -1,0 +1,30 @@
+{
+  "created_utc": "2026-12-18T15:05:25.644919+00:00",
+  "scenario": "seq",
+  "systems": [
+    "dds"
+  ],
+  "runs": 1,
+  "warmup": 0,
+  "case": "real-01",
+  "model": "z-ai/glm-5.3",
+  "llama_url": "http://127.0.0.1:8083",
+  "temperature": 0.0,
+  "max_tokens": 8192,
+  "seed_base": 1000,
+  "concurrency": 4,
+  "dds_domain": 79,
+  "python": "3.12.3",
+  "prompts_dir": "/home/agent/frontier-verify/src/rust/baselines/py/baselines/prompts/real",
+  "cases_file": "/home/agent/frontier-verify/src/rust/baselines/py/baselines/fixtures/cases_real.jsonl",
+  "provider": "openrouter",
+  "openrouter_base_url": "https://openrouter.ai/api/v1",
+  "model_requested": "z-ai/glm-5.3",
+  "tier": "medium",
+  "catalog": "/home/agent/.cache/tese-campanha-v3-opt/real-01-dds-gateway-c4/catalog.campaign.toml",
+  "catalog_sha256": "4d7d29daf82f3172912ff3d6893e69117c4b3321f911f438297f912caf5fed14",
+  "budget_microusd": 5000000,
+  "max_retries": 2,
+  "allow_paid_api": true,
+  "dds_output_bytes_peak": 8799
+}
