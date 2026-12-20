@@ -512,13 +512,9 @@ async fn main() -> Result<()> {
                     .map_err(|e| anyhow::anyhow!("{e}"))?;
                 let map = agent::tool_loop::bus_name_map(&specs);
                 let telemetry = match &args.tool_telemetry_jsonl {
-                    Some(tpath) => Some(Arc::new(std::sync::Mutex::new(
-                        std::fs::OpenOptions::new()
-                            .create(true)
-                            .append(true)
-                            .open(tpath)
-                            .map_err(|e| anyhow::anyhow!("tool-telemetry {tpath}: {e}"))?,
-                    ))),
+                    Some(tpath) => Some(Arc::new(orch_common::TraceFile::append(tpath).map_err(
+                        |e| anyhow::anyhow!("tool-telemetry {tpath}: {e}"),
+                    )?)),
                     None => None,
                 };
                 let executor = agent::dds::DdsToolExecutor::new(
@@ -599,13 +595,9 @@ async fn main() -> Result<()> {
                     .map_err(|e| anyhow::anyhow!("tools-file {tools_path}: {e}"))?;
                 let map = agent::tool_loop::bus_name_map(&specs);
                 let telemetry = match &args.tool_telemetry_jsonl {
-                    Some(tpath) => Some(Arc::new(std::sync::Mutex::new(
-                        std::fs::OpenOptions::new()
-                            .create(true)
-                            .append(true)
-                            .open(tpath)
-                            .map_err(|e| anyhow::anyhow!("tool-telemetry {tpath}: {e}"))?,
-                    ))),
+                    Some(tpath) => Some(Arc::new(orch_common::TraceFile::append(tpath).map_err(
+                        |e| anyhow::anyhow!("tool-telemetry {tpath}: {e}"),
+                    )?)),
                     None => None,
                 };
                 let executor = agent::dds::DdsToolExecutor::new(

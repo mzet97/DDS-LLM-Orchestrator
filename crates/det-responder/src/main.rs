@@ -19,9 +19,8 @@ use dds_contract::generated::orchestrator::{
 };
 use dds_contract::topics;
 use dds_dataspace::qos::profiles;
-use endpoint::{Endpoint, Log};
+use endpoint::Endpoint;
 use futures_util::StreamExt;
-use std::fs::OpenOptions;
 use std::sync::atomic::AtomicU64;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -106,17 +105,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         Some(&qos),
     )?);
 
-    let log_file: std::fs::File = OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(&cfg.log_path)?;
     let ep = Arc::new(Endpoint {
         res_writer,
         err_writer,
         t0,
         delay_ms: cfg.delay_ms,
         model_only: cfg.model_only,
-        log: Arc::new(Log::new(log_file)),
+        log: Arc::new(orch_common::TraceFile::append(&cfg.log_path)?),
         seq: AtomicU64::new(0),
         n_ok: AtomicU64::new(0),
         n_err: AtomicU64::new(0),

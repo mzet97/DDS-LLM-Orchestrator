@@ -10,6 +10,11 @@
 //!   C3 (RTTTracker/ErrorTracker sem lock, corrompendo latência) desaparece: em
 //!   Rust as métricas são `AtomicU64`/`Mutex` sem GIL, corretas por construção.
 
+/// Arquivo de traço/telemetria JSONL com thread de escrita própria.
+pub mod trace_file;
+
+pub use trace_file::TraceFile;
+
 /// Erro de conversão de um `i32` cru do wire para um enum tipado — o valor
 /// não corresponde a nenhuma variante conhecida.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]

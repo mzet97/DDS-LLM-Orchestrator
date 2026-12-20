@@ -16,7 +16,6 @@ use openrouter::{
     OpenRouterError, ProviderRouting, ToolDefinition,
 };
 use std::collections::HashMap;
-use std::io::Write;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
@@ -55,8 +54,9 @@ pub struct CloudEngine {
     client: Arc<OpenRouterClient>,
     telemetry: Arc<Mutex<HashMap<String, CloudTelemetry>>>,
     /// Sink JSONL opcional: uma linha por inferência (allowlist de campos; sem
-    /// chave, sem prompt e sem conteúdo) para o manifesto de campanha.
-    telemetry_jsonl: Option<Arc<Mutex<std::fs::File>>>,
+    /// chave, sem prompt e sem conteúdo) para o manifesto de campanha. A
+    /// escrita é de uma thread própria (`orch_common::TraceFile`).
+    telemetry_jsonl: Option<Arc<orch_common::TraceFile>>,
 }
 
 impl CloudEngine {
@@ -71,11 +71,7 @@ impl CloudEngine {
     /// Anexa a telemetria de cada inferência a um JSONL (append). Usado pelo
     /// coletor do driver: o journal do engine não carrega tokens nem custo.
     pub fn with_telemetry_jsonl(mut self, path: &std::path::Path) -> std::io::Result<Self> {
-        let file = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(path)?;
-        self.telemetry_jsonl = Some(Arc::new(Mutex::new(file)));
+        self.telemetry_jsonl = Some(Arc::new(orch_common::TraceFile::append(path)?));
         Ok(self)
     }
 
@@ -269,7 +265,7 @@ pub fn build_chat_request(req: &InferRequest) -> Result<ChatRequest, EngineError
 /// prompt e sem conteúdo).
 fn record_telemetry(
     sink: &Arc<Mutex<HashMap<String, CloudTelemetry>>>,
-    jsonl: &Option<Arc<Mutex<std::fs::File>>>,
+    jsonl: &Option<Arc<orch_common::TraceFile>>,
     request_id: &str,
     tele: CloudTelemetry,
 ) {
@@ -288,32 +284,30 @@ fn record_telemetry(
         failure = ?tele.failure,
         "telemetria de inferencia cloud"
     );
-    if let Some(file) = jsonl {
-        if let Ok(mut f) = file.lock() {
-            let line = serde_json::json!({
-                "event": "cloud_inference",
-                "source": "agent",
-                "ts_unix_ns": std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .ok()
-                    .and_then(|d| u64::try_from(d.as_nanos()).ok())
-                    .unwrap_or(0),
-                "request_id": request_id,
-                "generation_id": tele.generation_id,
-                "model_resolved": tele.model_resolved,
-                "prompt_tokens": tele.prompt_tokens,
-                "completion_tokens": tele.completion_tokens,
-                "cost_microusd": tele.cost_microusd,
-                "ttft_ms": tele.ttft_ms,
-                "total_ms": tele.total_ms,
-                "itl_max_us": tele.itl_max_us,
-                "itl_mean_us": tele.itl_mean_us,
-                "chunks": tele.chunks,
-                "failure": tele.failure,
-            });
-            let _ = writeln!(f, "{line}");
-            let _ = f.flush();
-        }
+    if let Some(trace) = jsonl {
+        let line = serde_json::json!({
+            "event": "cloud_inference",
+            "source": "agent",
+            "ts_unix_ns": std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .ok()
+                .and_then(|d| u64::try_from(d.as_nanos()).ok())
+                .unwrap_or(0),
+            "request_id": request_id,
+            "generation_id": tele.generation_id,
+            "model_resolved": tele.model_resolved,
+            "prompt_tokens": tele.prompt_tokens,
+            "completion_tokens": tele.completion_tokens,
+            "cost_microusd": tele.cost_microusd,
+            "ttft_ms": tele.ttft_ms,
+            "total_ms": tele.total_ms,
+            "itl_max_us": tele.itl_max_us,
+            "itl_mean_us": tele.itl_mean_us,
+            "chunks": tele.chunks,
+            "failure": tele.failure,
+        });
+        // A escrita é da thread do `TraceFile`: nunca bloqueia este worker.
+        trace.write_json(&line);
     }
     if let Ok(mut map) = sink.lock() {
         map.insert(request_id.to_string(), tele);
@@ -602,6 +596,14 @@ mod tests {
             }
             tokio::time::sleep(std::time::Duration::from_millis(10)).await;
         }
+        // A gravação no arquivo é assíncrona (thread do `TraceFile`): esperar
+        // a fila drenar antes de ler.
+        engine
+            .telemetry_jsonl
+            .as_ref()
+            .expect("jsonl configurado")
+            .flush()
+            .expect("jsonl gravado");
         let content = std::fs::read_to_string(&path).expect("jsonl legivel");
         let lines: Vec<&str> = content.lines().filter(|l| !l.trim().is_empty()).collect();
         assert_eq!(lines.len(), 1, "uma linha por inferencia: {content}");

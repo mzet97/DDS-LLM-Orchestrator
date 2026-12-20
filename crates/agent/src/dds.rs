@@ -132,7 +132,7 @@ pub struct DdsToolExecutor {
     requester_id: String,
     timeout: Duration,
     poll: Duration,
-    telemetry: Option<Arc<std::sync::Mutex<std::fs::File>>>,
+    telemetry: Option<Arc<orch_common::TraceFile>>,
 }
 
 impl DdsToolExecutor {
@@ -140,7 +140,7 @@ impl DdsToolExecutor {
         space: Arc<DataSpace>,
         requester_id: String,
         timeout: Duration,
-        telemetry: Option<Arc<std::sync::Mutex<std::fs::File>>>,
+        telemetry: Option<Arc<orch_common::TraceFile>>,
     ) -> Self {
         Self {
             space,
@@ -160,8 +160,7 @@ impl DdsToolExecutor {
         duration_ms: u64,
         error: Option<&str>,
     ) {
-        let Some(file) = &self.telemetry else { return };
-        let Ok(mut f) = file.lock() else { return };
+        let Some(trace) = &self.telemetry else { return };
         let line = serde_json::json!({
             "event": "tool_call",
             "source": "agent",
@@ -172,9 +171,8 @@ impl DdsToolExecutor {
             "duration_ms": duration_ms,
             "error": error,
         });
-        use std::io::Write;
-        let _ = writeln!(f, "{line}");
-        let _ = f.flush();
+        // A escrita é da thread do `TraceFile`: nunca bloqueia este worker.
+        trace.write_json(&line);
     }
 }
 

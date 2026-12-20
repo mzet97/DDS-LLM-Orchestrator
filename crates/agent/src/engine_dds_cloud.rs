@@ -138,9 +138,8 @@ mod dds_impl {
     use dds_dataspace::qos::profiles;
     use futures_core::Stream;
     use std::future::Future;
-    use std::io::Write;
     use std::pin::Pin;
-    use std::sync::{Arc, Mutex};
+    use std::sync::Arc;
     use std::time::{Duration, Instant};
     use tokio::sync::mpsc;
 
@@ -189,7 +188,8 @@ mod dds_impl {
         agent_id: String,
         provider_constraint: ProviderConstraint,
         turn_timeout: Duration,
-        telemetry_jsonl: Option<Arc<Mutex<std::fs::File>>>,
+        /// Escrita em thread própria (`orch_common::TraceFile`).
+        telemetry_jsonl: Option<Arc<orch_common::TraceFile>>,
     }
 
     impl Drop for DdsCloudGatewayEngine {
@@ -380,36 +380,32 @@ mod dds_impl {
         }
 
         pub fn with_telemetry_jsonl(mut self, path: &std::path::Path) -> std::io::Result<Self> {
-            let file = std::fs::OpenOptions::new()
-                .create(true)
-                .append(true)
-                .open(path)?;
-            self.telemetry_jsonl = Some(Arc::new(Mutex::new(file)));
+            self.telemetry_jsonl = Some(Arc::new(orch_common::TraceFile::append(path)?));
             Ok(self)
         }
 
         fn record_telemetry(
-            telemetry: &Option<Arc<Mutex<std::fs::File>>>,
+            telemetry: &Option<Arc<orch_common::TraceFile>>,
             res: &CloudInferenceResult,
             total_ms: u64,
         ) {
-            let Some(file) = telemetry else { return };
-            let Ok(mut f) = file.lock() else { return };
+            let Some(trace) = telemetry else { return };
             let line = serde_json::json!({
-                "event": "cloud_inference",
-                "source": "agent_dds_gateway",
-                "ts_unix_ns": now_ns(),
-                "request_id": res.request_id,
-                "generation_id": res.generation_id,
-                "model_resolved": res.model_used,
-                "provider_used": res.provider_used,
-                "prompt_tokens": res.tokens_prompt,
-                "completion_tokens": res.tokens_completion,
-                "cost_microusd": res.cost_known.then_some(res.cost_microusd),
-                "total_ms": total_ms,
-                "finish_reason": res.finish_reason,
+            "event": "cloud_inference",
+            "source": "agent_dds_gateway",
+            "ts_unix_ns": now_ns(),
+            "request_id": res.request_id,
+            "generation_id": res.generation_id,
+            "model_resolved": res.model_used,
+            "provider_used": res.provider_used,
+            "prompt_tokens": res.tokens_prompt,
+            "completion_tokens": res.tokens_completion,
+            "cost_microusd": res.cost_known.then_some(res.cost_microusd),
+            "total_ms": total_ms,
+            "finish_reason": res.finish_reason,
             });
-            let _ = writeln!(f, "{line}");
+            // A escrita é da thread do `TraceFile`: nunca bloqueia este worker.
+            trace.write_json(&line);
         }
     }
 
