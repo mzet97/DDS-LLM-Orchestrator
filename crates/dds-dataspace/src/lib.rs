@@ -305,6 +305,21 @@ fn create_participant(
     DomainParticipant::new(domain_id).map_err(err)
 }
 
+/// Participante com DDS Security ligado, sem o resto do `DataSpace` — para
+/// serviços que montam os próprios readers e writers (`agent` no motor
+/// `dds-gateway`, `llm-gateway`).
+///
+/// A lib não tem construtor "com segurança" de participante: o caminho é o
+/// `QosBuilder` com o [`SecurityConfig`] e as propriedades dos plugins
+/// built-in, as mesmas que o [`DataSpace`] usa.
+#[cfg(feature = "security")]
+pub fn create_secure_participant(
+    domain_id: u32,
+    security: &SecurityConfig,
+) -> Result<DomainParticipant, api::DataSpaceError> {
+    create_participant(domain_id, Some(security.clone()))
+}
+
 #[cfg(feature = "dds")]
 impl DataSpace {
     /// Nº de writers de `Tasks` no pool de um DataSpace com papel de AGENTE

@@ -220,8 +220,8 @@ mod dds_impl {
             provider_constraint: ProviderConstraint,
             turn_timeout: Duration,
         ) -> Result<Self, EngineError> {
-            let err = |e: cyclonedds::DdsError| EngineError::DdsError(e.to_string());
-            let participant = DomainParticipant::with_security(domain_id, security).map_err(err)?;
+            let participant = dds_dataspace::create_secure_participant(domain_id, security)
+                .map_err(|e| EngineError::DdsError(e.to_string()))?;
             Self::from_participant(participant, agent_id, provider_constraint, turn_timeout)
         }
 

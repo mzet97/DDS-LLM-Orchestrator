@@ -51,7 +51,7 @@ impl LlmGatewayDds {
         security: &dds_dataspace::SecurityConfig,
         service: Arc<CloudGatewayService>,
     ) -> Result<Self> {
-        let participant = DomainParticipant::with_security(domain_id, security)
+        let participant = dds_dataspace::create_secure_participant(domain_id, security)
             .context("criar DomainParticipant seguro llm-gateway")?;
         Self::from_participant(participant, service)
     }
