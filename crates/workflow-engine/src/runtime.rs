@@ -204,6 +204,51 @@ struct TaskSpec<'a> {
     stream: bool,
 }
 
+/// Assinatura da janela do cache para uma task: (comprimento, menor
+/// `seq_num`, maior `seq_num`).
+type OutputWindow = (usize, u32, u32);
+
+/// Estado do coletor incremental ([`EngineRuntime::tick_collect_outputs`])
+/// para uma task. P2 do review de 2026-12-18.
+#[derive(Default)]
+struct Collected {
+    /// Assinatura da janela no último tick com entrega. A janela só muda por
+    /// inserção — acima do maior, ou no meio (e, com a janela cheia, o menor
+    /// sai) — então assinatura igual significa janela igual.
+    window: Option<OutputWindow>,
+    /// `seq_num`s oferecidos ao journal, em ordem. Depois de cada entrega
+    /// espelha a janela do cache, logo fica limitado ao cap do cache.
+    offered: Vec<u32>,
+    /// A task já foi observada terminal: a janela do cache não muda mais.
+    closed: bool,
+}
+
+impl Collected {
+    fn closed() -> Self {
+        Self {
+            closed: true,
+            ..Default::default()
+        }
+    }
+
+    /// Fecha a task e libera o que o estado de coleta retinha.
+    fn close(&mut self) {
+        self.closed = true;
+        self.offered = Vec::new();
+        self.window = None;
+    }
+}
+
+/// Marca a task como fechada no coletor (sem clonar a chave quando ela já existe).
+fn close_collected(collected: &mut HashMap<String, Collected>, task_id: &str) {
+    match collected.get_mut(task_id) {
+        Some(c) => c.close(),
+        None => {
+            collected.insert(task_id.to_string(), Collected::closed());
+        }
+    }
+}
+
 pub struct EngineRuntime<DS: DataSpaceApi, WS: WorkflowSpaceApi> {
     dataspace: Arc<DS>,
     wspace: Arc<WS>,
@@ -213,6 +258,9 @@ pub struct EngineRuntime<DS: DataSpaceApi, WS: WorkflowSpaceApi> {
     workflows: HashMap<String, WfRuntime>,
     /// task_id -> (workflow, node)
     task_index: HashMap<String, (String, String)>,
+    /// P2 (review de 2026-12-18): chunks de cada task já entregues ao
+    /// journal pelo coletor incremental.
+    collected: HashMap<String, Collected>,
     /// P1 (review PR#10): tasks já marcadas IN_DOUBT por este processo —
     /// evita re-marcar a cada tick (atividade falsa no timeout global).
     in_doubt_marked: HashSet<String>,
@@ -258,6 +306,7 @@ impl<DS: DataSpaceApi, WS: WorkflowSpaceApi> EngineRuntime<DS, WS> {
             cfg,
             workflows: HashMap::new(),
             task_index: HashMap::new(),
+            collected: HashMap::new(),
             in_doubt_marked: HashSet::new(),
             empty_outputs: HashMap::new(),
             seen_retry: HashMap::new(),
@@ -770,24 +819,91 @@ impl<DS: DataSpaceApi, WS: WorkflowSpaceApi> EngineRuntime<DS, WS> {
     /// FIX13: coleta incremental — persiste no journal os chunks de
     /// `TaskOutput` já recebidos das tasks em voo, para que o artefato não
     /// dependa de o cache reter o stream inteiro até o DONE.
+    ///
+    /// P2 (review de 2026-12-18): cada chunk é entregue UMA vez. O coletor
+    /// re-oferecia ao journal, a cada tick de 250 ms, todos os chunks que o
+    /// cache ainda retia de todas as tasks já vistas — um INSERT por chunk por
+    /// tick, para sempre, porque o `task_index` não remove tasks DONE. O
+    /// `task_index` também serve à projeção de proveniência, então quem
+    /// lembra o que já foi entregue é este coletor, não ele.
+    ///
+    /// Devolve quantos chunks entraram no journal neste tick.
     pub async fn tick_collect_outputs(&mut self) -> Result<usize, RuntimeError> {
-        let entries: Vec<(String, String, String)> = self
-            .task_index
-            .iter()
-            .map(|(t, (w, n))| (t.clone(), w.clone(), n.clone()))
-            .collect();
         let mut seen = 0usize;
-        for (task_id, wf, node) in entries {
+        // Chunks novos do tick — viram UMA transação no journal — e o estado
+        // de coleta que só passa a valer depois do commit.
+        let mut batch: Vec<(&str, &str, u32, Arc<TaskOutput>)> = Vec::new();
+        let mut pending: Vec<(&str, Vec<u32>, Option<OutputWindow>)> = Vec::new();
+        for (task_id, (wf, node)) in &self.task_index {
+            // Task já observada terminal: a janela do cache não muda mais e
+            // tudo o que ela reteve já foi entregue.
+            if self.collected.get(task_id).is_some_and(|c| c.closed) {
+                continue;
+            }
             let attempt = self
                 .workflows
-                .get(&wf)
-                .and_then(|w| w.state.nodes.get(&node))
+                .get(wf)
+                .and_then(|w| w.state.nodes.get(node))
                 .map(|p| p.active_attempt)
                 .unwrap_or(1);
-            let outputs = self.dataspace.read_task_outputs(&task_id).await?;
-            for o in outputs {
-                self.journal.append_chunk(&wf, &node, attempt, o.as_ref())?;
-                seen += 1;
+            let outputs = self.dataspace.read_task_outputs(task_id).await?;
+            let mut window: Option<OutputWindow> = None;
+            for o in &outputs {
+                window = Some(match window {
+                    None => (1, o.seq_num, o.seq_num),
+                    Some((len, lo, hi)) => (len + 1, lo.min(o.seq_num), hi.max(o.seq_num)),
+                });
+            }
+            let entry = self.collected.entry(task_id.clone()).or_default();
+            if entry.window == window {
+                continue; // a janela não mudou: nenhum chunk novo
+            }
+            // Em ordem de `seq_num` (o cache devolve ordenado, mas a entrega
+            // fora de ordem é suportada — não dependa disso) e só o que ainda
+            // não foi oferecido: merge de duas pontas sobre `offered`.
+            let mut order: Vec<usize> = (0..outputs.len()).collect();
+            if !order.is_sorted_by_key(|&i| outputs[i].seq_num) {
+                order.sort_unstable_by_key(|&i| outputs[i].seq_num);
+            }
+            let mut next = 0usize;
+            let fresh_before = batch.len();
+            for &i in &order {
+                let chunk = &outputs[i];
+                while next < entry.offered.len() && entry.offered[next] < chunk.seq_num {
+                    next += 1;
+                }
+                if entry.offered.get(next) == Some(&chunk.seq_num) {
+                    continue; // já entregue
+                }
+                batch.push((wf.as_str(), node.as_str(), attempt, Arc::clone(chunk)));
+            }
+            let offered: Vec<u32> = order.iter().map(|&i| outputs[i].seq_num).collect();
+            if batch.len() == fresh_before {
+                // A janela mudou só porque o cache despejou o menor seq: nada
+                // a persistir, o estado já pode avançar.
+                entry.offered = offered;
+                entry.window = window;
+            } else {
+                seen += batch.len() - fresh_before;
+                pending.push((task_id.as_str(), offered, window));
+            }
+        }
+        // O commit é o que custa no SQLite (ver `Journal::append_chunks`):
+        // os chunks novos do tick inteiro entram numa transação só.
+        if !batch.is_empty() {
+            self.journal.append_chunks(
+                batch
+                    .iter()
+                    .map(|(wf, node, attempt, chunk)| (*wf, *node, *attempt, chunk.as_ref())),
+            )?;
+        }
+        // O estado de coleta só avança DEPOIS do commit: se ele falhar, o
+        // `?` acima devolve o erro e o tick seguinte oferece os mesmos chunks
+        // de novo (idempotente) em vez de pulá-los.
+        for (task_id, offered, window) in pending {
+            if let Some(entry) = self.collected.get_mut(task_id) {
+                entry.offered = offered;
+                entry.window = window;
             }
         }
         Ok(seen)
@@ -804,6 +920,12 @@ impl<DS: DataSpaceApi, WS: WorkflowSpaceApi> EngineRuntime<DS, WS> {
             let Some((wf, node)) = self.task_index.get(&task_id).cloned() else {
                 continue;
             };
+            // P2 (review de 2026-12-18): terminal observado — a entrega final
+            // é dos handlers abaixo (eles próprios persistem a janela do
+            // cache); o coletor incremental não volta a olhar esta task.
+            if task.status == TS_DONE || task.status == TS_FAILED {
+                close_collected(&mut self.collected, &task_id);
+            }
             let attempt = {
                 let Some(wfr) = self.workflows.get(&wf) else {
                     continue;
@@ -818,6 +940,8 @@ impl<DS: DataSpaceApi, WS: WorkflowSpaceApi> EngineRuntime<DS, WS> {
                 continue;
             };
             if wfr.terminal {
+                // Workflow encerrado: as tasks dele não mudam mais.
+                close_collected(&mut self.collected, &task_id);
                 continue;
             }
             match task.status {
@@ -841,9 +965,11 @@ impl<DS: DataSpaceApi, WS: WorkflowSpaceApi> EngineRuntime<DS, WS> {
                     // e a montagem passa a usar o que está PERSISTIDO, não o
                     // que o cache ainda retém (o cache despeja os mais antigos
                     // acima de 8 192 chunks por task).
-                    for o in &from_cache {
-                        self.journal.append_chunk(&wf, &node, attempt, o.as_ref())?;
-                    }
+                    self.journal.append_chunks(
+                        from_cache
+                            .iter()
+                            .map(|o| (wf.as_str(), node.as_str(), attempt, o.as_ref())),
+                    )?;
                     let outputs: Vec<Arc<TaskOutput>> = self
                         .journal
                         .chunks_for(&wf, &node, attempt)?
@@ -994,6 +1120,7 @@ impl<DS: DataSpaceApi, WS: WorkflowSpaceApi> EngineRuntime<DS, WS> {
                         Ok(Some(_)) => {
                             handled += 1;
                             self.task_index.remove(&task.task_id); // nova tentativa = novo id
+                            self.collected.remove(&task.task_id);
                             self.publish_state(&wf, 3).await?;
                         }
                         Ok(None) => {
@@ -2048,6 +2175,85 @@ mod tests {
     /// processo seguinte recupera o workflow e o drain publica o que ficou
     /// pendente (at-least-once), sem republicar depois.
     #[cfg(feature = "dds")]
+    /// P2 (review de 2026-12-18): o coletor incremental re-oferecia ao
+    /// journal, a cada tick, TODOS os chunks retidos no cache de TODAS as
+    /// tasks já vistas — um INSERT por chunk por tick, para sempre. Cada
+    /// chunk passa a entrar uma vez; entrega fora de ordem segue suportada.
+    #[tokio::test]
+    async fn collect_outputs_offers_each_chunk_once() {
+        let dir = std::env::temp_dir().join(format!("wf-collect-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let ds = Arc::new(dds_dataspace::in_memory::InMemoryDataSpace::new());
+        let ws = Arc::new(dds_dataspace::workflow_space::InMemoryWorkflowSpace::new(
+            dds_dataspace::workflow_space::WorkflowSpaceLimits::default(),
+        ));
+        let journal = Journal::open(&dir).unwrap();
+        let mut rt = EngineRuntime::new(
+            ds.clone(),
+            ws,
+            journal,
+            Box::new(crate::engine::DirectTemplatePlanner),
+            RuntimeConfig::default(),
+        );
+        rt.task_index.insert("t1".into(), ("wf".into(), "a".into()));
+
+        let push = |seq: u32, content: &'static str| TaskOutput {
+            task_id: "t1".into(),
+            seq_num: seq,
+            content: content.into(),
+            ..Default::default()
+        };
+        // Fora de ordem de propósito (pool de writers).
+        for (seq, content) in [(2, "C"), (0, "A"), (1, "B")] {
+            ds.write_task_output(push(seq, content)).await.unwrap();
+        }
+        assert_eq!(rt.tick_collect_outputs().await.unwrap(), 3);
+        // Janela inalterada: nada a oferecer.
+        assert_eq!(rt.tick_collect_outputs().await.unwrap(), 0);
+        assert_eq!(rt.tick_collect_outputs().await.unwrap(), 0);
+
+        // Chunks atrasados, um deles com seq menor que o maior já visto:
+        // entram uma vez cada.
+        ds.write_task_output(push(4, "E")).await.unwrap();
+        ds.write_task_output(push(3, "D")).await.unwrap();
+        assert_eq!(rt.tick_collect_outputs().await.unwrap(), 2);
+        assert_eq!(rt.tick_collect_outputs().await.unwrap(), 0);
+        let stored: Vec<u32> = rt
+            .journal
+            .chunks_for("wf", "a", 1)
+            .unwrap()
+            .iter()
+            .map(|c| c.seq_num)
+            .collect();
+        assert_eq!(stored, [0, 1, 2, 3, 4]);
+        let collected = rt.collected.get("t1").unwrap();
+        assert_eq!(collected.offered, [0, 1, 2, 3, 4]);
+        assert!(!collected.closed);
+
+        // Task observada terminal: o coletor fecha a task e libera o que
+        // retinha, mesmo se um chunk aparecer depois (a entrega final é do
+        // handler de terminal).
+        ds.write_task(Task {
+            task_id: "t1".into(),
+            status: TS_DONE,
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+        rt.tick_watch_tasks().await.unwrap();
+        let collected = rt.collected.get("t1").unwrap();
+        assert!(collected.closed, "task DONE não foi fechada no coletor");
+        assert!(
+            collected.offered.is_empty(),
+            "o estado de coleta de uma task fechada deve sair: {:?}",
+            collected.offered
+        );
+        ds.write_task_output(push(5, "F")).await.unwrap();
+        assert_eq!(rt.tick_collect_outputs().await.unwrap(), 0);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[tokio::test]
     async fn outbox_drain_publishes_pending_state_after_recovery() {
         let dir = std::env::temp_dir().join(format!("wf-drain-test-{}", std::process::id()));
