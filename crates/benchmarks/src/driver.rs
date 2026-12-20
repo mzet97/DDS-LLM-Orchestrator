@@ -310,6 +310,33 @@ fn none_if_zero(v: u64) -> Option<u64> {
     }
 }
 
+/// P2 (review de 2026-12-18): política do SIGINT em dois estágios.
+///
+/// Com o handler de Ctrl-C instalado, o sinal deixa de matar o processo —
+/// sem um segundo estágio o operador não conseguiria interromper um dreno
+/// longo. `signal` devolve `true` a cada sinal (e `false` quando o handler
+/// falha); o 1º roda `first` (parar de submeter), o 2º roda `second` (flush
+/// e saída) e encerra. Separada do `tokio::signal` real para ser testável.
+async fn sigint_policy<S, Fut, F, Ff, X, Fx>(mut signal: S, mut first: F, mut second: X)
+where
+    S: FnMut() -> Fut,
+    Fut: std::future::Future<Output = bool>,
+    F: FnMut() -> Ff,
+    Ff: std::future::Future<Output = ()>,
+    X: FnMut() -> Fx,
+    Fx: std::future::Future<Output = ()>,
+{
+    let mut hits = 0u32;
+    while signal().await {
+        hits += 1;
+        if hits > 1 {
+            second().await;
+            return;
+        }
+        first().await;
+    }
+}
+
 /// Driver de benchmark.
 pub struct BenchmarkDriver {
     shared: Arc<Shared>,
@@ -375,7 +402,10 @@ impl BenchmarkDriver {
     /// Instala um handler de SIGINT: Ctrl+C para as submissões novas e drena
     /// as requests in-flight (melhor esforço, limitadas pelo timeout) antes
     /// do flush do JSONL — nada gravado se perde no encerramento
-    /// (REQ/T-820-13).
+    /// (REQ/T-820-13). P2 (review de 2026-12-18): um SEGUNDO Ctrl+C encerra
+    /// na hora com o flush — com o handler instalado, o sinal default do
+    /// processo está desativado e sem isso o operador não conseguia forçar
+    /// a saída de um dreno longo.
     pub async fn run(self) -> Result<RunSummary, BenchError> {
         // Handler de Ctrl+C: sinaliza cancelamento; os loops consultam o flag
         // e param de submeter. In-flight continuam até o terminal/timeout
@@ -383,12 +413,32 @@ impl BenchmarkDriver {
         let cancel_task = {
             let shared = Arc::clone(&self.shared);
             tokio::spawn(async move {
-                if tokio::signal::ctrl_c().await.is_ok() {
-                    tracing::warn!(
-                        "SIGINT recebido — parando submissões; drenando requests in-flight"
-                    );
-                    shared.cancelled.store(true, Ordering::Relaxed);
-                }
+                sigint_policy(
+                    || async { tokio::signal::ctrl_c().await.is_ok() },
+                    || {
+                        let shared = Arc::clone(&shared);
+                        async move {
+                            tracing::warn!(
+                                "SIGINT recebido — parando submissões; drenando requests in-flight (Ctrl-C de novo encerra na hora)"
+                            );
+                            shared.cancelled.store(true, Ordering::Relaxed);
+                        }
+                    },
+                    || {
+                        let shared = Arc::clone(&shared);
+                        async move {
+                            tracing::warn!(
+                                "segundo SIGINT — encerrando agora; in-flight sao descartadas e o que ja foi gravado fica"
+                            );
+                            let mut w = shared.writer.lock().await;
+                            if let Err(e) = w.flush() {
+                                tracing::warn!(error = %e, "flush ao sair falhou");
+                            }
+                            std::process::exit(130);
+                        }
+                    },
+                )
+                .await
             })
         };
 
@@ -415,6 +465,7 @@ impl BenchmarkDriver {
 
         cancel_task.abort();
 
+        // Único ponto que espera a thread do escritor (uma syscall): o fim da corrida.
         let mut w = self.shared.writer.lock().await;
         w.flush()?;
         let out_file = w.path().to_path_buf();
@@ -918,4 +969,78 @@ pub fn available_arms() -> [&'static str; 9] {
         "ucb1",
         "sw_ucb",
     ]
+}
+
+#[cfg(test)]
+mod sigint_policy_tests {
+    use super::sigint_policy;
+    use std::cell::Cell;
+
+    /// `n` sinais e depois "o handler falhou" (`false`).
+    fn signals(n: u32) -> impl FnMut() -> std::future::Ready<bool> {
+        let seen = Cell::new(0u32);
+        move || {
+            seen.set(seen.get() + 1);
+            std::future::ready(seen.get() <= n)
+        }
+    }
+
+    fn bump(cell: &Cell<u32>) {
+        cell.set(cell.get() + 1);
+    }
+
+    #[tokio::test]
+    async fn primeiro_sinal_cancela_e_o_segundo_sai() {
+        let (first, second) = (Cell::new(0u32), Cell::new(0u32));
+        sigint_policy(
+            signals(3),
+            || {
+                bump(&first);
+                async {}
+            },
+            || {
+                bump(&second);
+                async {}
+            },
+        )
+        .await;
+        // O terceiro sinal nunca é consumido: a política já saiu no segundo.
+        assert_eq!((first.get(), second.get()), (1, 1));
+    }
+
+    #[tokio::test]
+    async fn um_sinal_so_cancela_e_o_fim_do_handler_encerra_a_politica() {
+        let (first, second) = (Cell::new(0u32), Cell::new(0u32));
+        sigint_policy(
+            signals(1),
+            || {
+                bump(&first);
+                async {}
+            },
+            || {
+                bump(&second);
+                async {}
+            },
+        )
+        .await;
+        assert_eq!((first.get(), second.get()), (1, 0));
+    }
+
+    #[tokio::test]
+    async fn handler_que_falha_nao_faz_nada() {
+        let (first, second) = (Cell::new(0u32), Cell::new(0u32));
+        sigint_policy(
+            signals(0),
+            || {
+                bump(&first);
+                async {}
+            },
+            || {
+                bump(&second);
+                async {}
+            },
+        )
+        .await;
+        assert_eq!((first.get(), second.get()), (0, 0));
+    }
 }

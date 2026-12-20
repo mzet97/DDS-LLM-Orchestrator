@@ -10,6 +10,10 @@
 use std::fs::{File, OpenOptions};
 use std::io::{self, BufWriter, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use serde::Serialize;
 
@@ -81,54 +85,212 @@ pub struct RequestRecord {
 }
 
 /// Escritor JSONL com buffer (append) — paridade com `event_writer.py`.
+///
+/// P2 (review de 2026-12-18): a gravação saiu da worker thread do runtime.
+/// Cada registro era serializado e escrito sob um `tokio::sync::Mutex` dentro
+/// do laço de medição — e o `BufWriter` só toca o arquivo quando o bloco de
+/// 8 KiB enche, num `write` bloqueante. Agora uma thread dedicada é a única
+/// dona do arquivo; [`append`](Self::append) só entrega o registro e nunca
+/// bloqueia. A thread ainda descarrega o buffer a cada
+/// [`DEFAULT_FLUSH_EVERY`](Self::DEFAULT_FLUSH_EVERY) sem comando: em
+/// abort/SIGKILL a perda fica limitada a essa janela, não a tudo desde o
+/// último bloco cheio.
 pub struct JsonlWriter {
     path: PathBuf,
-    buf: BufWriter<File>,
-    written: u64,
+    /// Canal para a thread; `None` só durante o `Drop`.
+    tx: Option<mpsc::Sender<Cmd>>,
+    shared: Arc<Shared>,
+    worker: Option<std::thread::JoinHandle<()>>,
+}
+
+/// Comando para a thread do escritor (o registro vai encaixotado: o enum
+/// ficaria com 432 bytes).
+enum Cmd {
+    Append(Box<RequestRecord>),
+    /// Descarrega o buffer e avisa (o resultado vem de [`Shared::first_error`]).
+    Flush(mpsc::Sender<()>),
+}
+
+/// Estado partilhado entre o dono e a thread do escritor.
+#[derive(Default)]
+struct Shared {
+    /// Registros gravados no buffer do arquivo (contados pela thread).
+    written: AtomicU64,
+    /// Primeiro erro de gravação. Depois dele o arquivo está em estado
+    /// desconhecido e a thread para de escrever; `append`/`flush` o reportam.
+    first_error: Mutex<Option<(io::ErrorKind, String)>>,
+}
+
+impl Shared {
+    fn record_error(&self, error: io::Error, path: &Path) {
+        let mut slot = self
+            .first_error
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if slot.is_none() {
+            eprintln!("jsonl: falha ao gravar ({}): {error}", path.display());
+            *slot = Some((error.kind(), error.to_string()));
+        }
+    }
+
+    fn first_error(&self) -> io::Result<()> {
+        match self
+            .first_error
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .as_ref()
+        {
+            None => Ok(()),
+            Some((kind, message)) => Err(io::Error::new(*kind, message.clone())),
+        }
+    }
+}
+
+/// Corpo da thread: a única dona do `BufWriter<File>`.
+fn writer_loop(
+    mut buf: BufWriter<File>,
+    rx: mpsc::Receiver<Cmd>,
+    shared: Arc<Shared>,
+    flush_every: Duration,
+    path: &Path,
+) {
+    loop {
+        match rx.recv_timeout(flush_every) {
+            Ok(Cmd::Append(record)) => {
+                if shared.first_error().is_err() {
+                    continue;
+                }
+                let result = serde_json::to_writer(&mut buf, &record)
+                    .map_err(io::Error::other)
+                    .and_then(|()| buf.write_all(b"\n"));
+                match result {
+                    Ok(()) => {
+                        shared.written.fetch_add(1, Ordering::Relaxed);
+                    }
+                    Err(e) => shared.record_error(e, path),
+                }
+            }
+            Ok(Cmd::Flush(ack)) => {
+                if let Err(e) = buf.flush() {
+                    shared.record_error(e, path);
+                }
+                let _ = ack.send(());
+            }
+            // Silêncio de `flush_every`: descarrega (limita a perda em kill).
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                if let Err(e) = buf.flush() {
+                    shared.record_error(e, path);
+                }
+            }
+            // O dono saiu: grava o que ficou e encerra.
+            Err(mpsc::RecvTimeoutError::Disconnected) => break,
+        }
+    }
+    if let Err(e) = buf.flush() {
+        shared.record_error(e, path);
+    }
 }
 
 impl JsonlWriter {
+    /// Janela sem comando depois da qual a thread descarrega o buffer.
+    pub const DEFAULT_FLUSH_EVERY: Duration = Duration::from_secs(1);
+
     /// Abre (cria) o arquivo para append.
     pub fn create(path: impl AsRef<Path>) -> io::Result<Self> {
+        Self::with_flush_every(path, Self::DEFAULT_FLUSH_EVERY)
+    }
+
+    /// Como [`create`](Self::create), com a janela de descarregamento
+    /// automático explícita (testes).
+    fn with_flush_every(path: impl AsRef<Path>, flush_every: Duration) -> io::Result<Self> {
         let path = path.as_ref().to_path_buf();
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
         }
         let file = OpenOptions::new().create(true).append(true).open(&path)?;
+        let (tx, rx) = mpsc::channel::<Cmd>();
+        let shared = Arc::new(Shared::default());
+        let worker_shared = Arc::clone(&shared);
+        let worker_path = path.clone();
+        let flush_every = flush_every.max(Duration::from_millis(1));
+        let worker = std::thread::Builder::new()
+            .name("jsonl-writer".into())
+            .spawn(move || {
+                writer_loop(
+                    BufWriter::new(file),
+                    rx,
+                    worker_shared,
+                    flush_every,
+                    &worker_path,
+                )
+            })?;
         Ok(Self {
             path,
-            buf: BufWriter::new(file),
-            written: 0,
+            tx: Some(tx),
+            shared,
+            worker: Some(worker),
         })
     }
 
-    /// Grava um registro como linha JSON.
+    /// Grava um registro como linha JSON. Não bloqueia: só entrega o registro
+    /// à thread do escritor. `Err` quando uma gravação anterior já falhou
+    /// (o primeiro erro é o reportado) ou quando a thread já encerrou.
     pub fn append(&mut self, record: &RequestRecord) -> io::Result<()> {
-        serde_json::to_writer(&mut self.buf, record).map_err(io::Error::other)?;
-        self.buf.write_all(b"\n")?;
-        self.written += 1;
-        Ok(())
+        self.first_error()?;
+        let Some(tx) = &self.tx else {
+            return Err(io::Error::other("escritor JSONL já encerrado"));
+        };
+        tx.send(Cmd::Append(Box::new(record.clone())))
+            .map_err(|_| io::Error::other("thread do escritor JSONL encerrou"))
     }
 
+    /// Descarrega o buffer no arquivo e devolve o primeiro erro de gravação.
+    /// Espera a thread descarregar (uma syscall) — chamado no fim da corrida.
     pub fn flush(&mut self) -> io::Result<()> {
-        self.buf.flush()
+        let Some(tx) = &self.tx else {
+            return self.first_error();
+        };
+        let (ack_tx, ack_rx) = mpsc::channel();
+        if tx.send(Cmd::Flush(ack_tx)).is_err() {
+            return Err(io::Error::other("thread do escritor JSONL encerrou"));
+        }
+        ack_rx
+            .recv()
+            .map_err(|_| io::Error::other("thread do escritor JSONL encerrou antes do flush"))?;
+        self.first_error()
     }
 
+    /// Registros já gravados no buffer do arquivo pela thread (exato depois de
+    /// um [`flush`](Self::flush)).
     pub fn written(&self) -> u64 {
-        self.written
+        self.shared.written.load(Ordering::Relaxed)
     }
 
     pub fn path(&self) -> &Path {
         &self.path
     }
+
+    fn first_error(&self) -> io::Result<()> {
+        self.shared.first_error()
+    }
 }
 
 impl Drop for JsonlWriter {
     fn drop(&mut self) {
-        // REQ/T-820-13: o resultado do flush no drop é logado (stderr) —
-        // registros em buffer jamais são perdidos em silêncio. Nunca panica.
-        if let Err(e) = self.buf.flush() {
-            eprintln!("jsonl: flush no drop falhou ({}): {e}", self.path.display());
+        // REQ/T-820-13: fechar o canal manda a thread gravar o que ficou no
+        // buffer e descarregar antes de sair — registros em buffer jamais são
+        // perdidos em silêncio. Nunca panica.
+        drop(self.tx.take());
+        if let Some(worker) = self.worker.take() {
+            if worker.join().is_err() {
+                eprintln!(
+                    "jsonl: thread do escritor terminou em pânico; cauda pode ter sido perdida ({})",
+                    self.path.display()
+                );
+            }
+        }
+        if let Err(e) = self.first_error() {
+            eprintln!("jsonl: falha de gravação ({}): {e}", self.path.display());
         }
     }
 }
@@ -179,8 +341,8 @@ mod tests {
             let mut w = JsonlWriter::create(&path).unwrap();
             w.append(&sample()).unwrap();
             w.append(&sample()).unwrap();
-            assert_eq!(w.written(), 2);
             w.flush().unwrap();
+            assert_eq!(w.written(), 2);
         }
         let content = std::fs::read_to_string(&path).unwrap();
         let lines: Vec<&str> = content.trim().lines().collect();
@@ -232,5 +394,61 @@ mod tests {
         let rec2: RequestRecord = serde_json::from_str(&legado).unwrap();
         assert_eq!(rec2.ttfc_ms, Some(150.0));
         assert_eq!(rec2.icl_mean_ms, Some(25.0));
+    }
+
+    /// A gravação é assíncrona: `written()` só é exato depois do `flush`,
+    /// que espera a thread passar por tudo o que foi entregue.
+    #[test]
+    fn flush_espera_a_thread_e_escrita_nao_bloqueia() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("events.jsonl");
+        let mut w = JsonlWriter::create(&path).unwrap();
+        for i in 0..200 {
+            let mut rec = sample();
+            rec.trace_id = format!("t-{i}");
+            w.append(&rec).unwrap();
+        }
+        w.flush().unwrap();
+        assert_eq!(w.written(), 200);
+        drop(w);
+        assert_eq!(std::fs::read_to_string(&path).unwrap().lines().count(), 200);
+    }
+
+    /// P2: sem comando, a thread descarrega sozinha dentro da janela — em
+    /// abort/SIGKILL a perda é no máximo essa janela, não o bloco inteiro.
+    #[test]
+    fn flush_periodico_limita_a_perda_em_kill() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("events.jsonl");
+        let mut w = JsonlWriter::with_flush_every(&path, Duration::from_millis(30)).unwrap();
+        w.append(&sample()).unwrap();
+        // Nenhum flush explícito: só a janela de 30 ms.
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while std::fs::read_to_string(&path)
+            .map(|text| text.lines().count())
+            .unwrap_or(0)
+            < 1
+        {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "a thread nao descarregou sozinha"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(w.written(), 1);
+    }
+
+    /// REQ/T-820-13: o `Drop` fecha o canal e a thread grava o que ficou no
+    /// buffer (um registro curto não enche os 8 KiB do `BufWriter`).
+    #[test]
+    fn drop_descarrega_o_que_ficou_no_buffer() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("events.jsonl");
+        let mut w = JsonlWriter::with_flush_every(&path, Duration::from_secs(60)).unwrap();
+        w.append(&sample()).unwrap();
+        // Antes do drop o arquivo está vazio ou quase: o registro está no buffer.
+        drop(w);
+        let content = std::fs::read_to_string(&path).unwrap();
+        assert_eq!(content.lines().count(), 1, "registro perdido no drop");
     }
 }
