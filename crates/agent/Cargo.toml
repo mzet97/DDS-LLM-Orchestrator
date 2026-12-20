@@ -29,6 +29,9 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 dashmap = { workspace = true }
 
+[dev-dependencies]
+criterion = { version = "0.5", features = ["html_reports"] }
+
 [features]
 default = []
 dds = ["dep:cyclonedds", "dds-dataspace/dds", "dds-contract/dds"]
@@ -37,6 +40,10 @@ security = ["dds", "cyclonedds/security", "dds-dataspace/security", "dds-contrac
 [[bin]]
 name = "agent"
 path = "src/main.rs"
+
+[[bench]]
+name = "tool_loop_bench"
+harness = false
 
 [lints]
 workspace = true

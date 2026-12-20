@@ -21,6 +21,7 @@ ahash = { workspace = true }
 crossbeam-channel = { workspace = true }
 parking_lot = { workspace = true }
 tracing = { workspace = true }
+dhat = { version = "0.3", optional = true }
 
 [dev-dependencies]
 criterion = { version = "0.5", features = ["html_reports"] }
@@ -33,6 +34,7 @@ serde_json = { workspace = true }
 default = []
 dds = ["dep:cyclonedds", "dds-contract/dds"]
 security = ["dds", "cyclonedds/security", "dds-contract/security"]
+dhat-heap = ["dep:dhat"]
 
 [[bin]]
 name = "security_echo"
@@ -60,6 +62,10 @@ name = "tool_call_probe"
 required-features = ["dds"]
 
 [[example]]
+name = "dhat_cache_profile"
+required-features = ["dhat-heap"]
+
+[[example]]
 name = "waitset_backlog_probe"
 required-features = ["dds"]
 
@@ -74,6 +80,10 @@ required-features = ["dds"]
 
 [[bench]]
 name = "cache_hasher"
+harness = false
+
+[[bench]]
+name = "cache_hotpath"
 harness = false
 
 [lints]
