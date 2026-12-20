@@ -156,8 +156,7 @@ async fn main() -> anyhow::Result<()> {
         });
     }
 
-    let times: Vec<u128> = records.iter().map(|r| r.t_total_ms).collect();
-    let mut sorted = times.clone();
+    let mut sorted: Vec<u128> = records.iter().map(|r| r.t_total_ms).collect();
     sorted.sort_unstable();
     println!(
         "{{\"backend\":\"{}\",\"delay_ms\":{},\"n\":{},\"t_total_p50_ms\":{},\"t_total_p95_ms\":{},\"t_total_min_ms\":{},\"t_total_max_ms\":{}}}",

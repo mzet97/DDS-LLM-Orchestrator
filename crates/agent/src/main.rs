@@ -84,6 +84,11 @@ struct Args {
     #[arg(long)]
     max_retries: Option<u32>,
 
+    /// Timeout HTTP/turno por chamada ao modelo cloud em ms (paridade com
+    /// `--timeout-s 180.0` do driver dos baselines e `llm-gateway --timeout-ms`).
+    #[arg(long, default_value_t = 180_000)]
+    cloud_timeout_ms: u64,
+
     /// Anexa a telemetria de cada inferência cloud a um JSONL (uma linha por
     /// inferência; allowlist de campos, sem chave/prompt/conteúdo). Usado pelo
     /// coletor do driver: o journal do engine não carrega tokens nem custo.
@@ -100,6 +105,11 @@ struct Args {
     /// Teto de tempo de uma chamada de ferramenta (publicar → resultado).
     #[arg(long, default_value_t = 60_000)]
     tool_call_timeout_ms: u64,
+    /// Concorrência máxima de chamadas de ferramenta emitidas no mesmo turno
+    /// (default = 1 para paridade estrita com ToolLoopPort; >1 paraleliza
+    /// lotes preservando a ordem exata das mensagens `role=tool`).
+    #[arg(long, default_value_t = 1)]
+    tool_concurrency: usize,
     /// JSONL com uma linha por chamada de ferramenta (allowlist: sem
     /// argumentos e sem resultado).
     #[arg(long)]
@@ -463,7 +473,8 @@ async fn main() -> Result<()> {
                 base_url: args.openrouter_base_url.clone(),
                 live_requests_enabled: true,
                 ..OpenRouterConfig::default()
-            };
+            }
+            .with_timeout(std::time::Duration::from_millis(args.cloud_timeout_ms));
             if let Some(r) = args.max_retries {
                 cfg.max_retries = r;
             }
@@ -537,6 +548,7 @@ async fn main() -> Result<()> {
                     cfg: agent::tool_loop::ToolLoopConfig {
                         max_turns: args.tool_max_turns,
                         call_timeout_ms: args.tool_call_timeout_ms,
+                        tool_concurrency: args.tool_concurrency.max(1),
                     },
                     specs,
                 })?;
@@ -551,7 +563,9 @@ async fn main() -> Result<()> {
         }
         "dds-gateway" => {
             use agent::engine_dds_cloud::{DdsCloudGatewayEngine, DdsCloudTurnModel};
-            let turn_timeout = std::time::Duration::from_millis(args.tool_call_timeout_ms.max(120_000));
+            let turn_timeout = std::time::Duration::from_millis(
+                args.tool_call_timeout_ms.max(args.cloud_timeout_ms),
+            );
             #[cfg(feature = "security")]
             let mut gw_engine = if args.dds_secure {
                 let dir = args
@@ -620,6 +634,7 @@ async fn main() -> Result<()> {
                     cfg: agent::tool_loop::ToolLoopConfig {
                         max_turns: args.tool_max_turns,
                         call_timeout_ms: args.tool_call_timeout_ms,
+                        tool_concurrency: args.tool_concurrency.max(1),
                     },
                     specs,
                 })?;

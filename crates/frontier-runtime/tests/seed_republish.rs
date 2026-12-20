@@ -252,3 +252,95 @@ Audite o projeto.
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Quando o workflow atinge falha terminal (`TS_FAILED` sem retry), `run_frontier`
+/// retorna erro imediatamente com a causa, em vez de aguardar `timeout_s`.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn terminal_failure_exits_early_without_waiting_for_timeout() {
+    use dds_dataspace::api::DataSpaceApi;
+
+    let parsed = parse(
+        "---
+#qos:balanced
+---
+Audite o projeto.
+",
+    )
+    .unwrap();
+    let policy = AdminPolicy::default();
+    let request = build_request(&parsed, &policy, "req-early-fail".into(), vec![], vec![]).unwrap();
+    let now = now_ns();
+    let intent = to_intent(&request, &policy, now);
+    let decision = tag_decision(&intent, request.directives.qos_profile, now);
+    let wire_request = to_v2_request(&request, now);
+
+    let dir = journal_dir("early-fail");
+    let cfg = FrontierRunConfig {
+        journal_dir: dir.clone(),
+        planner: PlannerKind::MockV2(
+            PlanProposalV2::from_json_str(PROPOSAL_V2).expect("proposta v2 valida"),
+        ),
+        calibration_pin: Some(CALIBRATION_REVISION.to_string()),
+        catalog_path: std::path::PathBuf::from(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../config/models.openrouter.toml"
+        )),
+        timeout_s: 30,
+        expect: 1,
+        ..Default::default()
+    };
+
+    let ds = Arc::new(InMemoryDataSpace::new());
+    let ws = Arc::new(InMemoryWorkflowSpace::new(WorkflowSpaceLimits::default()));
+    let v2 = Arc::new(InMemoryWorkflowSpaceV2::new(
+        WorkflowSpaceV2Limits::default(),
+    ));
+    let v3 = Arc::new(InMemoryWorkflowSpaceV3::new(
+        WorkflowSpaceV3Limits::default(),
+    ));
+    let seed = FrontierSeed {
+        wire_request,
+        intent,
+        decision,
+        tier: TierChoice::Auto,
+    };
+
+    // Agente simulado que falha imediatamente a primeira task publicada.
+    let ds_agent = Arc::clone(&ds);
+    let agent_task = tokio::spawn(async move {
+        use futures::StreamExt;
+        let mut s = ds_agent.subscribe_tasks();
+        while let Some(task) = s.next().await {
+            if task.status == 0 {
+                let mut failed = (*task).clone();
+                failed.status = 4; // TS_FAILED
+                failed.assigned_agent = "mock-agent".into();
+                failed.finish_reason = "RC_TIMEOUT_TOTAL: simulado".into();
+                let _ = ds_agent.write_task(failed).await;
+                break;
+            }
+        }
+    });
+
+    let started = std::time::Instant::now();
+    let res = tokio::time::timeout(
+        std::time::Duration::from_secs(10),
+        run_frontier(ds, ws, v2, v3, cfg, Some(seed)),
+    )
+    .await
+    .expect("run_frontier nao deve estourar 10s quando a task falha imediatamente");
+    let elapsed = started.elapsed();
+    let _ = agent_task.await;
+
+    let err = res.expect_err("falha terminal deve retornar Err");
+    let msg = format!("{err:#}");
+    assert!(
+        msg.contains("RC_TIMEOUT_TOTAL: simulado"),
+        "mensagem de erro deve preservar finish_reason: {msg}"
+    );
+    assert!(
+        elapsed < std::time::Duration::from_secs(5),
+        "early-exit deve encerrar bem antes de timeout_s=30 (levou {elapsed:?})"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}

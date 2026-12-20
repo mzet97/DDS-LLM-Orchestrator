@@ -130,7 +130,7 @@ impl Default for FrontierRunConfig {
             model: "gpt-6-luna".into(),
             reasoning_effort: "none".into(),
             max_retries: 0,
-            timeout_ms: 60_000,
+            timeout_ms: 180_000,
             agents: vec![],
             tools: vec![],
             timeout_s: 300,
@@ -189,11 +189,11 @@ pub fn build_backend_v2(
                 );
             }
             let or_cfg = OpenRouterConfig {
-                timeout: std::time::Duration::from_millis(cfg.timeout_ms),
                 max_retries: cfg.max_retries,
                 live_requests_enabled: true,
                 ..OpenRouterConfig::default()
-            };
+            }
+            .with_timeout(std::time::Duration::from_millis(cfg.timeout_ms));
             // M1: ledger autoritativo quando configurado (fail-closed).
             // TESE_REQUIRE_LEDGER=1 torna o ledger OBRIGATÓRIO (campanha).
             if cfg.ledger_path.is_none() && std::env::var("TESE_REQUIRE_LEDGER").is_ok() {
@@ -372,6 +372,10 @@ where
     }
     let mut rt_cfg = RuntimeConfig {
         decision_policy,
+        // Proteção contra rajadas sub-milissegundo de wakeups (ex.: replay
+        // TransientLocal de tasks antigas no domínio) queimando OUTPUT_WAIT_TICKS
+        // antes de o chunk final chegar pelo tópico TaskOutput.
+        output_wait_min_elapsed: std::time::Duration::from_secs(5),
         ..Default::default()
     };
     if let Some(bytes) = cfg.max_prompt_bytes {
@@ -392,16 +396,41 @@ where
 
     // O cache de `TaskOutput` do engine só é alimentado por uma stream ativa:
     // sem este dreno, `tick_watch_tasks` lê zero outputs e os artefatos ficariam
-    // vazios (achado no braço DDS da paridade offline).
+    // vazios (achado no braço DDS da paridade offline). Além de drenar, cada
+    // amostra recebida acorda o loop principal via `Notify` imediatamente (sem
+    // esperar até 250 ms pelo próximo `tick`).
+    let output_notify = Arc::new(tokio::sync::Notify::new());
+    let output_notify_task = Arc::clone(&output_notify);
     let mut out_stream = dataspace.subscribe_task_outputs();
-    tokio::spawn(async move {
+    let out_drain_handle = tokio::spawn(async move {
         use futures::StreamExt;
-        while out_stream.next().await.is_some() {}
+        while out_stream.next().await.is_some() {
+            output_notify_task.notify_one();
+        }
     });
+    // Dreno dedicado de `Tasks` (mesmo padrão de `TaskOutput`): absorve rajadas
+    // de histórico TransientLocal no cache sem disparar O(N) iterações de
+    // `tick_scheduler`/`tick_watch_tasks` por amostra individual no `select!`.
+    let task_notify = Arc::new(tokio::sync::Notify::new());
+    let task_notify_task = Arc::clone(&task_notify);
+    let mut task_stream = dataspace.subscribe_tasks();
+    let task_drain_handle = tokio::spawn(async move {
+        use futures::StreamExt;
+        while task_stream.next().await.is_some() {
+            task_notify_task.notify_one();
+        }
+    });
+    struct AbortOnDrop(tokio::task::JoinHandle<()>);
+    impl Drop for AbortOnDrop {
+        fn drop(&mut self) {
+            self.0.abort();
+        }
+    }
+    let _out_drain_guard = AbortOnDrop(out_drain_handle);
+    let _task_drain_guard = AbortOnDrop(task_drain_handle);
 
     let mut intents = wspace.subscribe_intents();
     let mut decisions = wspace.subscribe_decisions();
-    let mut tasks = dataspace.subscribe_tasks();
     let mut approvals = v2space.subscribe_approvals();
     // intent_revision por workflow (o PlanMeta correlaciona a revisão da
     // intenção que originou o plano).
@@ -453,7 +482,17 @@ where
                 seed_done = true;
             } else if tokio::time::Instant::now() >= seed_next_at {
                 *attempts += 1;
-                seed_next_at = tokio::time::Instant::now() + std::time::Duration::from_millis(200);
+                // Backoff progressivo curto (25 → 50 → 100 → 200 ms) para
+                // admitir o workflow imediatamente após pareamento SEDP, sem
+                // pagar 200 ms fixos quando a 1ª amostra se perde no startup.
+                let delay_ms = match *attempts {
+                    1 => 25,
+                    2 => 50,
+                    3 => 100,
+                    _ => 200,
+                };
+                seed_next_at =
+                    tokio::time::Instant::now() + std::time::Duration::from_millis(delay_ms);
                 activity = true;
                 v2space.write_request(s.wire_request.clone()).await?;
                 publish_tier_directive(
@@ -533,8 +572,11 @@ where
                     }
                 }
             }
-            t = futures::StreamExt::next(&mut tasks) => {
-                if t.is_some() { activity = true; }
+            _ = task_notify.notified() => {
+                activity = true;
+            }
+            _ = output_notify.notified() => {
+                activity = true;
             }
             _ = tick.tick() => {}
         }
@@ -544,16 +586,39 @@ where
         if published + handled + in_doubt > 0 {
             activity = true;
         }
-        let finished = rt
-            .workflows_summary()
+        let summary = rt.workflows_summary();
+        let finished = summary
             .iter()
             .filter(|(_, term, fail)| *term && fail.is_none())
             .count();
+        let failed: Vec<(&str, &str)> = summary
+            .iter()
+            .filter_map(|(wf, term, fail)| {
+                if *term {
+                    fail.as_deref().map(|reason| (wf.as_str(), reason))
+                } else {
+                    None
+                }
+            })
+            .collect();
         if finished > done_count {
             done_count = finished;
         }
         if done_count >= cfg.expect {
             break;
+        }
+        if !failed.is_empty() && (finished + failed.len()) >= cfg.expect {
+            let details: Vec<String> = failed
+                .iter()
+                .map(|(wf, reason)| format!("{wf}: {reason}"))
+                .collect();
+            anyhow::bail!(
+                "workflow(s) falharam ({}/{} concluidos, {} falharam): {}",
+                done_count,
+                cfg.expect,
+                failed.len(),
+                details.join("; ")
+            );
         }
         if !activity && tokio::time::Instant::now() >= deadline {
             anyhow::bail!(

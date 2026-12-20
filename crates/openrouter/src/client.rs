@@ -476,10 +476,14 @@ impl Default for OpenRouterConfig {
         Self {
             base_url: "https://openrouter.ai/api/v1".into(),
             api_key_env: "OPENROUTER_API_KEY".into(),
-            timeout: Duration::from_millis(60_000),
+            // Paridade com `baselines/py/baselines/driver.py` (`--timeout-s 180.0`):
+            // turnos com reasoning / tool-calling no OpenRouter excedem 60 s em
+            // cenarios reais (evidencia 2026-12-18: 6/6 falhas de `agent --engine cloud`
+            // eram `RC_TIMEOUT_TOTAL` aos 60 000 ms).
+            timeout: Duration::from_millis(180_000),
             connect_timeout: Duration::from_millis(10_000),
-            first_token_timeout: Duration::from_millis(30_000),
-            idle_timeout: Duration::from_millis(30_000),
+            first_token_timeout: Duration::from_millis(90_000),
+            idle_timeout: Duration::from_millis(90_000),
             max_retries: 2,
             live_requests_enabled: false,
             http_referer: None,
@@ -487,6 +491,21 @@ impl Default for OpenRouterConfig {
             reserve_microusd_per_call: 50_000,
             max_concurrent: 4,
         }
+    }
+}
+
+impl OpenRouterConfig {
+    /// Ajusta `timeout` total e reescala `connect_timeout`, `first_token_timeout`
+    /// e `idle_timeout` de forma consistente (garantindo `<= timeout`).
+    pub fn with_timeout(mut self, total: Duration) -> Self {
+        let total = total.max(Duration::from_millis(1));
+        let half = total / 2;
+        let stream_limit = half.max(Duration::from_millis(30_000)).min(total);
+        self.timeout = total;
+        self.connect_timeout = self.connect_timeout.min(total);
+        self.first_token_timeout = stream_limit;
+        self.idle_timeout = stream_limit;
+        self
     }
 }
 
@@ -1744,9 +1763,25 @@ mod tests {
     #[test]
     fn default_timeouts_are_distinct() {
         let cfg = OpenRouterConfig::default();
+        assert_eq!(cfg.timeout, Duration::from_millis(180_000));
         assert!(cfg.connect_timeout < cfg.first_token_timeout);
         assert!(cfg.first_token_timeout <= cfg.timeout);
         assert!(cfg.idle_timeout <= cfg.timeout);
         assert!(cfg.connect_timeout > Duration::from_millis(0));
+    }
+
+    #[test]
+    fn with_timeout_scales_and_clamps_subtimeouts() {
+        let big = OpenRouterConfig::default().with_timeout(Duration::from_millis(180_000));
+        assert_eq!(big.timeout, Duration::from_millis(180_000));
+        assert_eq!(big.first_token_timeout, Duration::from_millis(90_000));
+        assert_eq!(big.idle_timeout, Duration::from_millis(90_000));
+        assert_eq!(big.connect_timeout, Duration::from_millis(10_000));
+
+        let small = OpenRouterConfig::default().with_timeout(Duration::from_millis(5_000));
+        assert_eq!(small.timeout, Duration::from_millis(5_000));
+        assert_eq!(small.first_token_timeout, Duration::from_millis(5_000));
+        assert_eq!(small.idle_timeout, Duration::from_millis(5_000));
+        assert_eq!(small.connect_timeout, Duration::from_millis(5_000));
     }
 }

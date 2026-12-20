@@ -51,6 +51,7 @@ use dds_contract::generated::orchestrator::{
     LLMInferenceError, LLMInferenceRequest, LLMInferenceResult, ServerStatus,
 };
 use futures_core::Stream;
+use std::collections::BTreeMap;
 use std::pin::Pin;
 use std::sync::Arc;
 use tokio::sync::broadcast;
@@ -81,7 +82,7 @@ pub struct InMemoryDataSpace {
     // Tópicos originais
     tasks: DashMap<String, Arc<Task>>,
     agents: DashMap<String, AgentState>,
-    outputs: DashMap<String, Vec<Arc<TaskOutput>>>,
+    outputs: DashMap<String, BTreeMap<u32, Arc<TaskOutput>>>,
     /// Contabilidade de bytes dos outputs (FIX12), espelhando o cache real.
     output_budget: cache::OutputBudget,
     task_tx: broadcast::Sender<Arc<Task>>,
@@ -359,11 +360,12 @@ impl DataSpaceApi for InMemoryDataSpace {
         // não é inserida nem entregue. A troca do mesmo `seq_num` conta
         // líquido (o dedup não pode ser barrado pelo próprio chunk).
         let chunk_bytes = cache::output_chunk_bytes(&arc);
-        let mut entry = self.outputs.entry(arc.task_id.clone()).or_default();
-        let old_bytes = entry
-            .iter()
-            .find(|o| o.seq_num == arc.seq_num)
-            .map(|o| cache::output_chunk_bytes(o));
+        let seq = arc.seq_num;
+        let mut entry = match self.outputs.get_mut(&arc.task_id) {
+            Some(existing) => existing,
+            None => self.outputs.entry(arc.task_id.clone()).or_default(),
+        };
+        let old_bytes = entry.get(&seq).map(|o| cache::output_chunk_bytes(o));
         let fits = match old_bytes {
             Some(old) => self
                 .output_budget
@@ -373,7 +375,7 @@ impl DataSpaceApi for InMemoryDataSpace {
         if !fits {
             return Ok(());
         }
-        if let Some(existing) = entry.iter_mut().find(|o| o.seq_num == arc.seq_num) {
+        if let Some(existing) = entry.get_mut(&seq) {
             if arc.emitted_at_ns >= existing.emitted_at_ns {
                 *existing = arc.clone();
                 let old = old_bytes.unwrap_or(0);
@@ -385,11 +387,12 @@ impl DataSpaceApi for InMemoryDataSpace {
             }
         } else {
             if entry.len() >= cache::MAX_CHUNKS_PER_KEY {
-                let removed = entry.remove(0);
-                self.output_budget
-                    .sub(&arc.task_id, cache::output_chunk_bytes(&removed));
+                if let Some((_, removed)) = entry.pop_first() {
+                    self.output_budget
+                        .sub(&arc.task_id, cache::output_chunk_bytes(&removed));
+                }
             }
-            entry.push(arc.clone());
+            entry.insert(seq, arc.clone());
             self.output_budget.add(&arc.task_id, chunk_bytes);
         }
         let _ = self.output_tx.send(arc);
@@ -403,7 +406,7 @@ impl DataSpaceApi for InMemoryDataSpace {
         Ok(self
             .outputs
             .get(task_id)
-            .map(|o| o.clone())
+            .map(|o| o.values().cloned().collect())
             .unwrap_or_default())
     }
 

@@ -31,10 +31,11 @@
 //!
 //! ## Semântica
 //!
-//! O transporte stdio é **serial** (um processo, uma conversa): o cliente
-//! compartilha um `tokio::sync::Mutex`, então as chamadas MCP são
-//! executadas uma a uma. O timeout (`--mcp-call-timeout-ms`, 60 s por
-//! padrão) é aplicado a cada requisição.
+//! No modo stdio (`connect_registry`), [`MultiplexedMcpClient`] divide `stdin`/`stdout`
+//! em escrita serializada de curta duração + task leitora dedicada que demultiplexa
+//! respostas JSON-RPC 2.0 por `id` via `DashMap`, eliminando head-of-line blocking
+//! entre chamadas concorrentes. O timeout (`--mcp-call-timeout-ms`, 60 s por padrão)
+//! é aplicado independentemente a cada requisição.
 
 mod client;
 mod error;
@@ -44,9 +45,10 @@ mod transport;
 pub use client::{
     connect_registry, dds_to_mcp_name, mcp_to_dds_name, registry_from_client, McpClient,
     McpServerInfo, McpTool, McpToolContent, McpToolHandler, McpToolResult, MultiplexedMcpClient,
-    DEFAULT_MCP_CALL_TIMEOUT, MCP_CLIENT_NAME, MCP_PROTOCOL_VERSION,
+    MultiplexedMcpToolHandler, DEFAULT_MCP_CALL_TIMEOUT, MCP_CLIENT_NAME, MCP_PROTOCOL_VERSION,
 };
 pub use error::McpError;
 pub use transport::{
-    McpServerConfig, McpTransport, StdioTransport, TransportRecvFuture, TransportSendFuture,
+    McpServerConfig, McpTransport, StdioReader, StdioTransport, StdioWriter, TransportRecvFuture,
+    TransportSendFuture,
 };

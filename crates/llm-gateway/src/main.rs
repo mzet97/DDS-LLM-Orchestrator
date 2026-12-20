@@ -75,8 +75,8 @@ struct Args {
     #[arg(long, default_value_t = 256)]
     cache_size: usize,
 
-    /// Timeout HTTP por chamada ao provedor (ms)
-    #[arg(long, default_value_t = 120_000)]
+    /// Timeout HTTP por chamada ao provedor (ms; paridade com `--timeout-s 180.0`)
+    #[arg(long, default_value_t = 180_000)]
     timeout_ms: u64,
 
     /// Tentativas extras em 429/5xx
@@ -161,11 +161,11 @@ async fn main() -> Result<()> {
 
     let or_cfg = OpenRouterConfig {
         base_url: args.openrouter_base_url.clone(),
-        timeout: Duration::from_millis(args.timeout_ms),
         max_retries: args.max_retries,
         live_requests_enabled: true,
         ..OpenRouterConfig::default()
-    };
+    }
+    .with_timeout(Duration::from_millis(args.timeout_ms));
 
     let client = if is_loopback {
         OpenRouterClient::with_key(or_cfg, budget, "loopback-test-key".into())

@@ -25,6 +25,21 @@ pub struct ToolLoopConfig {
     pub max_turns: u32,
     /// Teto de tempo de uma chamada de ferramenta (publicar → resultado).
     pub call_timeout_ms: u64,
+    /// Concorrência máxima ao executar múltiplas `tool_calls` retornadas no
+    /// MESMO turno (`1` = sequencial, paridade estrita com `ToolLoopPort`
+    /// Python; `> 1` = execução concorrente preservando a ordem dos índices).
+    pub tool_concurrency: usize,
+}
+
+impl ToolLoopConfig {
+    /// Construtor conveniente mantendo `tool_concurrency = 1` por padrão.
+    pub fn sequential(max_turns: u32, call_timeout_ms: u64) -> Self {
+        Self {
+            max_turns,
+            call_timeout_ms,
+            tool_concurrency: 1,
+        }
+    }
 }
 
 /// Contexto da task, repassado ao modelo a cada turno.
@@ -154,36 +169,77 @@ pub async fn run_tool_loop<M: TurnModel + ?Sized, X: ToolExecutor + ?Sized>(
                 cap_hit: false,
             });
         }
+        let tool_calls = out.tool_calls;
         messages.push(ChatMessage {
             role: "assistant".into(),
-            content: out.content.clone(),
-            tool_calls: Some(out.tool_calls.clone()),
+            content: out.content,
+            tool_calls: Some(tool_calls.clone()),
             tool_call_id: None,
         });
-        for (idx, call) in out.tool_calls.iter().enumerate() {
-            let call_id = format!("{}#t{}#c{}", ctx.request_id, turn, idx);
-            let started = std::time::Instant::now();
-            let result = executor
-                .call(&call_id, &call.function.name, &call.function.arguments)
+        let concurrency = cfg.tool_concurrency.max(1);
+        if concurrency == 1 || tool_calls.len() <= 1 {
+            for (idx, call) in tool_calls.into_iter().enumerate() {
+                let call_id = format!("{}#t{}#c{}", ctx.request_id, turn, idx);
+                let started = std::time::Instant::now();
+                let result = executor
+                    .call(&call_id, &call.function.name, &call.function.arguments)
+                    .await;
+                let duration_ms = started.elapsed().as_millis() as u64;
+                let (content, ok, error) = match result {
+                    Ok(text) => (text, true, None),
+                    Err(msg) => (format!("ERRO: {msg}"), false, Some(msg)),
+                };
+                calls.push(ToolCallRecord {
+                    call_id,
+                    tool_name: call.function.name,
+                    ok,
+                    duration_ms,
+                    error,
+                });
+                messages.push(ChatMessage {
+                    role: "tool".into(),
+                    content,
+                    tool_calls: None,
+                    tool_call_id: Some(call.id),
+                });
+            }
+        } else {
+            use futures_util::StreamExt;
+            let batch_results: Vec<_> =
+                futures_util::stream::iter(tool_calls.into_iter().enumerate().map(
+                    |(idx, call)| async move {
+                        let call_id = format!("{}#t{}#c{}", ctx.request_id, turn, idx);
+                        let started = std::time::Instant::now();
+                        let result = executor
+                            .call(&call_id, &call.function.name, &call.function.arguments)
+                            .await;
+                        let duration_ms = started.elapsed().as_millis() as u64;
+                        (call_id, call, result, duration_ms)
+                    },
+                ))
+                .buffered(concurrency)
+                .collect()
                 .await;
-            let duration_ms = started.elapsed().as_millis() as u64;
-            let (content, ok, error) = match result {
-                Ok(text) => (text, true, None),
-                Err(msg) => (format!("ERRO: {msg}"), false, Some(msg)),
-            };
-            calls.push(ToolCallRecord {
-                call_id,
-                tool_name: call.function.name.clone(),
-                ok,
-                duration_ms,
-                error,
-            });
-            messages.push(ChatMessage {
-                role: "tool".into(),
-                content,
-                tool_calls: None,
-                tool_call_id: Some(call.id.clone()),
-            });
+
+            for (call_id, call, result, duration_ms) in batch_results {
+                let (content, ok, error) = match result {
+                    Ok(text) => (text, true, None),
+                    Err(msg) => (format!("ERRO: {msg}"), false, Some(msg)),
+                };
+                calls.push(ToolCallRecord {
+                    call_id,
+                    tool_name: call.function.name,
+                    ok,
+                    duration_ms,
+                    error,
+                });
+                messages.push(ChatMessage {
+                    role: "tool".into(),
+                    content,
+                    tool_calls: None,
+                    tool_call_id: Some(call.id),
+                });
+            }
         }
     }
     // Teto de turnos atingido: em vez de FALHAR a task, um turno final SEM
@@ -483,10 +539,7 @@ mod tests {
     }
 
     fn cfg() -> ToolLoopConfig {
-        ToolLoopConfig {
-            max_turns: 4,
-            call_timeout_ms: 1_000,
-        }
+        ToolLoopConfig::sequential(4, 1_000)
     }
 
     fn ctx() -> TurnContext {
@@ -719,10 +772,7 @@ mod tests {
             },
         ]);
         let exec = RecordingExecutor::ok("ok");
-        let limit = ToolLoopConfig {
-            max_turns: 2,
-            call_timeout_ms: 1_000,
-        };
+        let limit = ToolLoopConfig::sequential(2, 1_000);
         let out = run_tool_loop(&model, &exec, &limit, &ctx(), vec![], &[])
             .await
             .expect("teto graceful nao falha");
@@ -870,5 +920,97 @@ mod tests {
     fn rejects_a_conversation_that_is_not_an_array() {
         assert!(parse_conversation("{}").is_err());
         assert!(parse_conversation("[]").is_err());
+    }
+
+    #[tokio::test]
+    async fn concurrent_tool_batch_preserves_order_and_runs_in_parallel() {
+        struct DelayedOrderedExecutor;
+        impl ToolExecutor for DelayedOrderedExecutor {
+            fn call<'a>(
+                &'a self,
+                call_id: &'a str,
+                _tool_name: &'a str,
+                arguments_json: &'a str,
+            ) -> Pin<Box<dyn Future<Output = Result<String, String>> + Send + 'a>> {
+                // Primeira chamada demora mais que a última: se não preservasse
+                // ordem, as respostas chegariam invertidas.
+                let delay_ms: u64 = if call_id.ends_with("#c0") {
+                    45
+                } else if call_id.ends_with("#c1") {
+                    30
+                } else if call_id.ends_with("#c2") {
+                    15
+                } else {
+                    5
+                };
+                let out = format!("res:{arguments_json}");
+                Box::pin(async move {
+                    tokio::time::sleep(std::time::Duration::from_millis(delay_ms)).await;
+                    Ok(out)
+                })
+            }
+        }
+
+        let model = RecordingModel::new(vec![
+            TurnOutput {
+                content: String::new(),
+                tool_calls: vec![
+                    tool_call("id_0", "filesystem_read_file", "0"),
+                    tool_call("id_1", "filesystem_read_file", "1"),
+                    tool_call("id_2", "filesystem_read_file", "2"),
+                    tool_call("id_3", "filesystem_read_file", "3"),
+                ],
+                ..Default::default()
+            },
+            TurnOutput {
+                content: "lote concluido".into(),
+                tool_calls: vec![],
+                ..Default::default()
+            },
+        ]);
+        let concurrent_cfg = ToolLoopConfig {
+            max_turns: 4,
+            call_timeout_ms: 2_000,
+            tool_concurrency: 4,
+        };
+        let started = std::time::Instant::now();
+        let out = run_tool_loop(
+            &model,
+            &DelayedOrderedExecutor,
+            &concurrent_cfg,
+            &ctx(),
+            vec![ChatMessage {
+                role: "user".into(),
+                content: "leia 4".into(),
+                ..Default::default()
+            }],
+            &[],
+        )
+        .await
+        .expect("loop ok");
+        let elapsed = started.elapsed();
+
+        assert_eq!(out.content, "lote concluido");
+        assert_eq!(out.calls.len(), 4);
+        assert_eq!(
+            out.calls
+                .iter()
+                .map(|c| c.call_id.as_str())
+                .collect::<Vec<_>>(),
+            vec![
+                "task-1#0#t0#c0",
+                "task-1#0#t0#c1",
+                "task-1#0#t0#c2",
+                "task-1#0#t0#c3"
+            ]
+        );
+        // A última mensagem vista pelo turno 1 deve ser o resultado de c3 (não c0).
+        let seen = model.seen.lock().unwrap();
+        assert_eq!(seen[1].2, "tool:res:3");
+        // Sequencial levaria >= 95 ms; concorrente leva ~45 ms (margem larga p/ CI Windows).
+        assert!(
+            elapsed < std::time::Duration::from_millis(88),
+            "esperava execucao paralela (<88ms), levou {elapsed:?}"
+        );
     }
 }

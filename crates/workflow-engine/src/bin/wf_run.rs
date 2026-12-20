@@ -71,6 +71,7 @@ async fn main() -> Result<()> {
         cfg.decision_policy.calibration_pin = Some(calibration_pin.clone());
         tracing::info!(pin = %calibration_pin, "gate de calibracao ATIVO (shadow_off com pin casando)");
     }
+    cfg.output_wait_min_elapsed = Duration::from_secs(5);
     let mut rt = EngineRuntime::new(
         Arc::clone(&dataspace),
         Arc::clone(&wspace),

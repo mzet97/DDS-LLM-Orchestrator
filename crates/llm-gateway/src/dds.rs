@@ -18,15 +18,13 @@ use dds_contract::generated::dds_llm_orchestrator::{
 };
 use dds_contract::generated::orchestrator::ServerStatus;
 use dds_contract::{cloud_inference_topics, topics};
+use dds_dataspace::dispatch::SharedWaitSet;
 use dds_dataspace::qos::profiles;
-use futures_util::StreamExt;
 
 use crate::cloud_service::CloudGatewayService;
 
 /// Serviço DDS completo do `llm-gateway`.
 pub struct LlmGatewayDds {
-    #[allow(dead_code)]
-    participant: DomainParticipant,
     service: Arc<CloudGatewayService>,
     req_reader: DataReader<CloudInferenceRequest>,
     res_writer: Arc<DataWriter<CloudInferenceResult>>,
@@ -36,6 +34,8 @@ pub struct LlmGatewayDds {
     trace_writer: Arc<DataWriter<ExecutionTraceEvent>>,
     policy_snap_reader: DataReader<SecurityPolicySnapshot>,
     policy_upd_reader: DataReader<SecurityPolicyUpdate>,
+    #[allow(dead_code)]
+    participant: DomainParticipant,
 }
 
 impl LlmGatewayDds {
@@ -146,40 +146,44 @@ impl LlmGatewayDds {
     }
 
     /// Executa o loop principal do gateway até sinal de encerramento (Ctrl-C).
+    ///
+    /// Multiplexa os 3 readers (`LLM.CloudRequest`, `Security.PolicySnapshot`,
+    /// `Security.PolicyUpdate`) em um único [`SharedWaitSet`] event-driven
+    /// (sem polling de 200 ms e usando 1 única thread de blocking-pool em vez de 3).
     pub async fn run(self, heartbeat_interval: Duration) -> Result<()> {
-        let mut req_stream = Box::pin(self.req_reader.take_aiter_timeout(200_000_000));
-        let mut snap_stream = Box::pin(self.policy_snap_reader.take_aiter_timeout(200_000_000));
-        let mut upd_stream = Box::pin(self.policy_upd_reader.take_aiter_timeout(200_000_000));
+        let shared_waitset =
+            SharedWaitSet::new(&self.participant).context("SharedWaitSet llm-gateway")?;
+        let req_reg = shared_waitset
+            .register(&self.req_reader)
+            .context("registrar req_reader no SharedWaitSet")?;
+        let snap_reg = shared_waitset
+            .register(&self.policy_snap_reader)
+            .context("registrar policy_snap_reader no SharedWaitSet")?;
+        let upd_reg = shared_waitset
+            .register(&self.policy_upd_reader)
+            .context("registrar policy_upd_reader no SharedWaitSet")?;
         let mut hb_tick = tokio::time::interval(heartbeat_interval);
 
         tracing::info!(
-            "llm-gateway DDS ativo — aguardando Security.PolicySnapshot e LLM.CloudRequest"
+            "llm-gateway DDS ativo (SharedWaitSet) — aguardando Security.PolicySnapshot e LLM.CloudRequest"
         );
 
         loop {
-            tokio::select! {
-                _ = tokio::signal::ctrl_c() => {
-                    tracing::info!("llm-gateway encerrando por Ctrl-C");
-                    break;
-                }
-                _ = hb_tick.tick() => {
-                    let st = self.service.status();
-                    let legacy = ServerStatus {
-                        server_id: st.gateway_id.clone(),
-                        slots_idle: st.slots_idle,
-                        slots_processing: st.slots_processing,
-                        model_loaded: format!("cloud:{}", st.provider),
-                        ready: st.ready,
-                    };
-                    if let Err(e) = self.status_writer.write(&st) {
-                        tracing::warn!(error = %e, "falha ao publicar LLM.ProviderStatus");
-                    }
-                    if let Err(e) = self.legacy_status_writer.write(&legacy) {
-                        tracing::warn!(error = %e, "falha ao publicar ServerStatus");
-                    }
-                }
-                batch = snap_stream.next() => {
-                    if let Some(Ok(samples)) = batch {
+            // Registra interesse ANTES de drenar (sem janela de wakeup perdido).
+            let snap_notified = snap_reg.notified();
+            let upd_notified = upd_reg.notified();
+            let req_notified = req_reg.notified();
+            tokio::pin!(snap_notified);
+            tokio::pin!(upd_notified);
+            tokio::pin!(req_notified);
+            snap_notified.as_mut().enable();
+            upd_notified.as_mut().enable();
+            req_notified.as_mut().enable();
+
+            // 1. Drena snapshots e updates de política ANTES de novas requisições.
+            loop {
+                match self.policy_snap_reader.take_async().await {
+                    Ok(samples) if !samples.is_empty() => {
                         for snap in samples {
                             match self.service.policy().ingest_snapshot(&snap) {
                                 Ok(()) => tracing::info!(
@@ -195,9 +199,17 @@ impl LlmGatewayDds {
                             }
                         }
                     }
+                    Ok(_) => break,
+                    Err(e) => {
+                        tracing::warn!(error = %e, "llm-gateway: take_async(PolicySnapshot) falhou");
+                        break;
+                    }
                 }
-                batch = upd_stream.next() => {
-                    if let Some(Ok(samples)) = batch {
+            }
+
+            loop {
+                match self.policy_upd_reader.take_async().await {
+                    Ok(samples) if !samples.is_empty() => {
                         for upd in samples {
                             match self.service.policy().ingest_update(&upd) {
                                 Ok(()) => tracing::info!(
@@ -213,9 +225,18 @@ impl LlmGatewayDds {
                             }
                         }
                     }
+                    Ok(_) => break,
+                    Err(e) => {
+                        tracing::warn!(error = %e, "llm-gateway: take_async(PolicyUpdate) falhou");
+                        break;
+                    }
                 }
-                batch = req_stream.next() => {
-                    if let Some(Ok(samples)) = batch {
+            }
+
+            // 2. Drena requisições de inferência cloud.
+            loop {
+                match self.req_reader.take_async().await {
+                    Ok(samples) if !samples.is_empty() => {
                         for req in samples {
                             let svc = Arc::clone(&self.service);
                             let res_writer = Arc::clone(&self.res_writer);
@@ -319,9 +340,45 @@ impl LlmGatewayDds {
                             });
                         }
                     }
+                    Ok(_) => break,
+                    Err(e) => {
+                        tracing::warn!(error = %e, "llm-gateway: take_async(CloudRequest) falhou");
+                        break;
+                    }
                 }
             }
+
+            // 3. Aguarda próximo evento DDS, tick de heartbeat ou Ctrl-C.
+            tokio::select! {
+                _ = tokio::signal::ctrl_c() => {
+                    tracing::info!("llm-gateway encerrando por Ctrl-C");
+                    break;
+                }
+                _ = hb_tick.tick() => {
+                    let st = self.service.status();
+                    let legacy = ServerStatus {
+                        server_id: st.gateway_id.clone(),
+                        slots_idle: st.slots_idle,
+                        slots_processing: st.slots_processing,
+                        model_loaded: format!("cloud:{}", st.provider),
+                        ready: st.ready,
+                    };
+                    if let Err(e) = self.status_writer.write(&st) {
+                        tracing::warn!(error = %e, "falha ao publicar LLM.ProviderStatus");
+                    }
+                    if let Err(e) = self.legacy_status_writer.write(&legacy) {
+                        tracing::warn!(error = %e, "falha ao publicar ServerStatus");
+                    }
+                }
+                _ = &mut snap_notified => {}
+                _ = &mut upd_notified => {}
+                _ = &mut req_notified => {}
+            }
         }
+        drop(req_reg);
+        drop(snap_reg);
+        drop(upd_reg);
+        drop(shared_waitset);
         Ok(())
     }
 }

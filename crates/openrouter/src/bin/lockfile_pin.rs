@@ -77,8 +77,8 @@ fn main() -> Result<()> {
                     "criterios: status disponivel, parametros exigidos {:?}, min_max_output {:?}; desempate por capacidade e preco; escolhido {} ({})",
                     criteria.required_parameters,
                     criteria.min_max_output_tokens,
-                    chosen.tag.clone().unwrap_or_else(|| "?".into()),
-                    chosen.provider_name.clone().unwrap_or_else(|| "?".into()),
+                    chosen.tag.as_deref().unwrap_or("?"),
+                    chosen.provider_name.as_deref().unwrap_or("?"),
                 ));
             }
             None => unpinned.push(entry.role.clone()),
@@ -95,7 +95,7 @@ fn main() -> Result<()> {
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_nanos() as u64)
             .unwrap_or(0),
-        catalog_path: catalog_path.clone(),
+        catalog_path,
         catalog_hash: catalog.hash(),
         allow_model_fallback: catalog.openrouter.allow_model_fallback,
         allow_cross_tier_fallback: catalog
@@ -119,8 +119,8 @@ fn main() -> Result<()> {
             "  {} -> {} @ {} ({})",
             e.role,
             e.resolved_id,
-            e.pinned_endpoint_tag.clone().unwrap_or_default(),
-            e.provider_slug.clone().unwrap_or_default()
+            e.pinned_endpoint_tag.as_deref().unwrap_or(""),
+            e.provider_slug.as_deref().unwrap_or("")
         );
     }
     Ok(())

@@ -246,7 +246,7 @@ impl Planner for LunaPlannerAdapterV2 {
                     tokens: outcome.output_tokens,
                     cost_microusd: outcome.cost_microusd,
                     latency_ms: outcome.latency_ms,
-                    generation_id: outcome.generation_id.clone(),
+                    generation_id: outcome.generation_id,
                 },
             );
         }

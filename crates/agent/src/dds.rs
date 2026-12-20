@@ -15,6 +15,7 @@ use crate::tool_loop::{
 };
 use crate::{Agent, AgentConfig};
 use anyhow::Result;
+use dashmap::DashMap;
 use dds_contract::generated::dds_llm_orchestrator::{Task, TaskOutput, ToolCallRequest};
 use dds_dataspace::api::DataSpaceApi;
 use dds_dataspace::writer_pool::{WriteRequest, WriterPool};
@@ -125,14 +126,35 @@ pub struct ToolRuntime {
     pub specs: Vec<ToolSpec>,
 }
 
+type ToolPendingMap = Arc<DashMap<String, tokio::sync::oneshot::Sender<ToolCallState>>>;
+
+struct ToolPendingGuard {
+    pending: ToolPendingMap,
+    call_id: String,
+}
+
+impl Drop for ToolPendingGuard {
+    fn drop(&mut self) {
+        self.pending.remove(&self.call_id);
+    }
+}
+
 /// Executor de ferramentas sobre o barramento: publica `ToolCall.Request`
-/// (SEM ownership) e faz polling da MESMA instância até um estado terminal.
+/// (SEM ownership) e aguarda o estado terminal via stream orientado a eventos
+/// (`SharedWaitSet`, sem polling fixo de 50 ms).
 pub struct DdsToolExecutor {
     space: Arc<DataSpace>,
     requester_id: String,
     timeout: Duration,
-    poll: Duration,
+    pending: ToolPendingMap,
+    watcher: tokio::task::JoinHandle<()>,
     telemetry: Option<Arc<orch_common::TraceFile>>,
+}
+
+impl Drop for DdsToolExecutor {
+    fn drop(&mut self) {
+        self.watcher.abort();
+    }
 }
 
 impl DdsToolExecutor {
@@ -142,11 +164,25 @@ impl DdsToolExecutor {
         timeout: Duration,
         telemetry: Option<Arc<orch_common::TraceFile>>,
     ) -> Self {
+        let pending: ToolPendingMap = Arc::new(DashMap::new());
+        let watcher_pending = Arc::clone(&pending);
+        let mut stream = space.subscribe_tool_calls();
+        let watcher = tokio::spawn(async move {
+            while let Some(call) = stream.next().await {
+                let state = classify_tool_call(&call);
+                if !matches!(state, ToolCallState::Pending | ToolCallState::Executing) {
+                    if let Some((_, tx)) = watcher_pending.remove(&call.call_id) {
+                        let _ = tx.send(state);
+                    }
+                }
+            }
+        });
         Self {
             space,
             requester_id,
             timeout,
-            poll: Duration::from_millis(50),
+            pending,
+            watcher,
             telemetry,
         }
     }
@@ -196,6 +232,13 @@ impl ToolExecutor for DdsToolExecutor {
                 status: 0,         // PENDING
                 ..ToolCallRequest::default()
             };
+            let (tx, rx) = tokio::sync::oneshot::channel();
+            self.pending.insert(call_id.to_string(), tx);
+            let _guard = ToolPendingGuard {
+                pending: Arc::clone(&self.pending),
+                call_id: call_id.to_string(),
+            };
+
             if let Err(e) = self.space.write_tool_call_without_ownership(call).await {
                 let msg = format!("falha ao publicar ToolCall.Request: {e}");
                 self.record(
@@ -207,61 +250,18 @@ impl ToolExecutor for DdsToolExecutor {
                 );
                 return Err(msg);
             }
-            let deadline = Instant::now() + self.timeout;
-            loop {
-                match self.space.read_tool_call_mesh(call_id) {
-                    Ok(Some(current)) => match classify_tool_call(&current) {
-                        ToolCallState::Pending | ToolCallState::Executing => {}
-                        ToolCallState::Completed(result) => {
-                            self.record(
-                                call_id,
-                                tool_name,
-                                true,
-                                started.elapsed().as_millis() as u64,
-                                None,
-                            );
-                            return Ok(result);
-                        }
-                        ToolCallState::Denied(msg) => {
-                            let msg = format!("negado: {msg}");
-                            self.record(
-                                call_id,
-                                tool_name,
-                                false,
-                                started.elapsed().as_millis() as u64,
-                                Some(&msg),
-                            );
-                            return Err(msg);
-                        }
-                        ToolCallState::Failed(msg) => {
-                            self.record(
-                                call_id,
-                                tool_name,
-                                false,
-                                started.elapsed().as_millis() as u64,
-                                Some(&msg),
-                            );
-                            return Err(msg);
-                        }
-                    },
-                    Ok(None) => {}
-                    Err(e) => {
-                        let msg = format!("falha ao ler ToolCall.Request: {e}");
-                        self.record(
-                            call_id,
-                            tool_name,
-                            false,
-                            started.elapsed().as_millis() as u64,
-                            Some(&msg),
-                        );
-                        return Err(msg);
-                    }
-                }
-                if Instant::now() >= deadline {
-                    let msg = format!(
-                        "timeout de {} ms aguardando resultado de {tool_name}",
-                        self.timeout.as_millis()
-                    );
+
+            // Checagem rápida pós-write: cobre caso raro em que a instância já
+            // estava terminal no RHC (reentrega/cache TransientLocal) antes do
+            // stream disparar.
+            let terminal = match self.space.read_tool_call_mesh(call_id) {
+                Ok(Some(current)) => match classify_tool_call(&current) {
+                    ToolCallState::Pending | ToolCallState::Executing => None,
+                    done => Some(done),
+                },
+                Ok(None) => None,
+                Err(e) => {
+                    let msg = format!("falha ao ler ToolCall.Request: {e}");
                     self.record(
                         call_id,
                         tool_name,
@@ -271,7 +271,73 @@ impl ToolExecutor for DdsToolExecutor {
                     );
                     return Err(msg);
                 }
-                tokio::time::sleep(self.poll).await;
+            };
+
+            let state = match terminal {
+                Some(done) => done,
+                None => match tokio::time::timeout(self.timeout, rx).await {
+                    Ok(Ok(done)) => done,
+                    Ok(Err(_)) => {
+                        let msg = format!("watcher de ToolCall.Request encerrado para {tool_name}");
+                        self.record(
+                            call_id,
+                            tool_name,
+                            false,
+                            started.elapsed().as_millis() as u64,
+                            Some(&msg),
+                        );
+                        return Err(msg);
+                    }
+                    Err(_) => {
+                        let msg = format!(
+                            "timeout de {} ms aguardando resultado de {tool_name}",
+                            self.timeout.as_millis()
+                        );
+                        self.record(
+                            call_id,
+                            tool_name,
+                            false,
+                            started.elapsed().as_millis() as u64,
+                            Some(&msg),
+                        );
+                        return Err(msg);
+                    }
+                },
+            };
+
+            match state {
+                ToolCallState::Completed(result) => {
+                    self.record(
+                        call_id,
+                        tool_name,
+                        true,
+                        started.elapsed().as_millis() as u64,
+                        None,
+                    );
+                    Ok(result)
+                }
+                ToolCallState::Denied(msg) => {
+                    let msg = format!("negado: {msg}");
+                    self.record(
+                        call_id,
+                        tool_name,
+                        false,
+                        started.elapsed().as_millis() as u64,
+                        Some(&msg),
+                    );
+                    Err(msg)
+                }
+                ToolCallState::Failed(msg) => {
+                    self.record(
+                        call_id,
+                        tool_name,
+                        false,
+                        started.elapsed().as_millis() as u64,
+                        Some(&msg),
+                    );
+                    Err(msg)
+                }
+                ToolCallState::Pending | ToolCallState::Executing => unreachable!(),
             }
         })
     }
