@@ -318,3 +318,63 @@ async fn api_has_no_auth_anywhere() {
         .expect("not found");
     assert_eq!(response.status(), StatusCode::NOT_FOUND);
 }
+
+/// P1-4: um handler bloqueante não pode segurar a worker thread do runtime.
+/// Com o runtime de thread única do `#[tokio::test]`, uma requisição barata
+/// só responde DURANTE a sondagem lenta dos hosts se ela estiver fora do
+/// runtime.
+#[tokio::test]
+async fn handler_bloqueante_nao_segura_o_runtime() {
+    let mut cfg = PanelConfig::from_env();
+    let dir = std::env::temp_dir().join(format!("cp-blocking-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("tmpdir");
+    // Endereços de documentação (RFC 5737): sem resposta ⇒ cada sonda espera
+    // os 2 s de `connect_timeout`.
+    let inventory = dir.join("inventory.ini");
+    std::fs::write(
+        &inventory,
+        "[teste]\nburaco1 ansible_host=203.0.113.1\nburaco2 ansible_host=203.0.113.2\nburaco3 ansible_host=203.0.113.3\n",
+    )
+    .expect("inventory");
+    cfg.ansible_inventory = inventory;
+    let app = router(Arc::new(AppState::new(Arc::new(Supervisor::new(cfg)))));
+
+    let started = std::time::Instant::now();
+    let slow = tokio::spawn({
+        let app = app.clone();
+        async move {
+            app.oneshot(
+                Request::builder()
+                    .uri("/api/vms/hosts/status")
+                    .body(Body::empty())
+                    .expect("req"),
+            )
+            .await
+            .expect("status dos hosts")
+        }
+    });
+    tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+    let fast = app
+        .oneshot(
+            Request::builder()
+                .uri("/status")
+                .body(Body::empty())
+                .expect("req"),
+        )
+        .await
+        .expect("status");
+    let fast_at = started.elapsed();
+    let slow = slow.await.expect("task");
+    let slow_at = started.elapsed();
+
+    assert_eq!(fast.status(), StatusCode::OK);
+    assert_eq!(slow.status(), StatusCode::OK);
+    // Conclusivo só se as sondas esperaram de verdade (rede sem rota padrão
+    // ou com rejeição imediata derruba as duas para o mesmo instante).
+    if slow_at >= std::time::Duration::from_secs(2) {
+        assert!(
+            fast_at < std::time::Duration::from_secs(1),
+            "a requisição barata só respondeu depois da sondagem (barata {fast_at:?}; sondagem {slow_at:?})"
+        );
+    }
+}

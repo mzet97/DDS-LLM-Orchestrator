@@ -48,11 +48,13 @@ pub(crate) fn err(status: StatusCode, message: &str) -> Response {
 
 /// Executa trabalho bloqueante fora da worker thread do runtime.
 ///
-/// P1-4 (review 2026-12-18): os handlers de `/api/vms/*` e `/api/hardware`
-/// liam arquivo e faziam sondagem TCP (2 s por host, sequencial) direto na
-/// thread do runtime — um dashboard pollando esses endpoints esgota as
-/// workers. `spawn_blocking` funciona em qualquer flavor de runtime (os
-/// testes usam `#[tokio::test]` de thread única).
+/// P1-4 (review 2026-12-18): os handlers liam arquivo, faziam sondagem TCP
+/// (2 s por host) e esperavam processo filho direto na thread do runtime —
+/// um dashboard pollando esses endpoints esgota as workers, e `/api/ansible/
+/// run` e `/api/tests/run*` (que rodam `ansible-playbook`/`pytest` até
+/// terminar) chegavam a prender uma worker por minutos. `spawn_blocking`
+/// funciona em qualquer flavor de runtime (os testes usam `#[tokio::test]`
+/// de thread única).
 pub(crate) async fn blocking<T, F>(f: F) -> Result<T, StatusCode>
 where
     F: FnOnce() -> T + Send + 'static,
@@ -62,6 +64,60 @@ where
         eprintln!("control-panel: tarefa bloqueante falhou: {e}");
         StatusCode::INTERNAL_SERVER_ERROR
     })
+}
+
+/// Falha de um handler antes de virar resposta (status + mensagem).
+///
+/// Pequena de propósito: os handlers a devolvem de dentro da tarefa
+/// bloqueante (`Result<T, HandlerError>`), e um `Response` de 128 bytes no
+/// lado do erro dispararia `clippy::result_large_err` em cada um.
+pub(crate) struct HandlerError {
+    status: StatusCode,
+    message: String,
+}
+
+impl HandlerError {
+    pub(crate) fn new(status: StatusCode, message: impl Into<String>) -> Self {
+        Self {
+            status,
+            message: message.into(),
+        }
+    }
+
+    pub(crate) fn not_found(message: impl Into<String>) -> Self {
+        Self::new(StatusCode::NOT_FOUND, message)
+    }
+
+    pub(crate) fn bad_request(message: impl Into<String>) -> Self {
+        Self::new(StatusCode::BAD_REQUEST, message)
+    }
+
+    pub(crate) fn internal(message: impl Into<String>) -> Self {
+        Self::new(StatusCode::INTERNAL_SERVER_ERROR, message)
+    }
+}
+
+impl IntoResponse for HandlerError {
+    fn into_response(self) -> Response {
+        err(self.status, &self.message)
+    }
+}
+
+/// Handler inteiro fora da worker thread: a tarefa devolve o dado (ou o erro
+/// do próprio trabalho) e a resposta é montada aqui; só a falha da tarefa em
+/// si (pânico dentro dela) vira um 500 genérico.
+pub(crate) async fn blocking_response<T, F>(f: F) -> Response
+where
+    F: FnOnce() -> Result<T, HandlerError> + Send + 'static,
+    T: IntoResponse + Send + 'static,
+{
+    match blocking(f).await {
+        Ok(handled) => handled.map_or_else(
+            <HandlerError as IntoResponse>::into_response,
+            <T as IntoResponse>::into_response,
+        ),
+        Err(status) => err(status, "falha na tarefa bloqueante"),
+    }
 }
 
 async fn index() -> Json<Value> {

@@ -1,10 +1,16 @@
 //! Handlers de servicos/catalogo/presets/dashboard/hardware.
+//!
+//! P1-4 (review 2026-12-18): todo handler que toca processo filho ou
+//! arquivo (start/stop/restart, logs, presets, dashboard) roda em
+//! `crate::server::blocking_response`, fora da worker thread do runtime.
+//! `stop_service` espera o filho sair (até 10 s) com a trava do mapa de
+//! processos segurada: na worker thread, um stop lento atrasava todas as
+//! outras requisições do painel.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use axum::extract::{Path, Query, State};
-use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use serde::Deserialize;
@@ -13,17 +19,19 @@ use serde_json::{json, Value};
 use crate::catalog::{get_service_catalog, OverrideValue};
 use crate::hardware::hardware_summary;
 use crate::presets::get_presets;
-use crate::server::{err, AppState};
+use crate::server::{AppState, HandlerError};
 
-pub(crate) async fn status_all(State(state): State<Arc<AppState>>) -> Json<Value> {
-    Json(json!(state.supervisor.list_status()))
+pub(crate) async fn status_all(State(state): State<Arc<AppState>>) -> Response {
+    let supervisor = Arc::clone(&state.supervisor);
+    crate::server::blocking_response(move || Ok(Json(json!(supervisor.list_status())))).await
 }
 
 pub(crate) async fn service_status(
     State(state): State<Arc<AppState>>,
     Path(name): Path<String>,
-) -> Json<Value> {
-    Json(json!(state.supervisor.status(&name)))
+) -> Response {
+    let supervisor = Arc::clone(&state.supervisor);
+    crate::server::blocking_response(move || Ok(Json(json!(supervisor.status(&name))))).await
 }
 
 #[derive(Deserialize, Default)]
@@ -37,35 +45,47 @@ pub(crate) async fn service_start(
     Path(name): Path<String>,
     body: Option<Json<OverridesBody>>,
 ) -> Response {
-    let catalog = get_service_catalog(state.supervisor.config());
-    let Some(definition) = catalog.get(&name) else {
-        return err(StatusCode::NOT_FOUND, "Servico nao encontrado no catalogo");
-    };
+    let supervisor = Arc::clone(&state.supervisor);
     let overrides = body.map(|Json(b)| b.overrides).unwrap_or_default();
-    match state.supervisor.start_service(definition, &overrides) {
-        Ok(status) => Json(json!(status)).into_response(),
-        Err(e) => err(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
-    }
+    crate::server::blocking_response(move || {
+        let catalog = get_service_catalog(supervisor.config());
+        let definition = catalog
+            .get(&name)
+            .ok_or_else(|| HandlerError::not_found("Servico nao encontrado no catalogo"))?;
+        supervisor
+            .start_service(definition, &overrides)
+            .map(|status| Json(json!(status)))
+            .map_err(|e| HandlerError::internal(e.to_string()))
+    })
+    .await
 }
 
 pub(crate) async fn service_stop(
     State(state): State<Arc<AppState>>,
     Path(name): Path<String>,
 ) -> Response {
-    match state.supervisor.stop_service(&name) {
-        Ok(status) => Json(json!(status)).into_response(),
-        Err(e) => err(StatusCode::NOT_FOUND, &e.to_string()),
-    }
+    let supervisor = Arc::clone(&state.supervisor);
+    crate::server::blocking_response(move || {
+        supervisor
+            .stop_service(&name)
+            .map(|status| Json(json!(status)))
+            .map_err(|e| HandlerError::not_found(e.to_string()))
+    })
+    .await
 }
 
 pub(crate) async fn service_restart(
     State(state): State<Arc<AppState>>,
     Path(name): Path<String>,
 ) -> Response {
-    match state.supervisor.restart_service(&name) {
-        Ok(status) => Json(json!(status)).into_response(),
-        Err(e) => err(StatusCode::NOT_FOUND, &e.to_string()),
-    }
+    let supervisor = Arc::clone(&state.supervisor);
+    crate::server::blocking_response(move || {
+        supervisor
+            .restart_service(&name)
+            .map(|status| Json(json!(status)))
+            .map_err(|e| HandlerError::not_found(e.to_string()))
+    })
+    .await
 }
 
 #[derive(Deserialize)]
@@ -77,23 +97,37 @@ pub(crate) async fn service_logs(
     State(state): State<Arc<AppState>>,
     Path(name): Path<String>,
     Query(q): Query<LinesQuery>,
-) -> Json<Value> {
-    Json(json!({"name": name, "lines": state.supervisor.get_logs(&name, q.lines.unwrap_or(100))}))
+) -> Response {
+    let supervisor = Arc::clone(&state.supervisor);
+    // Lê o log inteiro do serviço (pode ser grande) — fora do runtime.
+    crate::server::blocking_response(move || {
+        let lines = supervisor.get_logs(&name, q.lines.unwrap_or(100));
+        Ok(Json(json!({"name": name, "lines": lines})))
+    })
+    .await
 }
 
 pub(crate) async fn service_clear_logs(
     State(state): State<Arc<AppState>>,
     Path(name): Path<String>,
 ) -> Response {
-    match state.supervisor.clear_logs(&name) {
-        Ok(()) => Json(json!({"name": name, "cleared": true})).into_response(),
-        Err(e) => err(StatusCode::NOT_FOUND, &e.to_string()),
-    }
+    let supervisor = Arc::clone(&state.supervisor);
+    crate::server::blocking_response(move || {
+        supervisor
+            .clear_logs(&name)
+            .map_err(|e| HandlerError::not_found(e.to_string()))?;
+        Ok(Json(json!({"name": name, "cleared": true})))
+    })
+    .await
 }
 
-pub(crate) async fn stop_all(State(state): State<Arc<AppState>>) -> Json<Value> {
-    state.supervisor.stop_all();
-    Json(json!({"stopped": true}))
+pub(crate) async fn stop_all(State(state): State<Arc<AppState>>) -> Response {
+    let supervisor = Arc::clone(&state.supervisor);
+    crate::server::blocking_response(move || {
+        supervisor.stop_all();
+        Ok(Json(json!({"stopped": true})))
+    })
+    .await
 }
 
 #[derive(Deserialize)]
@@ -107,23 +141,31 @@ pub(crate) async fn agents_start(
     State(state): State<Arc<AppState>>,
     body: Option<Json<AgentsBody>>,
 ) -> Response {
-    let body = body.map(|Json(b)| b).unwrap_or(AgentsBody {
-        count: None,
-        engine: None,
-        slots: None,
-    });
-    match state.supervisor.start_agents(
-        body.count.unwrap_or(1),
-        body.engine.as_deref().unwrap_or("dds"),
-        body.slots.unwrap_or(1),
-    ) {
-        Ok(statuses) => Json(json!(statuses)).into_response(),
-        Err(e) => err(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
-    }
+    let supervisor = Arc::clone(&state.supervisor);
+    crate::server::blocking_response(move || {
+        let body = body.map(|Json(b)| b).unwrap_or(AgentsBody {
+            count: None,
+            engine: None,
+            slots: None,
+        });
+        supervisor
+            .start_agents(
+                body.count.unwrap_or(1),
+                body.engine.as_deref().unwrap_or("dds"),
+                body.slots.unwrap_or(1),
+            )
+            .map(|statuses| Json(json!(statuses)))
+            .map_err(|e| HandlerError::internal(e.to_string()))
+    })
+    .await
 }
 
-pub(crate) async fn agents_stop_all(State(state): State<Arc<AppState>>) -> Json<Value> {
-    Json(json!({"stopped": state.supervisor.stop_all_agents()}))
+pub(crate) async fn agents_stop_all(State(state): State<Arc<AppState>>) -> Response {
+    let supervisor = Arc::clone(&state.supervisor);
+    crate::server::blocking_response(move || {
+        Ok(Json(json!({"stopped": supervisor.stop_all_agents()})))
+    })
+    .await
 }
 
 pub(crate) async fn presets_list() -> Json<Value> {
@@ -137,13 +179,18 @@ pub(crate) async fn preset_apply(
     State(state): State<Arc<AppState>>,
     Path(preset_id): Path<String>,
 ) -> Response {
-    match state.supervisor.apply_preset(&preset_id) {
-        Ok(statuses) => Json(json!(statuses)).into_response(),
-        Err(e) => err(StatusCode::NOT_FOUND, &e.to_string()),
-    }
+    let supervisor = Arc::clone(&state.supervisor);
+    crate::server::blocking_response(move || {
+        supervisor
+            .apply_preset(&preset_id)
+            .map(|statuses| Json(json!(statuses)))
+            .map_err(|e| HandlerError::not_found(e.to_string()))
+    })
+    .await
 }
 
 pub(crate) async fn catalog_list(State(state): State<Arc<AppState>>) -> Json<Value> {
+    // Só monta a partir da configuração; não toca disco nem processo.
     let catalog = get_service_catalog(state.supervisor.config());
     Json(json!(catalog
         .values()
@@ -159,8 +206,9 @@ pub(crate) async fn catalog_list(State(state): State<Arc<AppState>>) -> Json<Val
         .collect::<Vec<_>>()))
 }
 
-pub(crate) async fn dashboard(State(state): State<Arc<AppState>>) -> Json<Value> {
-    Json(state.supervisor.dashboard_summary())
+pub(crate) async fn dashboard(State(state): State<Arc<AppState>>) -> Response {
+    let supervisor = Arc::clone(&state.supervisor);
+    crate::server::blocking_response(move || Ok(Json(supervisor.dashboard_summary()))).await
 }
 
 pub(crate) async fn hardware() -> Response {
