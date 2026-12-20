@@ -97,6 +97,24 @@ pub struct AgentDds {
     /// Loop de ferramentas (function calling) OPT-IN; `None` = caminho
     /// histórico de streaming, intocado.
     tools: std::sync::OnceLock<ToolRuntime>,
+    /// P2 (review de 2026-12-18): quanto [`run_until`](Self::run_until) espera
+    /// as tentativas de claim em curso depois do sinal de desligamento.
+    shutdown_grace: Duration,
+}
+
+/// Resultado de um desligamento ([`AgentDds::run_until`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ShutdownReport {
+    /// Tentativas de claim que terminaram (antes do sinal ou na carência).
+    pub finished: u32,
+    /// Tentativas de claim que entraram em pânico. Antes o `JoinHandle` era
+    /// descartado e o erro sumia sem deixar rastro.
+    pub panicked: u32,
+    /// Tentativas ainda em curso quando a carência acabou — abortadas. A task
+    /// fica `ASSIGNED`/`RUNNING` e a recuperação é do reaper do orquestrador.
+    pub aborted: u32,
+    /// Quanto o desligamento esperou as tentativas em curso.
+    pub waited: Duration,
 }
 
 /// Runtime de ferramentas do agente: modelo de turno, executor e specs.
@@ -294,6 +312,7 @@ impl AgentDds {
             deferred: std::sync::Mutex::new(Vec::new()),
             coalescing: None,
             tools: std::sync::OnceLock::new(),
+            shutdown_grace: Self::DEFAULT_SHUTDOWN_GRACE,
         })
     }
 
@@ -312,6 +331,17 @@ impl AgentDds {
     /// delta — comportamento histórico.
     pub fn with_coalescing(mut self, cfg: crate::coalesce::CoalescingConfig) -> Self {
         self.coalescing = Some(cfg);
+        self
+    }
+
+    /// Carência padrão do desligamento ([`Self::with_shutdown_grace`]).
+    pub const DEFAULT_SHUTDOWN_GRACE: Duration = Duration::from_secs(15);
+
+    /// P2 (review de 2026-12-18): quanto [`run_until`](Self::run_until) espera
+    /// as tentativas de claim em curso depois do sinal de desligamento
+    /// (default [`Self::DEFAULT_SHUTDOWN_GRACE`]).
+    pub fn with_shutdown_grace(mut self, grace: Duration) -> Self {
+        self.shutdown_grace = grace;
         self
     }
 
@@ -470,35 +500,71 @@ impl AgentDds {
     ///    (write ASSIGNED → `CONFIRM_DELAY` → readback → processa) como
     ///    task tokio independente. Várias janelas de confirmação correm em
     ///    paralelo (ver histórico no `docs/history/OPTIMIZATION_REPORT.md`).
+    ///
+    /// Nunca retorna por construção (o sinal nunca chega) — os chamadores e
+    /// testes antigos continuam válidos. O binário usa
+    /// [`run_until`](Self::run_until) com o sinal de desligamento.
     pub async fn run<E: Engine + 'static>(self: Arc<Self>, engine: Arc<E>) -> Result<()> {
+        self.run_until(engine, std::future::pending())
+            .await
+            .map(|_| ())
+    }
+
+    /// Como [`run`](Self::run), encerrando de forma limpa quando `shutdown`
+    /// resolve (Ctrl-C, SIGTERM).
+    ///
+    /// P2 (review de 2026-12-18): o `run` nunca retornava — o teardown no fim
+    /// era código inalcançável — e não havia tratamento de sinal: o processo
+    /// morria no primeiro Ctrl-C com as tasks em curso no meio, e um pânico
+    /// numa tentativa de claim sumia com o `JoinHandle` descartado.
+    ///
+    /// Ao sinal: para de reivindicar na hora e espera as tentativas em curso
+    /// até [`with_shutdown_grace`](Self::with_shutdown_grace) (default 15 s).
+    /// As que não terminarem são abortadas — a task fica `ASSIGNED`/`RUNNING`
+    /// e a recuperação é do reaper do orquestrador; um agente que está saindo
+    /// NÃO publica `FAILED`.
+    pub async fn run_until<E, S>(
+        self: Arc<Self>,
+        engine: Arc<E>,
+        shutdown: S,
+    ) -> Result<ShutdownReport>
+    where
+        E: Engine + 'static,
+        S: std::future::Future<Output = ()> + Send + 'static,
+    {
         let claim_cfg: ClaimConfig = self.agent.claim_config();
         let queue_cap = (self.agent.config.slots as usize * 4).max(16);
         let (tx, mut rx) = tokio::sync::mpsc::channel::<QueuedClaim>(queue_cap);
 
         tracing::info!(agent_id = %claim_cfg.agent_id, queue_cap, "claim loop iniciado");
 
+        // Tarefas de fundo num `JoinSet`: o fim do `run_until`, em qualquer
+        // caminho, aborta as três. Antes o handle do sweeper de diferidas era
+        // descartado e o resto só era alcançado por código morto.
+        let mut background = tokio::task::JoinSet::new();
+
         // RUST-CACHE-006: sweeper de eviction também no agente (antes só o
         // orquestrador tinha) — o cache local não cresce sem limite em
         // campanhas longas e o upsert sob pressão consegue aliviar terminais.
-        let sweeper = {
+        {
             let ds = Arc::clone(&self.dataspace);
-            tokio::spawn(async move {
+            background.spawn(async move {
                 let mut interval = tokio::time::interval(Duration::from_secs(15));
                 loop {
                     interval.tick().await;
                     ds.caches().evict_terminal_tasks(Duration::from_secs(30));
                 }
-            })
-        };
+            });
+        }
 
         // T-900 (V06): tx do sweeper ANTES da ingestão (que move o original).
         let sweeper_tx = tx.clone();
 
         // Ingestão: drena o stream DDS para a fila bounded.
-        let ingestion = {
+        {
             let this = Arc::clone(&self);
             let cfg = claim_cfg.clone();
-            tokio::spawn(async move {
+            background.spawn(async move {
                 let mut stream = Box::pin(this.dataspace.stream_tasks());
                 while let Some(task) = stream.next().await {
                     // T-820-09: point-check de claimed (sem clonar o HashSet
@@ -534,13 +600,15 @@ impl AgentDds {
                         break; // dispatcher encerrou
                     }
                 }
-            })
-        };
+            });
+        }
 
+        // T-900 (V06): sweeper de diferidas — re-checa a cada 1 s as tasks
+        // que chegaram antes de a barreira adaptativa completar.
         {
             let this = Arc::clone(&self);
             let cfg = claim_cfg.clone();
-            tokio::spawn(async move {
+            background.spawn(async move {
                 let mut interval = tokio::time::interval(Duration::from_secs(1));
                 loop {
                     interval.tick().await;
@@ -568,16 +636,101 @@ impl AgentDds {
             });
         }
 
+        // Conta uma tentativa de claim que saiu da `JoinSet`.
+        fn tally_attempt(
+            joined: Option<std::result::Result<(), tokio::task::JoinError>>,
+            finished: &mut u32,
+            panicked: &mut u32,
+        ) {
+            match joined {
+                Some(Ok(())) => *finished += 1,
+                Some(Err(e)) if e.is_panic() => {
+                    *panicked += 1;
+                    tracing::error!(error = %e, "tentativa de claim terminou em pânico");
+                }
+                Some(Err(e)) => tracing::warn!(error = %e, "tentativa de claim cancelada"),
+                None => {}
+            }
+        }
+
         // Dispatcher: 1 permit por tentativa de claim, com revalidação
-        // imediatamente antes do write de ASSIGNED.
-        while let Some(queued) = rx.recv().await {
-            let task_id = queued.task.task_id.clone();
-            // Sem `expect`: o semáforo é nosso (nunca fechado), mas o
-            // dispatcher não deve panicar se a invariante um dia cair.
-            let permit = match Arc::clone(&self.claim_permits).acquire_owned().await {
-                Ok(p) => p,
-                Err(_) => break, // semáforo fechado: encerra o dispatcher
+        // imediatamente antes do write de ASSIGNED. As tentativas vivem num
+        // `JoinSet` (pânico observado, contado, e dreno no desligamento).
+        let mut claims = tokio::task::JoinSet::new();
+        let mut finished = 0u32;
+        let mut panicked = 0u32;
+        // O sinal também vira flag: o `select!` escolhe ao acaso entre os
+        // ramos prontos — um ramo de fila/vaga pode vencer o do sinal quando
+        // os dois acordam juntos, e a checagem logo depois do `select!` é o
+        // que impede de disparar a tentativa nesse caso.
+        let stopping = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let stop_flag = std::sync::Arc::clone(&stopping);
+        let shutdown = async move {
+            shutdown.await;
+            stop_flag.store(true, std::sync::atomic::Ordering::Relaxed);
+        };
+        tokio::pin!(shutdown);
+        let requested = |stopping: &std::sync::Arc<std::sync::atomic::AtomicBool>| {
+            stopping.load(std::sync::atomic::Ordering::Relaxed)
+        };
+        // Item retirado da fila sem vaga livre fica estacionado aqui: a fila
+        // (bounded) segue segurando a pressão e o laço volta ao `select!`,
+        // onde o sinal continua sendo sondado. Esperar o permit DENTRO do
+        // ramo do `recv` pendurava o desligamento quando todas as vagas
+        // estavam com tentativas que não terminam.
+        let mut parked: Option<QueuedClaim> = None;
+        while !requested(&stopping) {
+            // Item com vaga em mãos, pronto para a revalidação — feita fora do
+            // `select!`, depois do ramo escolhido.
+            let mut ready: Option<(QueuedClaim, tokio::sync::OwnedSemaphorePermit)> = None;
+            tokio::select! {
+                () = &mut shutdown => {}
+                // Tarefa de fundo saiu: só registra — se as duas produtoras
+                // morrerem, o `rx` fecha e o laço termina logo abaixo.
+                joined = background.join_next(), if !background.is_empty() => {
+                    if let Some(Err(e)) = joined {
+                        if e.is_panic() {
+                            tracing::error!(error = %e, "tarefa de fundo do agente terminou em pânico");
+                        }
+                    }
+                }
+                joined = claims.join_next(), if !claims.is_empty() => {
+                    tally_attempt(joined, &mut finished, &mut panicked);
+                }
+                // Há item estacionado: a vaga chega por este ramo — e o sinal
+                // continua sendo sondado enquanto ela não vem.
+                permit = Arc::clone(&self.claim_permits).acquire_owned(), if parked.is_some() => {
+                    // Sem `expect`: o semáforo é nosso (nunca fechado), mas o
+                    // dispatcher não deve panicar se a invariante um dia cair.
+                    match permit {
+                        Ok(permit) => ready = parked.take().map(|queued| (queued, permit)),
+                        Err(_) => break, // semáforo fechado: encerra o dispatcher
+                    }
+                }
+                queued = rx.recv(), if parked.is_none() => {
+                    // Só acontece se a ingestão E o sweeper de diferidos
+                    // saírem (pânico nas duas). Antes o `tx` original mantinha
+                    // o `rx` vivo: o laço ficava pendurado para sempre —
+                    // agente vivo, batendo heartbeat, sem reivindicar nada.
+                    let Some(queued) = queued else {
+                        break;
+                    };
+                    match Arc::clone(&self.claim_permits).try_acquire_owned() {
+                        Ok(permit) => ready = Some((queued, permit)),
+                        Err(tokio::sync::TryAcquireError::NoPermits) => parked = Some(queued),
+                        Err(tokio::sync::TryAcquireError::Closed) => break,
+                    }
+                }
+            }
+            let Some((queued, permit)) = ready else {
+                continue;
             };
+            let task_id = queued.task.task_id.clone();
+            // O sinal pode ter chegado enquanto este item esperava a vaga: não
+            // reivindica (o permit volta com o `break`).
+            if requested(&stopping) {
+                break;
+            }
 
             // Revalidação com estado FRESCO DO MESH (O-2/RUST-CLAIM-012): o
             // CACHE da aplicação é alimentado pelo stream de ingestão, que
@@ -627,15 +780,61 @@ impl AgentDds {
             let this = Arc::clone(&self);
             let engine = Arc::clone(&engine);
             let claim_cfg = claim_cfg.clone();
-            tokio::spawn(async move {
+            claims.spawn(async move {
                 this.attempt_claim_and_process(Arc::new(fresh), &claim_cfg, &*engine, permit)
                     .await;
             });
         }
 
-        ingestion.abort();
-        sweeper.abort();
-        Ok(())
+        if requested(&stopping) {
+            tracing::info!(
+                in_flight = claims.len(),
+                grace_secs = self.shutdown_grace.as_secs_f64(),
+                "desligamento: não reivindica mais; aguardando as tentativas em curso"
+            );
+        }
+        // Dreno: espera as tentativas em curso até a carência; as que não
+        // terminarem são abortadas (o guard RAII do slot é liberado no Drop).
+        let wait_started = Instant::now();
+        let deadline = tokio::time::Instant::now() + self.shutdown_grace;
+        let mut aborted = 0u32;
+        while !claims.is_empty() {
+            match tokio::time::timeout_at(deadline, claims.join_next()).await {
+                Ok(joined) => tally_attempt(joined, &mut finished, &mut panicked),
+                Err(_elapsed) => {
+                    aborted = u32::try_from(claims.len()).unwrap_or(u32::MAX);
+                    claims.abort_all();
+                    while let Some(joined) = claims.join_next().await {
+                        tally_attempt(Some(joined), &mut finished, &mut panicked);
+                    }
+                    break;
+                }
+            }
+        }
+        background.abort_all();
+        while background.join_next().await.is_some() {}
+
+        let report = ShutdownReport {
+            finished,
+            panicked,
+            aborted,
+            waited: wait_started.elapsed(),
+        };
+        if !requested(&stopping) {
+            // As duas produtoras saíram sem sinal: sair do processo deixa o
+            // supervisor reiniciar o agente (antes: zombie para sempre).
+            anyhow::bail!(
+                "ingestão do stream de tasks encerrou sem sinal de desligamento: {report:?}"
+            );
+        }
+        tracing::info!(
+            finished,
+            panicked,
+            aborted,
+            waited_ms = report.waited.as_millis() as u64,
+            "agente encerrado"
+        );
+        Ok(report)
     }
 
     /// Uma tentativa de claim completa: claim otimista → readback de

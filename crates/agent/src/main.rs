@@ -166,6 +166,13 @@ struct Args {
     /// Janela máxima sem flush (ms).
     #[arg(long, default_value_t = 25)]
     coalesce_flush_ms: u64,
+
+    /// P2 (review de 2026-12-18): ao receber Ctrl-C (ou SIGTERM, no Unix),
+    /// quanto esperar as tasks em curso antes de sair (s). No fim do prazo
+    /// elas são abortadas e ficam para o reaper do orchestrator; um segundo
+    /// sinal encerra na hora.
+    #[arg(long, default_value_t = 15)]
+    shutdown_grace_secs: u64,
 }
 
 /// Restrição de provedor EFETIVA: o default acompanha o engine e a
@@ -192,6 +199,85 @@ fn parse_specialization(s: &str) -> Specialization {
         "embedding" => Specialization::Embedding,
         "transcription" => Specialization::Transcription,
         _ => Specialization::Text,
+    }
+}
+
+/// P2 (review de 2026-12-18): o agente encerra de forma limpa. O laço de
+/// claims nunca retornava e não havia handler de sinal: o processo morria no
+/// primeiro Ctrl-C com as tasks em curso no meio. Agora o 1º sinal (Ctrl-C
+/// ou, no Unix, SIGTERM) para os claims e drena com a carência de
+/// `--shutdown-grace-secs`; o 2º encerra na hora (exit 130) — com o handler
+/// instalado, um Ctrl-C adicional não faria nada.
+#[cfg(feature = "dds")]
+async fn run_until_shutdown<E: agent::engine::Engine + 'static>(
+    runtime: Arc<agent::dds::AgentDds>,
+    engine: Arc<E>,
+) -> Result<()> {
+    let shutdown = shutdown_watcher();
+    let report = runtime
+        .run_until(engine, async move {
+            let _ = shutdown.await;
+        })
+        .await?;
+    if report.aborted > 0 {
+        tracing::warn!(
+            aborted = report.aborted,
+            "tentativas abortadas no fim da carência; ficam ASSIGNED/RUNNING para o reaper do orchestrator"
+        );
+    }
+    Ok(())
+}
+
+/// 1º sinal resolve o receiver (o laço para de reivindicar e drena); 2º
+/// encerra o processo na hora.
+#[cfg(feature = "dds")]
+fn shutdown_watcher() -> tokio::sync::oneshot::Receiver<()> {
+    let (first_tx, first_rx) = tokio::sync::oneshot::channel();
+    tokio::spawn(async move {
+        shutdown_signal().await;
+        // O laço já tinha terminado sozinho (erro de boot, producers mortos):
+        // não há mais ninguém esperando o sinal.
+        if first_tx.send(()).is_err() {
+            return;
+        }
+        shutdown_signal().await;
+        tracing::warn!(
+            "segundo sinal de desligamento — encerrando agora; tasks em curso ficam para o reaper do orchestrator"
+        );
+        std::process::exit(130);
+    });
+    first_rx
+}
+
+/// Resolve no primeiro sinal de desligamento: Ctrl-C em qualquer SO; SIGTERM
+/// onde existe. Handler que não instala é logado e vira espera eterna (nunca
+/// um desligamento por engano).
+#[cfg(feature = "dds")]
+async fn shutdown_signal() {
+    let ctrl_c = async {
+        if let Err(e) = tokio::signal::ctrl_c().await {
+            tracing::error!(error = %e, "handler de Ctrl-C falhou; só SIGTERM encerra o agente");
+            std::future::pending::<()>().await;
+        }
+    };
+    #[cfg(unix)]
+    let terminate = async {
+        use tokio::signal::unix::{signal, SignalKind};
+        match signal(SignalKind::terminate()) {
+            Ok(mut sig) => {
+                sig.recv().await;
+            }
+            Err(e) => {
+                tracing::error!(error = %e, "handler de SIGTERM falhou; só Ctrl-C encerra o agente");
+                std::future::pending::<()>().await;
+            }
+        }
+    };
+    #[cfg(not(unix))]
+    let terminate = std::future::pending::<()>();
+    tokio::select! {
+        () = ctrl_c => tracing::info!("Ctrl-C recebido: parando de reivindicar tasks"),
+        () = terminate => tracing::info!("SIGTERM recebido: parando de reivindicar tasks"),
     }
 }
 
@@ -294,11 +380,14 @@ async fn main() -> Result<()> {
         } else {
             None
         };
-        Ok(with_coalescing(AgentDds::new_with_security(cfg, security)?))
+        Ok(with_coalescing(AgentDds::new_with_security(cfg, security)?)
+            .with_shutdown_grace(std::time::Duration::from_secs(args.shutdown_grace_secs)))
     };
     #[cfg(not(feature = "security"))]
-    let build_runtime =
-        |cfg: AgentConfig| -> Result<AgentDds> { Ok(with_coalescing(AgentDds::new(cfg)?)) };
+    let build_runtime = |cfg: AgentConfig| -> Result<AgentDds> {
+        Ok(with_coalescing(AgentDds::new(cfg)?)
+            .with_shutdown_grace(std::time::Duration::from_secs(args.shutdown_grace_secs)))
+    };
 
     // T-900-M3-02: modo adaptativo OPT-IN — barreira + feeders + auto-anúncio.
     // Com `--adaptive` o runtime leva a barreira; sem, é o runtime base. Só UM
@@ -355,7 +444,7 @@ async fn main() -> Result<()> {
     match args.engine.as_str() {
         "mock" => {
             let engine = Arc::new(MockEngine::new("chunk", 5, 50));
-            runtime.run(engine).await?;
+            run_until_shutdown(runtime, engine).await?;
         }
         "cloud" => {
             use agent::engine_cloud::CloudEngine;
@@ -458,7 +547,7 @@ async fn main() -> Result<()> {
                 );
             }
 
-            runtime.run(engine).await?;
+            run_until_shutdown(runtime, engine).await?;
         }
         "dds-gateway" => {
             use agent::engine_dds_cloud::{DdsCloudGatewayEngine, DdsCloudTurnModel};
@@ -545,7 +634,7 @@ async fn main() -> Result<()> {
                 );
             }
 
-            runtime.run(gw_engine).await?;
+            run_until_shutdown(runtime, gw_engine).await?;
         }
         "http" => {
             use agent::engine_http::HttpEngine;
@@ -559,7 +648,7 @@ async fn main() -> Result<()> {
                 anyhow::bail!("engine http é local-only; use o engine cloud");
             }
             let engine = Arc::new(HttpEngine::new(&args.llama_url)?);
-            runtime.run(engine).await?;
+            run_until_shutdown(runtime, engine).await?;
         }
         "dds" => {
             if !args.allow_local_inference {
@@ -573,7 +662,7 @@ async fn main() -> Result<()> {
                 args.agent_id,
                 provider_constraint,
             )?);
-            runtime.run(engine).await?;
+            run_until_shutdown(runtime, engine).await?;
         }
         other => anyhow::bail!(
             "--engine inválido: '{other}' (valores válidos: dds-gateway | cloud | dds | http | mock)"
