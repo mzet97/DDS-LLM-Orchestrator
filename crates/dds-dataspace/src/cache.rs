@@ -504,27 +504,27 @@ impl TopicCaches {
     /// rejeitou a amostra (não legível via `outputs_of`; T-820-06).
     pub fn push_output(&self, output: TaskOutput) -> (ArcTaskOutput, bool) {
         let arc = Arc::new(output);
-        // Cap de CHAVES antes de qualquer guard de shard: `cache_accepts_key`
-        // chama `len()`, que trava todos os shards e não pode rodar com um
-        // guard vivo (deadlock).
-        if !cache_accepts_key(&self.outputs, &arc.task_id) {
-            return (self.reject(arc), false);
-        }
         let chunk_bytes = output_chunk_bytes(&arc);
-        // P1-9 (review 2026-12-18): o `or_default()` inseria a chave VAZIA antes
-        // do orçamento decidir — um primeiro chunk rejeitado deixava a chave
-        // ocupando vaga no cap. Agora a chave só nasce no ramo em que o orçamento
-        // aprova.
+        // P1-9 (review 2026-12-18), em duas partes.
         //
-        // A chave só é clonada quando ela é NOVA (uma vez por task). O `entry()`
-        // do DashMap exige a chave por valor; usá-lo em todo chunk alocava e
-        // liberava um `String` por chunk (16 B por chunk no perfil DHAT). No
-        // caminho quente a chave é emprestada, com `get_mut`.
-        let accepted = match self.outputs.get_mut(&arc.task_id) {
-            Some(mut entry) => {
-                Self::push_output_into(&mut entry, &arc, chunk_bytes, &self.output_budget)
+        // (1) Chave já conhecida — todo chunk depois do primeiro de cada task:
+        // uma única aquisição de shard, com a chave EMPRESTADA. O cap de chaves
+        // não precisa ser consultado (a chave já conta nele), e o `entry()` do
+        // DashMap exige a chave por valor: usá-lo em todo chunk alocava e
+        // liberava um `String` por chunk (16 B por chunk no perfil DHAT).
+        //
+        // (2) Chave NOVA (uma vez por task): o cap (`cache_accepts_key` chama
+        // `len()`, que trava todos os shards — não pode rodar com guard vivo) e
+        // o orçamento decidem ANTES de a chave nascer; o `or_default()` antigo
+        // inseria a chave VAZIA e um primeiro chunk rejeitado ficava ocupando
+        // vaga no cap.
+        let accepted = if let Some(mut entry) = self.outputs.get_mut(&arc.task_id) {
+            Self::push_output_into(&mut entry, &arc, chunk_bytes, &self.output_budget)
+        } else {
+            if !cache_accepts_key(&self.outputs, &arc.task_id) {
+                return (self.reject(arc), false);
             }
-            None => match self.outputs.entry(arc.task_id.clone()) {
+            match self.outputs.entry(arc.task_id.clone()) {
                 // Outra thread inseriu a chave entre o `get_mut` e o `entry`.
                 Entry::Occupied(mut occupied) => Self::push_output_into(
                     occupied.get_mut(),
@@ -543,7 +543,7 @@ impl TopicCaches {
                         true
                     }
                 }
-            },
+            }
         };
         if !accepted {
             // Os guards de shard já foram soltos (fim do braço): a rejeição mexe
