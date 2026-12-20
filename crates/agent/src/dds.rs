@@ -8,11 +8,11 @@
 
 use crate::claim::{self, ClaimConfig};
 use crate::engine::{Chunk, Engine, EngineError, InferRequest};
+use crate::heartbeat::SlotGuard;
 use crate::tool_loop::{
     classify_tool_call, ToolCallState, ToolExecutor, ToolLoopConfig, ToolSpec, TurnContext,
     TurnModel,
 };
-use crate::heartbeat::SlotGuard;
 use crate::{Agent, AgentConfig};
 use anyhow::Result;
 use dds_contract::generated::dds_llm_orchestrator::{Task, TaskOutput, ToolCallRequest};
@@ -182,7 +182,8 @@ impl ToolExecutor for DdsToolExecutor {
         call_id: &'a str,
         tool_name: &'a str,
         arguments_json: &'a str,
-    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<String, String>> + Send + 'a>> {
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<String, String>> + Send + 'a>>
+    {
         Box::pin(async move {
             let started = Instant::now();
             let call = ToolCallRequest {
@@ -359,8 +360,8 @@ impl AgentDds {
         task: &Task,
         request_id: &str,
     ) -> std::result::Result<Chunk, String> {
-        let messages = crate::tool_loop::parse_conversation(&task.messages_json)
-            .map_err(|e| e.to_string())?;
+        let messages =
+            crate::tool_loop::parse_conversation(&task.messages_json).map_err(|e| e.to_string())?;
         let defs: Vec<openrouter::ToolDefinition> =
             rt.specs.iter().map(|s| s.definition()).collect();
         let ctx = TurnContext {
@@ -1003,9 +1004,9 @@ impl AgentDds {
                 Ok(chunk) => Box::pin(futures_util::stream::iter(vec![Ok(chunk)])),
                 Err(e) => {
                     failed = Some(e);
-                    Box::pin(futures_util::stream::iter(
-                        Vec::<std::result::Result<Chunk, EngineError>>::new(),
-                    ))
+                    Box::pin(futures_util::stream::iter(Vec::<
+                        std::result::Result<Chunk, EngineError>,
+                    >::new()))
                 }
             },
             None => engine.infer_stream(req),

@@ -100,9 +100,7 @@ async fn main() -> Result<()> {
                 intent_file = Some(PathBuf::from(next_arg(&mut args, "--intent-file")))
             }
             "--agents" => agents_file = Some(PathBuf::from(next_arg(&mut args, "--agents"))),
-            "--tools-file" => {
-                tools_file = Some(PathBuf::from(next_arg(&mut args, "--tools-file")))
-            }
+            "--tools-file" => tools_file = Some(PathBuf::from(next_arg(&mut args, "--tools-file"))),
             "--calibration-pin" => {
                 cfg.calibration_pin = Some(next_arg(&mut args, "--calibration-pin"))
             }

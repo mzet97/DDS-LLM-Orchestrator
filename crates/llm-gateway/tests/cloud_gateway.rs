@@ -174,7 +174,10 @@ async fn gateway_is_fail_closed_without_policy_snapshot() {
     let policy = Arc::new(DistributedPolicy::default());
     let svc = CloudGatewayService::new(CloudGatewayConfig::default(), provider.clone(), policy);
 
-    assert!(!svc.status().ready, "sem policy snapshot, ready deve ser false");
+    assert!(
+        !svc.status().ready,
+        "sem policy snapshot, ready deve ser false"
+    );
 
     let mut chunks = Vec::new();
     let err = svc
@@ -297,8 +300,14 @@ async fn gateway_caches_deterministic_non_tool_calls_and_opens_circuit_on_5xx() 
         policy2,
     );
 
-    assert!(svc2.handle_request(&base_req(), &mut |_| Ok(())).await.is_err());
-    assert!(svc2.handle_request(&base_req(), &mut |_| Ok(())).await.is_err());
+    assert!(svc2
+        .handle_request(&base_req(), &mut |_| Ok(()))
+        .await
+        .is_err());
+    assert!(svc2
+        .handle_request(&base_req(), &mut |_| Ok(()))
+        .await
+        .is_err());
     let third = svc2
         .handle_request(&base_req(), &mut |_| Ok(()))
         .await

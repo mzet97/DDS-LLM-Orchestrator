@@ -106,7 +106,11 @@ struct Args {
     tool_telemetry_jsonl: Option<String>,
 
     /// URL HTTP do backend determinístico offline (det-responder; alias legado: --llama-url)
-    #[arg(long, alias = "deterministic-url", default_value = "http://localhost:8082")]
+    #[arg(
+        long,
+        alias = "deterministic-url",
+        default_value = "http://localhost:8082"
+    )]
     llama_url: String,
 
     /// Restrição de claim: só aceita tasks cujo `target_agent` comece com este

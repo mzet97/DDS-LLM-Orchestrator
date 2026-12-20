@@ -193,7 +193,8 @@ impl TurnModel for CloudTurnModel {
         messages: &'a [ChatMessage],
         tools: &'a [ToolDefinition],
         turn_index: u32,
-    ) -> Pin<Box<dyn std::future::Future<Output = Result<TurnOutput, EngineError>> + Send + 'a>> {
+    ) -> Pin<Box<dyn std::future::Future<Output = Result<TurnOutput, EngineError>> + Send + 'a>>
+    {
         Box::pin(async move {
             let req = Self::build_request(ctx, messages, tools);
             let turn_id = format!("{}#t{}", ctx.request_id, turn_index);
@@ -802,7 +803,10 @@ mod tests {
             },
         }];
 
-        let out = model.turn(&ctx, &messages, &tools, 0).await.expect("turno ok");
+        let out = model
+            .turn(&ctx, &messages, &tools, 0)
+            .await
+            .expect("turno ok");
         assert!(out.content.is_empty());
         assert_eq!(out.tool_calls.len(), 1);
         assert_eq!(out.tool_calls[0].function.name, "filesystem_read_file");

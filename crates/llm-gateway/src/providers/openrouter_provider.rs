@@ -137,7 +137,9 @@ impl OpenRouterCloudProvider {
             OpenRouterError::LiveDisabled => (403, "live_disabled", false),
             OpenRouterError::Auth(c) => (i32::from(*c), "auth", false),
             OpenRouterError::RateLimit { .. } => (429, "rate_limited", true),
-            OpenRouterError::Provider { status, .. } => (i32::from(*status), "upstream_server", true),
+            OpenRouterError::Provider { status, .. } => {
+                (i32::from(*status), "upstream_server", true)
+            }
             OpenRouterError::Timeout(_)
             | OpenRouterError::ConnectTimeout(_)
             | OpenRouterError::FirstTokenTimeout(_)
@@ -147,7 +149,9 @@ impl OpenRouterCloudProvider {
                 (402, "budget_exceeded", false)
             }
             OpenRouterError::Ledger(_) => (402, "ledger_denied", false),
-            OpenRouterError::BadRequest { status, .. } => (i32::from(*status), "bad_request", false),
+            OpenRouterError::BadRequest { status, .. } => {
+                (i32::from(*status), "bad_request", false)
+            }
             OpenRouterError::Refusal => (422, "refusal", false),
             OpenRouterError::LengthCut => (422, "truncated", false),
             OpenRouterError::StreamCut(_) => (502, "stream_cut", true),
@@ -294,8 +298,7 @@ impl CloudInferenceProvider for OpenRouterCloudProvider {
 
             let cost = resp.usage.cost_microusd;
             let tokens_prompt = u32::try_from(resp.usage.prompt_tokens).unwrap_or(u32::MAX);
-            let tokens_completion =
-                u32::try_from(resp.usage.completion_tokens).unwrap_or(u32::MAX);
+            let tokens_completion = u32::try_from(resp.usage.completion_tokens).unwrap_or(u32::MAX);
             let cost_microusd = cost.unwrap_or(0);
             let cost_known = cost.is_some();
 
@@ -310,9 +313,7 @@ impl CloudInferenceProvider for OpenRouterCloudProvider {
                     !resp.tool_calls.is_empty(),
                 ),
                 model_used: resp.model,
-                provider_used: resp
-                    .provider
-                    .unwrap_or_else(|| self.provider_label.clone()),
+                provider_used: resp.provider.unwrap_or_else(|| self.provider_label.clone()),
                 generation_id: resp.id,
                 tokens_prompt,
                 tokens_completion,

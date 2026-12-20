@@ -10,7 +10,10 @@ use clap::Parser;
 use std::path::PathBuf;
 
 #[derive(Parser, Debug)]
-#[command(name = "llm-gateway", about = "DDS Cloud Inference Plane Gateway (Rust)")]
+#[command(
+    name = "llm-gateway",
+    about = "DDS Cloud Inference Plane Gateway (Rust)"
+)]
 struct Args {
     /// Identificador deste gateway no domínio DDS
     #[arg(long, default_value = "llm-gateway-01")]
@@ -127,8 +130,8 @@ async fn main() -> Result<()> {
         }
         let raw = std::fs::read_to_string(&args.catalog)
             .with_context(|| format!("catalogo ausente: {}", args.catalog.display()))?;
-        let catalog = ModelCatalog::from_toml(&raw)
-            .map_err(|e| anyhow::anyhow!("catalogo invalido: {e}"))?;
+        let catalog =
+            ModelCatalog::from_toml(&raw).map_err(|e| anyhow::anyhow!("catalogo invalido: {e}"))?;
         if !catalog.openrouter.live_requests_enabled {
             anyhow::bail!(
                 "RECUSADO: openrouter.live_requests_enabled = false no catalogo {}",
@@ -189,10 +192,9 @@ async fn main() -> Result<()> {
     #[cfg(feature = "security")]
     let dds_gw = {
         if args.dds_secure {
-            let dir = args
-                .dds_security_dir
-                .as_deref()
-                .ok_or_else(|| anyhow::anyhow!("--dds-security-dir obrigatorio com --dds-secure"))?;
+            let dir = args.dds_security_dir.as_deref().ok_or_else(|| {
+                anyhow::anyhow!("--dds-security-dir obrigatorio com --dds-secure")
+            })?;
             let p = |name: &str| dir.join(name).to_string_lossy().into_owned();
             let sec = dds_dataspace::SecurityConfig::new()
                 .identity_ca(p("identity_ca_cert.pem"))

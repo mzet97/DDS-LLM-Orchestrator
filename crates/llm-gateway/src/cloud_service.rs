@@ -171,8 +171,7 @@ impl CloudGatewayService {
             HealthStatus::Degraded => "half_open",
             HealthStatus::Unavailable => "open",
         };
-        let ready =
-            self.policy.active_version().is_some() && health != HealthStatus::Unavailable;
+        let ready = self.policy.active_version().is_some() && health != HealthStatus::Unavailable;
         CloudProviderStatus {
             gateway_id: self.gateway_id.clone(),
             provider: self.provider.provider_name().to_string(),
@@ -193,10 +192,16 @@ impl CloudGatewayService {
         self.metrics.total_requests.fetch_add(1, Ordering::Relaxed);
 
         // 1. Constraint: o Cloud Inference Plane só atende CLOUD_ONLY ou ANY.
-        let constraint =
-            ProviderConstraint::try_from(request.provider_constraint.as_str()).map_err(|e| {
+        let constraint = ProviderConstraint::try_from(request.provider_constraint.as_str())
+            .map_err(|e| {
                 self.metrics.errors.fetch_add(1, Ordering::Relaxed);
-                self.gw_error(&request.request_id, 400, "invalid_constraint", &e.to_string(), false)
+                self.gw_error(
+                    &request.request_id,
+                    400,
+                    "invalid_constraint",
+                    &e.to_string(),
+                    false,
+                )
             })?;
         if constraint == ProviderConstraint::LocalOnly {
             self.metrics.errors.fetch_add(1, Ordering::Relaxed);

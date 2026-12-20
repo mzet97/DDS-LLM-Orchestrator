@@ -1270,7 +1270,11 @@ fn parse_tool_call(v: &Value) -> Option<ToolCall> {
         None => String::new(),
     };
     Some(ToolCall {
-        id: v.get("id").and_then(|i| i.as_str()).unwrap_or("").to_string(),
+        id: v
+            .get("id")
+            .and_then(|i| i.as_str())
+            .unwrap_or("")
+            .to_string(),
         kind: v
             .get("type")
             .and_then(|t| t.as_str())
@@ -1543,7 +1547,9 @@ mod tests {
         })
         .to_string();
         assert_eq!(
-            parse_chat_response_lenient(&null, &body("m")).unwrap_err().code(),
+            parse_chat_response_lenient(&null, &body("m"))
+                .unwrap_err()
+                .code(),
             "RC_NULL_CONTENT"
         );
     }

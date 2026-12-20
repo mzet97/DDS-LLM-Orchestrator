@@ -145,7 +145,9 @@ fn llm_gateway(cfg: &PanelConfig) -> ServiceDefinition {
     ServiceDefinition {
         name: "llm_gateway".into(),
         display_name: "LLM Gateway (Cloud DDS)".into(),
-        description: "Fronteira DDS -> provedores cloud (OpenRouter) com governanca fail-closed e ledger.".into(),
+        description:
+            "Fronteira DDS -> provedores cloud (OpenRouter) com governanca fail-closed e ledger."
+                .into(),
         category: "cloud_inference".into(),
         command: vec![
             bin("llm-gateway", "CP_LLM_GATEWAY_BIN"),
@@ -168,7 +170,8 @@ fn policy_engine(cfg: &PanelConfig) -> ServiceDefinition {
     ServiceDefinition {
         name: "policy_engine".into(),
         display_name: "Policy Engine (Governance)".into(),
-        description: "Motor de politicas deny-by-default distribuido via Security.PolicySnapshot.".into(),
+        description: "Motor de politicas deny-by-default distribuido via Security.PolicySnapshot."
+            .into(),
         category: "governance".into(),
         command: vec![
             bin("policy-engine", "CP_POLICY_ENGINE_BIN"),
@@ -191,7 +194,8 @@ fn mcp_gateway(cfg: &PanelConfig) -> ServiceDefinition {
     ServiceDefinition {
         name: "mcp_gateway".into(),
         display_name: "MCP Gateway (Tools)".into(),
-        description: "Cliente MCP (JSON-RPC stdio) sobre ToolCall.Request com politica fail-closed.".into(),
+        description:
+            "Cliente MCP (JSON-RPC stdio) sobre ToolCall.Request com politica fail-closed.".into(),
         category: "tools".into(),
         command: vec![
             bin("mcp-gateway", "CP_MCP_GATEWAY_BIN"),

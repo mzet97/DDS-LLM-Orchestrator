@@ -122,9 +122,8 @@ impl LlmGatewayDds {
         let legacy_status_writer =
             DataWriter::with_qos(&publisher, &legacy_status_topic, Some(&qos_status))
                 .context("legacy_status_writer")?;
-        let trace_writer =
-            DataWriter::with_qos(&publisher, &trace_topic, Some(&qos_trace))
-                .context("trace_writer")?;
+        let trace_writer = DataWriter::with_qos(&publisher, &trace_topic, Some(&qos_trace))
+            .context("trace_writer")?;
         let policy_snap_reader =
             DataReader::with_qos(&subscriber, &snap_topic, Some(&qos_policy_snap))
                 .context("policy_snap_reader")?;
@@ -153,7 +152,9 @@ impl LlmGatewayDds {
         let mut upd_stream = Box::pin(self.policy_upd_reader.take_aiter_timeout(200_000_000));
         let mut hb_tick = tokio::time::interval(heartbeat_interval);
 
-        tracing::info!("llm-gateway DDS ativo — aguardando Security.PolicySnapshot e LLM.CloudRequest");
+        tracing::info!(
+            "llm-gateway DDS ativo — aguardando Security.PolicySnapshot e LLM.CloudRequest"
+        );
 
         loop {
             tokio::select! {

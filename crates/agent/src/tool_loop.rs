@@ -245,7 +245,11 @@ pub fn parse_conversation(messages_json: &str) -> Result<Vec<ChatMessage>, Engin
                             None => String::new(),
                         };
                         Some(ToolCall {
-                            id: c.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+                            id: c
+                                .get("id")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("")
+                                .to_string(),
                             kind: c
                                 .get("type")
                                 .and_then(|v| v.as_str())
@@ -419,7 +423,9 @@ mod tests {
             Box::pin(async move {
                 let mut guard = self.turns.lock().expect("lock");
                 if guard.is_empty() {
-                    return Err(EngineError::InferenceFailed("sem turnos roteirizados".into()));
+                    return Err(EngineError::InferenceFailed(
+                        "sem turnos roteirizados".into(),
+                    ));
                 }
                 Ok(guard.remove(0))
             })
@@ -455,10 +461,11 @@ mod tests {
             tool_name: &'a str,
             arguments_json: &'a str,
         ) -> Pin<Box<dyn Future<Output = Result<String, String>> + Send + 'a>> {
-            self.calls
-                .lock()
-                .expect("lock")
-                .push((call_id.to_string(), tool_name.to_string(), arguments_json.to_string()));
+            self.calls.lock().expect("lock").push((
+                call_id.to_string(),
+                tool_name.to_string(),
+                arguments_json.to_string(),
+            ));
             let result = self.result.clone();
             Box::pin(async move { result })
         }
@@ -525,7 +532,9 @@ mod tests {
             Box::pin(async move {
                 let mut guard = self.turns.lock().expect("lock");
                 if guard.is_empty() {
-                    return Err(EngineError::InferenceFailed("sem turnos roteirizados".into()));
+                    return Err(EngineError::InferenceFailed(
+                        "sem turnos roteirizados".into(),
+                    ));
                 }
                 Ok(guard.remove(0))
             })
@@ -814,7 +823,10 @@ mod tests {
     async fn mapping_executor_translates_the_tool_name() {
         let inner = RecordingExecutor::ok("resultado");
         let mut map = std::collections::HashMap::new();
-        map.insert("filesystem_read_file".to_string(), "filesystem.read_file".to_string());
+        map.insert(
+            "filesystem_read_file".to_string(),
+            "filesystem.read_file".to_string(),
+        );
         let exec = MappingExecutor::new(inner, map);
         let out = exec
             .call("c1", "filesystem_read_file", "{}")
@@ -829,7 +841,9 @@ mod tests {
     async fn mapping_executor_passes_unknown_names_through() {
         let inner = RecordingExecutor::ok("ok");
         let exec = MappingExecutor::new(inner, std::collections::HashMap::new());
-        exec.call("c1", "filesystem.read_file", "{}").await.expect("ok");
+        exec.call("c1", "filesystem.read_file", "{}")
+            .await
+            .expect("ok");
         let calls = exec.inner.calls.lock().unwrap();
         assert_eq!(calls[0].1, "filesystem.read_file");
     }
