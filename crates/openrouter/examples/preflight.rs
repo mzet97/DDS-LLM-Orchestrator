@@ -61,7 +61,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             .duration_since(std::time::UNIX_EPOCH)?
             .as_nanos() as u64,
         catalog_hash: catalog.hash(),
-        models: models.clone(),
+        models,
     };
 
     let report = serde_json::json!({

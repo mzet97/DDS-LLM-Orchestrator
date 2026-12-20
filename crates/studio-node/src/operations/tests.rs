@@ -17,7 +17,7 @@ fn repeated_bootstrap_applies_once() {
     };
 
     let first = log.apply(id.clone(), op.clone());
-    let second = log.apply(id.clone(), op.clone());
+    let second = log.apply(id.clone(), op);
 
     assert!(matches!(first, Ok(OpOutcome::Applied(_))));
     assert!(matches!(second, Ok(OpOutcome::AlreadyApplied(_))));

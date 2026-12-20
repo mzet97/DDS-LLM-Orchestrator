@@ -60,7 +60,7 @@ fn managed_process_start_stop() {
     let mut proc = ManagedProcess::new(
         def.name.clone(),
         def.command.clone(),
-        def.cwd.clone(),
+        def.cwd,
         BTreeMap::new(),
         &dir,
     );
@@ -76,7 +76,7 @@ fn managed_process_restart_and_log_capture() {
     let mut proc = ManagedProcess::new(
         def.name.clone(),
         def.command.clone(),
-        def.cwd.clone(),
+        def.cwd,
         BTreeMap::new(),
         &dir,
     );
@@ -98,7 +98,7 @@ fn managed_process_double_start_raises_and_stop_idempotent() {
     let mut proc = ManagedProcess::new(
         def.name.clone(),
         def.command.clone(),
-        def.cwd.clone(),
+        def.cwd,
         BTreeMap::new(),
         &dir,
     );

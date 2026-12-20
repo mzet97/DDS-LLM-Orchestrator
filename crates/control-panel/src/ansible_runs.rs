@@ -32,7 +32,7 @@ impl crate::ansible::AnsibleRunner {
         let id = format!("run-{}", self.sequence.fetch_add(1, Ordering::Relaxed));
         let run = AnsibleRun {
             id: id.clone(),
-            action: action.id.clone(),
+            action: action.id,
             command: command.clone(),
             status: "running".into(),
             return_code: None,

@@ -617,7 +617,7 @@ mod tests {
             source: "teste".into(),
         };
         let mut e = entry("tier.medium", "z-ai/glm-5.3", "z-ai/glm-5.3");
-        e.capabilities = Some(caps.clone());
+        e.capabilities = Some(caps);
         e.pinned_endpoint_tag = Some("wafer/us".into());
         e.fallback_policy = Some("no-fallback".into());
 
