@@ -190,6 +190,7 @@ fn compile_idl(idl_path: &Path, out_dir: &Path, module_name: &str, sanitize: boo
         output_dir: Some(out_dir.to_path_buf()),
         try_idlc: false,
         module_name: Some(module_name.to_string()),
+        ..Default::default()
     };
 
     if sanitize {

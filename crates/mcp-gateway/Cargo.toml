@@ -31,7 +31,7 @@ security = ["dds", "cyclonedds/security", "dds-dataspace/security", "dds-contrac
 # Sandbox por directory fd e claim atomico usam openat2/RESOLVE_BENEATH: so Unix.
 # Fora do Unix os modulos falham FECHADOS (erro tipado), sem compilar rustix.
 [target.'cfg(unix)'.dependencies]
-rustix = { version = "1.1.4", features = ["fs"] }
+rustix = { version = "1.1.6", features = ["fs"] }
 
 [dev-dependencies]
 futures = { workspace = true }

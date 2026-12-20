@@ -42,9 +42,9 @@ authors = ["Matheus Zeitune <matheus.zeitune.developer@gmail.com>"]
 license = "MIT"
 
 [workspace.dependencies]
-cyclonedds = { version = "=3.0.1" }
-cyclonedds-rust-sys = { version = "=1.2.1" }
-cyclonedds-build = { version = "=3.0.1" }
+cyclonedds = { version = "=3.1.2" }
+cyclonedds-rust-sys = { version = "=1.2.2" }
+cyclonedds-build = { version = "=3.1.2" }
 # T-890-05: persistência relacional do journal do nó (bundled = sqlite3 C
 # embutido, sem depender do sqlite do sistema — requer CC p/ cross musl).
 rusqlite = { version = "0.41", features = ["bundled"] }
@@ -75,6 +75,11 @@ lto = "thin"
 codegen-units = 1
 panic = "abort"
 opt-level = 3
+
+[profile.profiling]
+inherits = "release"
+debug = 2
+strip = false
 
 [profile.bench]
 lto = "thin"
