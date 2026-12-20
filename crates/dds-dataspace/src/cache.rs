@@ -511,66 +511,90 @@ impl TopicCaches {
             return (self.reject(arc), false);
         }
         let chunk_bytes = output_chunk_bytes(&arc);
-        let seq = arc.seq_num;
-        // P1-9 (review 2026-12-18): um único `entry()` no lugar de `get_mut` +
-        // `entry().or_default()`. Além do lookup duplo, o `or_default()` inseria
-        // a chave VAZIA antes do orçamento decidir — um primeiro chunk rejeitado
-        // deixava a chave ocupando vaga no cap. Agora o ramo `Vacant` só insere
-        // depois que o orçamento aprova.
-        match self.outputs.entry(arc.task_id.clone()) {
-            Entry::Occupied(mut occupied) => {
-                let entry = occupied.get_mut();
-                let old_bytes = entry.get(&seq).map(|o| output_chunk_bytes(o));
-                // FIX12: tetos EXPLÍCITOS de memória (por task e global),
-                // contando a troca LÍQUIDA quando o mesmo `seq_num` já está no
-                // cache — o dedup não pode ser barrado pelo próprio chunk que
-                // substitui. Estourar rejeita a admissão de forma tipada: a
-                // amostra NÃO fica legível.
-                let fits = match old_bytes {
-                    Some(old) => {
-                        self.output_budget
-                            .admits_replacing(&arc.task_id, chunk_bytes, old)
-                    }
-                    None => self.output_budget.admits(&arc.task_id, chunk_bytes),
-                };
-                if !fits {
-                    drop(occupied);
-                    return (self.reject_output_bytes(arc, chunk_bytes), false);
-                }
-                if let Some(existing) = entry.get_mut(&seq) {
-                    if arc.emitted_at_ns >= existing.emitted_at_ns {
-                        *existing = arc.clone();
-                        let old = old_bytes.unwrap_or(0);
-                        if old >= chunk_bytes {
-                            self.output_budget.sub(&arc.task_id, old - chunk_bytes);
-                        } else {
-                            self.output_budget.add(&arc.task_id, chunk_bytes - old);
-                        }
-                    }
-                } else {
-                    if entry.len() >= MAX_CHUNKS_PER_KEY {
-                        if let Some((_, removed)) = entry.pop_first() {
-                            self.output_budget
-                                .sub(&arc.task_id, output_chunk_bytes(&removed));
-                        }
-                    }
-                    entry.insert(seq, arc.clone());
-                    self.output_budget.add(&arc.task_id, chunk_bytes);
-                }
-                (arc, true)
+        // P1-9 (review 2026-12-18): o `or_default()` inseria a chave VAZIA antes
+        // do orçamento decidir — um primeiro chunk rejeitado deixava a chave
+        // ocupando vaga no cap. Agora a chave só nasce no ramo em que o orçamento
+        // aprova.
+        //
+        // A chave só é clonada quando ela é NOVA (uma vez por task). O `entry()`
+        // do DashMap exige a chave por valor; usá-lo em todo chunk alocava e
+        // liberava um `String` por chunk (16 B por chunk no perfil DHAT). No
+        // caminho quente a chave é emprestada, com `get_mut`.
+        let accepted = match self.outputs.get_mut(&arc.task_id) {
+            Some(mut entry) => {
+                Self::push_output_into(&mut entry, &arc, chunk_bytes, &self.output_budget)
             }
-            Entry::Vacant(vacant) => {
-                if !self.output_budget.admits(&arc.task_id, chunk_bytes) {
-                    drop(vacant);
-                    return (self.reject_output_bytes(arc, chunk_bytes), false);
+            None => match self.outputs.entry(arc.task_id.clone()) {
+                // Outra thread inseriu a chave entre o `get_mut` e o `entry`.
+                Entry::Occupied(mut occupied) => Self::push_output_into(
+                    occupied.get_mut(),
+                    &arc,
+                    chunk_bytes,
+                    &self.output_budget,
+                ),
+                Entry::Vacant(vacant) => {
+                    if !self.output_budget.admits(&arc.task_id, chunk_bytes) {
+                        false
+                    } else {
+                        let mut chunks: BTreeMap<u32, ArcTaskOutput> = BTreeMap::new();
+                        chunks.insert(arc.seq_num, Arc::clone(&arc));
+                        self.output_budget.add(&arc.task_id, chunk_bytes);
+                        vacant.insert(chunks);
+                        true
+                    }
                 }
-                let mut chunks: BTreeMap<u32, ArcTaskOutput> = BTreeMap::new();
-                chunks.insert(seq, arc.clone());
-                self.output_budget.add(&arc.task_id, chunk_bytes);
-                vacant.insert(chunks);
-                (arc, true)
-            }
+            },
+        };
+        if !accepted {
+            // Os guards de shard já foram soltos (fim do braço): a rejeição mexe
+            // em outros mapas.
+            return (self.reject_output_bytes(arc, chunk_bytes), false);
         }
+        (arc, true)
+    }
+
+    /// Dedup por `seq_num`, troca líquida no orçamento e evicção do chunk mais
+    /// antigo no cap, sobre a entrada que já existe. `false` = o orçamento
+    /// recusou e nada foi alterado.
+    fn push_output_into(
+        entry: &mut BTreeMap<u32, ArcTaskOutput>,
+        arc: &ArcTaskOutput,
+        chunk_bytes: usize,
+        budget: &OutputBudget,
+    ) -> bool {
+        let seq = arc.seq_num;
+        let old_bytes = entry.get(&seq).map(|o| output_chunk_bytes(o));
+        // FIX12: tetos EXPLÍCITOS de memória (por task e global), contando a
+        // troca LÍQUIDA quando o mesmo `seq_num` já está no cache — o dedup não
+        // pode ser barrado pelo próprio chunk que substitui. Estourar rejeita a
+        // admissão de forma tipada: a amostra NÃO fica legível.
+        let fits = match old_bytes {
+            Some(old) => budget.admits_replacing(&arc.task_id, chunk_bytes, old),
+            None => budget.admits(&arc.task_id, chunk_bytes),
+        };
+        if !fits {
+            return false;
+        }
+        if let Some(existing) = entry.get_mut(&seq) {
+            if arc.emitted_at_ns >= existing.emitted_at_ns {
+                *existing = Arc::clone(arc);
+                let old = old_bytes.unwrap_or(0);
+                if old >= chunk_bytes {
+                    budget.sub(&arc.task_id, old - chunk_bytes);
+                } else {
+                    budget.add(&arc.task_id, chunk_bytes - old);
+                }
+            }
+        } else {
+            if entry.len() >= MAX_CHUNKS_PER_KEY {
+                if let Some((_, removed)) = entry.pop_first() {
+                    budget.sub(&arc.task_id, output_chunk_bytes(&removed));
+                }
+            }
+            entry.insert(seq, Arc::clone(arc));
+            budget.add(&arc.task_id, chunk_bytes);
+        }
+        true
     }
 
     /// Substitui o orçamento de bytes dos outputs (testes com tetos pequenos).
