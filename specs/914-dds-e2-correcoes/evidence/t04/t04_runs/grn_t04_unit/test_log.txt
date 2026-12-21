@@ -1,0 +1,23 @@
+   Compiling dds-contract v0.1.0 (<R>/ws-dev/crates/dds-contract)
+   Compiling dds-dataspace v0.1.0 (<R>/ws-dev/crates/dds-dataspace)
+   Compiling workflow-engine v0.1.0 (<R>/ws-dev/crates/workflow-engine)
+   Compiling agent v0.1.0 (<R>/ws-dev/crates/agent)
+    Finished `test` profile [unoptimized] target(s) in 13.02s
+     Running unittests src/lib.rs (<R>/target/chk/debug/deps/agent-6927e6f91f32ff99)
+
+running 11 tests
+test output_terminal::tests::done_exige_stream_limpo_final_confirmado_e_sem_perda ... ok
+test output_terminal::tests::dreno_nao_concluido_vira_failed_com_a_causa ... ok
+test output_terminal::tests::chunk_nao_final_perdido_vira_failed_com_a_causa ... ok
+test output_terminal::tests::erro_do_stream_prevalece_sobre_o_resto ... ok
+test output_terminal::tests::final_nao_confirmado_vira_failed ... ok
+test output_terminal::tests::falha_do_final_tem_precedencia_sobre_a_do_chunk_do_meio ... ok
+test output_terminal::pool_tests::prazo_esgotado_antes_de_iniciar_cancela_e_nao_escreve ... ok
+test output_terminal::pool_tests::dreno_estourado_vira_causa_de_falha ... ok
+test output_terminal::pool_tests::prazo_esgotado_com_falha_real_devolve_a_causa_real ... ok
+test output_terminal::pool_tests::prazo_esgotado_com_escrita_em_andamento_nao_vira_falha ... ok
+test output_terminal::pool_tests::segundo_prazo_esgotado_conta_unresolved ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 77 filtered out; finished in 2.03s
+
+TEST rc=0 em 15 s

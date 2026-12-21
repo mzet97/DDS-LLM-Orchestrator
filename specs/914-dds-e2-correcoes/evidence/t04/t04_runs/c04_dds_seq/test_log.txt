@@ -1,0 +1,252 @@
+   Compiling dds-contract v0.1.0 (<R>/ws-dev/crates/dds-contract)
+   Compiling dds-dataspace v0.1.0 (<R>/ws-dev/crates/dds-dataspace)
+    Finished `test` profile [unoptimized] target(s) in 24.03s
+     Running unittests src/lib.rs (<R>/target/chk/debug/deps/dds_dataspace-0bc346c7b89a73fc)
+
+running 43 tests
+test cache::admission_tests::candidata_obsoleta_nao_remove_e_a_passada_seguinte_ve_o_estado_atual ... ok
+test cache::admission_tests::capacidade_da_variavel_de_ambiente ... ok
+test cache::admission_tests::contador_por_topico_atribui_cada_recusa_ao_cache_certo ... ok
+test cache::admission_tests::dados_derivados_da_task_evictada_saem_junto ... ok
+test cache::admission_tests::evictores_concorrentes_nao_recusam_enquanto_ha_terminais ... ok
+test cache::admission_tests::outputs::candidata_que_mudou_antes_da_remocao_nao_perde_os_blocos ... ok
+test cache::admission_tests::outputs::chave_nova_entra_no_teto_e_sai_a_terminal_mais_antiga ... ok
+test cache::admission_tests::outputs::recusa_por_teto_de_chaves_e_contada_por_estado_da_tarefa ... ok
+test cache::admission_tests::outputs::residuo_de_tarefa_que_saiu_do_cache_sai_antes_das_terminais ... ok
+test cache::admission_tests::outputs::so_com_ativas_recusa_tipada_e_bloco_de_tarefa_ativa_nao_sai ... ok
+test cache::admission_tests::retirada_de_30s_vale_enquanto_ha_espaco ... ok
+test cache::admission_tests::so_com_ativas_recusa_tipada_e_conta_por_topico ... ok
+test cache::admission_tests::task_ativa_aceita_nunca_desaparece_sob_pressao_concorrente ... ok
+test cache::admission_tests::tentativa_nova_durante_a_remocao_nao_e_apagada ... ok
+test cache::budget_tests::reserva_que_nao_cabe_nao_muda_nada ... ok
+test cache::budget_tests::reservas_concorrentes_nao_passam_do_teto ... ok
+test cache::budget_tests::reservas_e_trocas_concorrentes_fecham_a_conta ... ok
+test cache::budget_tests::troca_liquida_obedece_os_dois_tetos ... ok
+test cache::tests::cache_de_deltas_no_cap_mantem_os_mais_recentes_em_ordem ... ok
+test cache::tests::log_de_rejeicao_registra_a_primeira_e_depois_a_cada_256 ... ok
+test cache::tests::medicao_insercao_em_chave_saturada ... ignored, medicao de tempo; rodar com --ignored --nocapture
+test cache::tests::rejeicao_acima_do_cap_de_chaves_conta_e_nao_entrega ... ok
+test in_memory::tests::outputs_do_mock_espelham_o_cache_real_com_tetos_de_bytes ... ok
+test in_memory::tests::outputs_do_mock_espelham_o_cache_real_no_teto_de_chaves ... ok
+test in_memory::tests::write_task_fluxo_continuo_nao_recusa_e_fica_no_teto ... ok
+test in_memory::tests::write_task_is_last_write_wins_without_ownership_arbitration ... ok
+test in_memory::tests::write_task_output_dedup_e_cap ... ok
+test in_memory::tests::write_task_rejeita_regressao_de_status ... ok
+test in_memory::tests::write_task_respeita_cap_com_eviction_de_terminais ... ok
+test in_memory::tests::write_task_so_com_ativas_recusa_conta_e_nao_transmite ... ok
+test in_memory::tests::write_task_sob_pressao_sai_a_terminal_mais_antiga_recente ... ok
+test qos::tests::context_update_is_transient_local_for_late_joiners ... ok
+test qos::tests::llm_profile_bounds_the_single_keyless_instance ... ok
+test qos::tests::llm_result_profile_is_dimensioned_for_streaming ... ok
+test qos::tests::studio_node_presence_is_agent_registry_like ... ok
+test qos::tests::tool_call_matches_python_history_depth ... ok
+test shutdown::tests::clones_share_state ... ok
+test shutdown::tests::default_and_new_start_unset ... ok
+test shutdown::tests::set_is_idempotent_and_visible_across_threads ... ok
+test tests::apply_tasks_knobs_preserva_a_forca_por_slot ... ok
+test tests::fnv1a64_vetores_de_referencia ... ok
+test tests::select_task_writer_slot_e_deterministico_por_task_id ... ok
+test workflow_space::tests::limits_defaults_match_contract_table ... ok
+
+test result: ok. 42 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 1.65s
+
+     Running tests/cache.rs (<R>/target/chk/debug/deps/cache-19c698a750c8001c)
+
+running 12 tests
+test beyond_the_cap_the_oldest_chunks_are_evicted_and_the_stream_becomes_gappy ... ok
+test cache_saturado_rejeita_sem_entregar_e_recupera_apos_eviction ... ok
+test disputa_mesmo_id_sem_regressao ... ok
+test output_budget_global_cap_and_peak ... ok
+test output_budget_per_key_rejects_typed_and_is_counted ... ok
+test outputs_dedup_por_seq_num ... ok
+test outputs_limitam_chunks_e_chaves_distintas ... ok
+test primeira_insercao_deterministica_ambas_as_ordens ... ok
+test stress_concorrencia_sem_corrupcao ... ok
+test studio_node_presence_respeita_cap_de_256_instancias ... ok
+test studio_node_presence_vence_maior_last_seen_ns ... ok
+test upsert_bloqueia_regressao_de_status ... ok
+
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.43s
+
+     Running tests/cache_admission.rs (<R>/target/chk/debug/deps/cache_admission-852d60635fed1d3c)
+
+running 5 tests
+test abaixo_do_limite_nada_sai_nada_e_recusado ... ok
+test fluxo_continuo_de_5000_ids_nao_recusa_nada_e_fica_no_teto ... ok
+test so_com_ativas_a_chave_nova_e_recusada_e_contada ... ok
+test so_com_ativas_a_recusa_e_tipada_e_contada_por_topico ... ok
+test sob_pressao_sai_a_terminal_mais_antiga_mesmo_recente ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.80s
+
+     Running tests/cache_admission_dds.rs (<R>/target/chk/debug/deps/cache_admission_dds-c01fbf9874eb8bda)
+
+running 2 tests
+test stream_entrega_fluxo_continuo_de_5000_ids_sem_recusa ... ok
+test tentativa_nova_de_terminal_sob_pressao_fica_ativa ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 21.76s
+
+     Running tests/contract.rs (<R>/target/chk/debug/deps/contract-f4a58f77fefec81f)
+
+running 2 tests
+test contract_in_memory ... ok
+test contract_real_dds ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.13s
+
+     Running tests/lifecycle.rs (<R>/target/chk/debug/deps/lifecycle-eb9af603e84c50ca)
+
+running 2 tests
+test dataspace_lifecycle_smoke ... ok
+test dataspace_two_instances_different_domains ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.25s
+
+     Running tests/llm_result_backlog.rs (<R>/target/chk/debug/deps/llm_result_backlog-9dc9c7fab548d180)
+
+running 8 tests
+test backlog_a2_reader_direto_sem_waitset ... ok
+test backlog_a_stream_unico_reader_rapido ... ok
+test backlog_b_stream_unico_reader_lento ... ok
+test backlog_c_4_streams_reader_rapido ... ok
+test backlog_d2_late_joiner_reader_direto ... ok
+test backlog_d3_retencao_com_reader_matched ... ok
+test backlog_d_late_joiner ... ok
+test probe_readcondition_em_topico_idlc ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 25.31s
+
+     Running tests/monitor.rs (<R>/target/chk/debug/deps/monitor-5ed43ae414e96dfd)
+
+running 2 tests
+test liveliness_changed_fires_on_join_and_drop ... ok
+test requested_deadline_missed_detectado ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.05s
+
+     Running tests/output_cache_flow.rs (<R>/target/chk/debug/deps/output_cache_flow-a1b4b4a9cf7be4f4)
+
+running 1 test
+test blocos_de_fluxo_continuo_sao_entregues_com_o_cache_pequeno ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.56s
+
+     Running tests/qc_e2e.rs (<R>/target/chk/debug/deps/qc_e2e-fe0f5e15e7f25ab5)
+
+running 1 test
+test query_condition_e2e_topico_producao ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.71s
+
+     Running tests/security_smoke.rs (<R>/target/chk/debug/deps/security_smoke-1337da71fddedb6f)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/shared_waitset.rs (<R>/target/chk/debug/deps/shared_waitset-3db0c7c4d5189a52)
+
+running 6 tests
+test backlog_nao_drenado_nao_faz_o_driver_girar ... ok
+test driver_sobrevive_a_registro_e_liberacao_concorrentes ... ok
+test drop_do_dataspace_encerra_streams_graciosamente ... ok
+test n_concurrent_streams_share_one_waitset_and_still_see_everything ... ok
+test stream_ativa_recebe_enquanto_outra_tem_backlog ... ok
+test stream_ociosa_nao_faz_o_driver_girar ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.94s
+
+     Running tests/streams.rs (<R>/target/chk/debug/deps/streams-c36ef427d3829658)
+
+running 2 tests
+test bench_propagacao_de_estado_500 ... ok
+test subscribe_tasks_wakeup_por_amostra ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.08s
+
+     Running tests/t808_contract.rs (<R>/target/chk/debug/deps/t808_contract-2e43b796edce1f23)
+
+running 2 tests
+test canonical_topic_inventory_has_exactly_nineteen_unique_names ... ok
+test public_api_roundtrips_system_metrics_and_server_status ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/t808_dds.rs (<R>/target/chk/debug/deps/t808_dds-10366ffdbfa7d004)
+
+running 1 test
+test real_dds_discovers_nineteen_topics_and_observes_telemetry_samples ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.83s
+
+     Running tests/workflow_space.rs (<R>/target/chk/debug/deps/workflow_space-1be301bc7f929401)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/workflow_space_dds.rs (<R>/target/chk/debug/deps/workflow_space_dds-b37e8e3108635c89)
+
+running 1 test
+test dds_workflow_space_publishes_and_reads_intent_across_participants ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/workflow_space_v2_dds.rs (<R>/target/chk/debug/deps/workflow_space_v2_dds-d1ec8bfb7d0366dc)
+
+running 1 test
+test dds_v2_space_round_trip_between_two_participants ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/workflow_space_v3.rs (<R>/target/chk/debug/deps/workflow_space_v3-2d5ee25afe1fa1a0)
+
+running 4 tests
+test dds_v3_space_round_trip_between_two_participants ... ok
+test in_memory_admits_replay_and_rejects_conflict ... ok
+test in_memory_rejects_invalid_schema_version ... ok
+test in_memory_respects_capacity ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/write_loan.rs (<R>/target/chk/debug/deps/write_loan-42a6eb1397e53d84)
+
+running 1 test
+test task_output_loan_roundtrip_1000_chunks_no_gaps ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.55s
+
+     Running tests/writer_pool.rs (<R>/target/chk/debug/deps/writer_pool-76a1019480b449a1)
+
+running 19 tests
+test ack_abandonado_nao_escreve_final_fantasma ... ok
+test ack_write_final_confirma_sucesso ... ok
+test ack_write_final_propaga_falha_pos_enqueue ... ok
+test cancelar_antes_de_iniciar_nao_escreve ... ok
+test cancelar_com_escrita_em_andamento_devolve_o_resultado_real ... ok
+test cancelar_com_escrita_em_andamento_e_falha_real ... ok
+test chunk_do_meio_que_falha_fica_registrado_no_estado_da_task ... ok
+test drain_responde_acks_pendentes ... ok
+test erro_definitivo_nao_e_retratado ... ok
+test erro_transiente_e_retratado_ate_dar_certo ... ok
+test erro_transiente_persistente_vira_falha_definitiva ... ok
+test make_write_fn_pool_vazio_falha_sem_panic ... ok
+test metricas_separam_sucesso_e_falha_de_write ... ok
+test ordem_invertida_final_antes_do_chunk_do_meio_que_falha ... ok
+test rejeicao_de_enqueue_devolve_a_contagem_e_registra_a_falha ... ok
+test segundo_prazo_esgotado_vira_unresolved ... ok
+test worker_que_panica_fecha_o_canal_do_final ... ok
+test writer_pool_backpressure_fail_fast ... ok
+test writer_pool_throughput_5k ... ok
+
+test result: ok. 19 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 32.67s
+
+   Doc-tests dds_dataspace
+
+running 1 test
+test crates/dds-dataspace/src/dispatch.rs - dispatch::Registration::notified (line 327) ... ignored
+
+test result: ok. 0 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+TEST rc=0 em 135 s

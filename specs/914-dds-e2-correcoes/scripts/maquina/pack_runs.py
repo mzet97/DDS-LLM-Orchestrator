@@ -61,6 +61,10 @@ def main():
             continue
         out = os.path.join(dst, label)
         os.makedirs(out, exist_ok=True)
+        # A VM pode ser dada por execução (`<execução>/.vm`, escrito ao montar
+        # o diretório baixado) quando o mesmo pacote reúne VMs diferentes.
+        marca = os.path.join(run, ".vm")
+        vm_run = io.open(marca, encoding="utf-8").read().strip() if os.path.isfile(marca) else vm
         man = {}
         keys = []
         # Além do manifest e dos logs de gate: as saídas de `perf stat`
@@ -83,18 +87,24 @@ def main():
                 fh.write(text)
             if name == "manifest.txt":
                 for line in text.splitlines():
-                    k, _, v = line.partition("=")
-                    man.setdefault(k, v)
+                    # `manifest_src` grava `diff_sha256` e `diff_linhas` soltos
+                    # no INÍCIO da execução (árvore como estava, às vezes com o
+                    # patch de uma execução anterior); `test914.sh`/`check914.sh`
+                    # gravam o par depois de aplicar o `wip.patch` — é o que vale.
+                    par = re.match(r"^diff_sha256=(\S+) diff_linhas=(\d+)$", line)
+                    if par:
+                        man["diff_sha256"], man["diff_linhas"] = par.group(1), par.group(2)
+                    else:
+                        k, _, v = line.partition("=")
+                        man.setdefault(k, v)
             for lname, rx in KEY:
                 if lname == name:
                     keys += [ln.strip() for ln in text.splitlines() if rx.search(ln)]
-        # `diff_sha256` aparece duas vez no manifest (antes e depois do rustc); a
-        # do par com diff_linhas é a que vale.
         diff = man.get("diff_sha256", "")
         tree = "limpa" if man.get("diff_linhas") == "0" else f"+patch {diff[:12]} ({man.get('diff_linhas', '?')} linhas)"
         head = man.get("git_head", "?")[:7]
         index.append(
-            f"{label} | .{vm} | {head} | {tree} | {man.get('inicio_utc', '?')} → {man.get('fim_utc', '?')} | "
+            f"{label} | .{vm_run} | {head} | {tree} | {man.get('inicio_utc', '?')} → {man.get('fim_utc', '?')} | "
             f"{man.get('resultado', man.get('rc', '?'))} | {man.get('rustc_na_arvore', man.get('rustc_vm_default', '?'))}"
         )
         index += [f"    {k}" for k in keys]

@@ -102,7 +102,7 @@ grn_bud_race4 | .63 | de48ca5 | +patch c7fda7e9b25b (766 linhas) | 2026-12-21T19
 grn_bud_race5 | .63 | de48ca5 | +patch c7fda7e9b25b (766 linhas) | 2026-12-21T19:16:56.234Z → 2026-12-21T19:17:03.946Z | TEST rc=0 | rustc 1.95.0 (59807616e 2026-04-14)
     test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 33 filtered out; finished in 0.01s
     TEST rc=0 em 7 s
-red_bud2 | .63 | 1b7497b | +patch 96a7764839c5 (175 linhas) | 2026-12-21T19:02:28.435Z → 2026-12-21T19:02:36.271Z | TEST rc=101 | rustc 1.95.0 (59807616e 2026-04-14)
+red_bud2 | .63 | 1b7497b | +patch cd4c4b4e1e2c (176 linhas) | 2026-12-21T19:02:28.435Z → 2026-12-21T19:02:36.271Z | TEST rc=101 | rustc 1.95.0 (59807616e 2026-04-14)
     test cache::budget_tests::reservas_concorrentes_nao_passam_do_teto ... FAILED
     test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 32 filtered out; finished in 0.00s
     error: test failed, to rerun pass `-p dds-dataspace --lib`

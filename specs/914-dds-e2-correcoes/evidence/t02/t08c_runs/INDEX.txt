@@ -56,7 +56,7 @@ c08c_nodds_all | .63 | e734e99 | limpa | 2026-12-21T21:33:38.047Z → 2026-12-21
     TEST rc=0 em 11 s
 c08c_nodds_chk | .63 | e734e99 | limpa | 2026-12-21T21:33:21.385Z → 2026-12-21T21:33:31.649Z | fmt_rc=0 clippy_rc=0 | rustc 1.95.0 (59807616e 2026-04-14)
     FMT rc=0; CLIPPY rc=0; 10 s
-chk_up1_181533 | .63 | 896610e | limpa | 2026-12-21T21:15:34.641Z → 2026-12-21T21:15:49.182Z | fmt_rc=0 clippy_rc=0 | rustc 1.95.0 (59807616e 2026-04-14)
+chk_up1_181533 | .63 | 896610e | +patch 563eb19b507d (195 linhas) | 2026-12-21T21:15:34.641Z → 2026-12-21T21:15:49.182Z | fmt_rc=0 clippy_rc=0 | rustc 1.95.0 (59807616e 2026-04-14)
     FMT rc=0; CLIPPY rc=0; 15 s
 up1_nodds_181626 | .63 | 896610e | +patch 563eb19b507d (195 linhas) | 2026-12-21T21:16:27.865Z → 2026-12-21T21:16:39.825Z | TEST rc=0 | rustc 1.95.0 (59807616e 2026-04-14)
     test result: ok. 40 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.52s

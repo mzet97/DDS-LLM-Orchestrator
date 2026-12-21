@@ -1,0 +1,22 @@
+label=red_t04_1
+inicio_utc=2026-12-21T23:02:52.648Z
+descricao=cargo test em ws-dev (+wip.patch se houver): -p agent --features dds --lib output_terminal
+dominio_dds=-
+vm_kernel=Linux 6.8.0-155-generic
+vm_cpu=QEMU Virtual CPU version 2.5+ nproc=8
+vm_mem_mb=5609 disco_livre=16G
+rustc_vm_default=rustc 1.96.0 (ac68faa20 2026-05-25)
+cargo_vm_default=cargo 1.96.0 (30a34c682 2026-05-25)
+cmake=cmake version 3.28.3
+cc=cc (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0
+src=<R>/ws-dev
+git_head=72505cfdac9a87da32c5c98e1db5f0f6e98b896f
+git_branch=HEAD
+diff_sha256=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+diff_linhas=0
+lockfile_sha256=c3b085676edd6c3a94b3067f5ca11e0cd57bbf044a807c44bab8af207768102a
+diff_sha256=4bf374c9dc6f66d07d342eb2884e5a9925cecad7301db7f9cdc5c29c570a6ba0 diff_linhas=150
+rustc_na_arvore=rustc 1.95.0 (59807616e 2026-04-14)
+fim_utc=2026-12-21T23:03:05.838Z
+rc=101
+resultado=TEST rc=101

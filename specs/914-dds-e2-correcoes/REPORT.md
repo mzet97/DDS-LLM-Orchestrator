@@ -1,6 +1,6 @@
 # Relatório da fase 914 — correções e testes do DDS-LLM em Rust nas VMs
 
-**Estado:** em andamento. Seções fechadas até aqui: §1 (T01) e §2 (T02: T-914-06, T-914-07, T-914-08, T-914-08b e T-914-08c). Cada seção só entra com
+**Estado:** em andamento. Seções fechadas até aqui: §1 (T01), §2 (T02: T-914-06, T-914-07, T-914-08, T-914-08b e T-914-08c) e §3 (T04: T-914-09 e T-914-10). Cada seção só entra com
 evidência rodada; previsão e resultado histórico são identificados como tal. Caminhos de evidência são relativos a esta
 pasta (`evidence/`); os logs e JSONL brutos ficam nas VMs, em `~/dds-e2-2026-12-21/runs/<rótulo>/`, identificados por
 soma SHA-256 no `SHA256SUMS.txt` de cada execução. Nas cópias versionadas, `<HOME>` substitui o diretório pessoal do
@@ -27,6 +27,12 @@ usuário da VM e `<LAN>` os endereços da rede local.
   `upsert_task`, mas o microbenchmark ficou 4–5% mais lento: o `contains_key` do DashMap deixou de ser embutido
   (+85 instruções por amostra, por `perf stat`). O caminho passou a fazer um `get_mut` primeiro: 246 ns contra 274 ns
   no controle e 285–289 ns em `896610e`.
+- **T04 — o terminal de uma task é o que o write fez** (§3). O prazo do ack do final estourado deixava de decidir sozinho:
+  com o worker ainda não iniciado, o write é cancelado e nada sai; com o worker já dentro do `dds_write`, o desfecho real
+  decide (escrita confirmada → DONE, erro → FAILED com a causa real, sem resposta em 2 s → FAILED com causa explícita e
+  contador). E sem dreno dos chunks não finais não há DONE: o estouro do prazo de 10 s vira causa de FAILED. No teste
+  com DDS real e observador independente, o prazo de 1 ms dá FAILED sem nenhum chunk final na malha, e os prazos
+  normais dão DONE com exatamente um.
 - **Aberto a partir da T02:** a republicação do terminal recria chave de tarefa que já saiu do cache, e cada recriação
   custa uma varredura (§2.9) — dono T03. A diferença de vazão no E2 de debug entre o diagnóstico e a correção de 08b
   (4 302 contra 3 996 tarefas na mesma célula) é de uma rodada por commit; a comparação de vazão fica para a matriz em
@@ -482,3 +488,94 @@ ruído da VM: por isso a conclusão se apoia nas contagens do `perf stat` e no d
 decisão do inliner segue dependendo do resto da função; o caminho de pressão embutido em `upsert_task` é candidato
 a sair dela (`#[cold]`) na T10, com medição. Os demais upserts do cache (`accepts_key` + `entry`) fazem ainda duas
 buscas por amostra; nenhum está no caminho do E2 — registrado para a T10.
+
+## 3. T04 — escrita final e integridade da saída
+
+### 3.1 O que havia
+
+O terminal de uma task saía do que os writes de `TaskOutput` fizeram: o agente esperava o ack do chunk final com
+`tokio::time::timeout`; no estouro, contava `output_ack_timeouts`, devolvia `Err("timeout …")` e **descartava o
+receptor do ack**. O worker, do outro lado, conferia `ack.is_closed()` antes de escrever o final e o pulava se o
+produtor já tivesse desistido (P1-10). Duas janelas ficavam abertas:
+
+1. **Conferência e write.** Entre o `is_closed()` do worker e o `dds_write` o produtor podia desistir: o final saía
+   depois do FAILED publicado (terminal fantasma). O pulo só fechava a janela quando o worker ainda não tinha chegado
+   ao pedido.
+2. **Timeout com o write em andamento.** Se o worker já estava dentro do `dds_write` do final, o estouro do prazo era
+   lido como "não foi escrito": a task ia a FAILED com o final na malha — o cliente via os dois.
+
+E o dreno dos chunks não finais (T-914-10): estourado o prazo de 500 ms sem erro registrado, era só um aviso e a
+task ia a DONE com chunks ainda na fila.
+
+### 3.2 Teste falhando antes, passando depois
+
+`red_t04_1` (código em `72505cf` + os dois testes novos; crate `agent`, `output_terminal`, com `write_fn` injetado e
+barreiras, sem participante DDS): 5 passaram, 2 falharam.
+
+| Teste | Antes | Depois |
+|---|---|---|
+| `prazo_esgotado_com_escrita_em_andamento_nao_vira_falha` | `Err("timeout (50ms) aguardando ack do write final")`, com o write confirmando em seguida | `Ok(())` |
+| `dreno_estourado_vira_causa_de_falha` | `None` — a task iria a DONE | `Some("chunks não finais não drenados em 100ms (1 pendentes)")` |
+
+### 3.3 O que mudou (`8822048`, T-914-09 e T-914-10)
+
+**Tíquete** (`FinalTicket`, `dds-dataspace`): um único CAS decide quem chegou primeiro ao chunk final — o worker
+(`try_start`) ou o produtor (`try_cancel`). A resposta do worker passou a ser tipada
+(`Result<WriteOutcome, DataSpaceError>`: `Written`, `Skipped` ou o erro real). O produtor não descarta mais o
+receptor: `FinalAck::wait` espera o primeiro prazo; `FinalAck::resolve` cancela ou, se o worker já tinha iniciado,
+espera o desfecho real num segundo prazo. Abandonar o tíquete sem resolver (drop) cancela o que ainda não começou —
+o mesmo que o `is_closed()` do P1-10.
+
+| Primeiro prazo | Tíquete | Desfecho | Terminal |
+|---|---|---|---|
+| estourado | pendente → cancelado | nada será escrito (`output_ghost_final`) | FAILED "… cancelado antes de o worker iniciar" |
+| estourado | iniciado; write confirmou | `Written` | DONE |
+| estourado | iniciado; write falhou | `Failed(erro real)` | FAILED com a causa real |
+| estourado | iniciado; sem resposta no segundo prazo (2 s) | `Unresolved` (`output_final_unresolved`) | FAILED "… não respondeu em 2s" |
+| estourado | canal fechado | `Closed` | FAILED "writer pool encerrou…" |
+| dentro do prazo | qualquer | resposta real | DONE, ou FAILED com a causa real |
+
+**Dreno** (T-914-10): prazo próprio de 10 s (`AGENT_NON_FINAL_DRAIN_TIMEOUT_MS`); estourado, vira causa de FAILED
+("chunks não finais não drenados em … (N pendentes)") e contador `output_drain_timeouts`. O dreno só roda quando o
+final foi confirmado: com o final cancelado ou falho a causa já está dada, e os chunks já enfileirados saem de
+qualquer forma.
+
+### 3.4 Verde e validação
+
+**Com `write_fn` injetado, sem participante DDS** (`.63`, sobre `72505cf` + o patch; `evidence/t04/t04_runs`):
+`output_terminal` 11 passaram (`grn_t04_unit`); `writer_pool` 19 passaram, 0 falharam (`grn_t04_pool`; o arquivo tem dois
+testes que abrem participante, então foi pela fila); crate `agent` inteira 88 passaram (`grn_t04_lib`).
+
+**Com DDS real e observador independente** (domínio 117, rajada de 3 000 chunks + o final, uma execução por cenário):
+
+| Cenário | Terminal | Contadores do pool | Observador: não finais / finais |
+|---|---|---|---|
+| prazo do ack de 1 ms (`grn_t04_ghost1`) | FAILED em 102 ms — "timeout (1ms) aguardando ack do write final; cancelado antes de o worker iniciar" | `ghost_final=1`, `ack_timeouts=1`, `unresolved=0`, `drain_timeouts=0`, `completed=3000`, `failed=0` | 3 000 / 0 |
+| prazos normais (`grn_t04_ghostn`) | DONE em 155 ms | `ghost_final=0`, `ack_timeouts=0`, `completed=3001`, `failed=0` | 3 000 / 1 |
+
+**Sobre o commit limpo `8822048`** (árvore sem patch): fmt + clippy 0 / 0 com e sem `dds` (`c04_chk`, `c04_chk_n`);
+crate `agent` em série, no modo do gate: 16 binários, 109 passaram, 0 falharam, 1 ignorado (`c04_agent_seq`); crate
+`dds-dataspace` em série: 22 binários, 114 passaram, 0 falharam, 2 ignorados (`c04_dds_seq`); os dois cenários do
+observador repetidos (`c04_ghost1`: FAILED em 103 ms, 3 000 / 0; `c04_ghostn`: DONE em 155 ms, 3 000 / 1).
+
+**E2 de regressão** (`t04_e2`, `.62`, debug, domínio 231, seed 7, uma rodada por célula, as mesmas de `t08c_fix`):
+64 w shared 2 995/2 995, 128 w shared 4 090/4 090, 128 w per-worker 2 567/2 567 — sem erro nem timeout e sem recusa
+nos dois processos (`evidence/t04/t04_e2`). A célula de 128 workers em shared fez 4 090, entre `t08c_fix` (4 030) e
+as rodadas de diagnóstico (4 302): uma rodada por commit, sem repetição; a comparação de vazão é a matriz em release
+(T-914-22).
+
+### 3.5 Limites
+
+- **Sem resposta no segundo prazo.** O final pode sair depois do FAILED publicado; é o único caso de final fantasma
+  que resta, agora com causa explícita e contador (`output_final_unresolved`). O segundo prazo (2 s) cobre as
+  tentativas de erro transiente (1+2+4+8 ms) e o bloqueio do write com histórico cheio pelo default do CycloneDDS
+  (100 ms por tentativa); não foi medido sob backpressure real.
+- **Dreno estourado com o final já escrito.** Com mais de um worker o final pode sair antes de um chunk do meio; se o
+  dreno estoura depois disso, a task vai a FAILED com um chunk final na malha. O terminal é a fonte de verdade: chunk
+  final no stream não implica DONE.
+- **Chunks não finais depois do FAILED.** Os chunks já enfileirados continuam sendo escritos depois de um FAILED por
+  cancelamento ou falha do final (no estresse de 1 ms, os 3 000 foram escritos); só o final é cancelado.
+- **O E2 usa `--engine mock`**, que não publica `TaskOutput`: o caminho de saída é exercitado pelos testes do pool,
+  pelos unitários do agente e pelos dois cenários com observador DDS, não pelo E2.
+- O pulo continua configurável (`WRITER_POOL_SKIP_CLOSED_ACK=0`, A/B do P1-10): desligado, o worker escreve o final
+  mesmo cancelado e o produtor que estoura o prazo desiste (`Abandoned`) — o comportamento antigo, sem garantia.
