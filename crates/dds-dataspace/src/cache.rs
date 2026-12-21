@@ -137,13 +137,63 @@ pub(crate) fn output_chunk_bytes(o: &TaskOutput) -> usize {
     o.content.len() + o.task_id.len() + o.agent_id.len() + 32
 }
 
+/// Dedup por `seq_num` e contabilidade no orçamento, sobre a entrada que já
+/// existe na task. `false` = o orçamento recusou e nada foi alterado.
+///
+/// É o mesmo passo no cache real ([`TopicCaches::push_output`]) e no mock
+/// `InMemoryDataSpace` (T-914-07), para os dois negarem a mesma amostra.
+pub(crate) fn push_chunk(
+    entry: &mut BTreeMap<u32, ArcTaskOutput>,
+    arc: &ArcTaskOutput,
+    chunk_bytes: usize,
+    budget: &OutputBudget,
+) -> bool {
+    let antigo = entry
+        .get(&arc.seq_num)
+        .map(|o| (output_chunk_bytes(o), o.emitted_at_ns));
+    match antigo {
+        // Reentrega atrasada: fica a amostra que já está; nada muda no cache nem
+        // no orçamento. Vale como aceita só se a troca coubesse (como antes).
+        Some((old, emitido)) if arc.emitted_at_ns < emitido => {
+            budget.fits_replacing(&arc.task_id, old, chunk_bytes)
+        }
+        // Troca do mesmo `seq_num`: conta líquido — o dedup não pode ser barrado
+        // pelo próprio chunk que substitui. Estourar rejeita a admissão de forma
+        // tipada: a amostra nova NÃO fica legível e a antiga continua lá.
+        Some((old, _)) => {
+            if !budget.replace(&arc.task_id, old, chunk_bytes) {
+                return false;
+            }
+            entry.insert(arc.seq_num, Arc::clone(arc));
+            true
+        }
+        // Chunk novo: a reserva decide antes de entrar; no cap de chunks por
+        // chave sai o mais antigo e seus bytes voltam ao orçamento.
+        None => {
+            if !budget.reserve(&arc.task_id, chunk_bytes) {
+                return false;
+            }
+            if entry.len() >= MAX_CHUNKS_PER_KEY {
+                if let Some((_, removed)) = entry.pop_first() {
+                    budget.replace(&arc.task_id, output_chunk_bytes(&removed), 0);
+                }
+            }
+            entry.insert(arc.seq_num, Arc::clone(arc));
+            true
+        }
+    }
+}
+
 /// Contabilidade de bytes do cache de `TaskOutput` (FIX12).
 ///
 /// Tetos EXPLÍCITOS por task e global. Estourar **rejeita a admissão** de
 /// forma tipada (o chamador recebe `accepted == false` e a montagem do
-/// artefato vira `SeqGap`) — nunca descarta em silêncio. Sob concorrência a
-/// checagem e a atualização não são atômicas entre si: o teto é "soft" por
-/// algumas amostras, o que é aceitável para um limite de proteção de memória.
+/// artefato vira `SeqGap`) — nunca descarta em silêncio. A decisão e a
+/// atualização são uma operação só ([`OutputBudget::reserve`] e
+/// [`OutputBudget::replace`]): a chave fica sob o guard do shard e o total só
+/// muda por `compare_exchange`, então nenhum conjunto de reservas concorrentes
+/// passa do teto (T-914-07). Antes a checagem e a soma eram duas chamadas e o
+/// teto era "soft" por algumas amostras.
 pub struct OutputBudget {
     per_key: FastMap<String, usize>,
     total: AtomicU64,
@@ -170,63 +220,137 @@ impl OutputBudget {
         }
     }
 
-    /// `true` quando o chunk cabe nos dois tetos.
-    pub fn admits(&self, task_id: &str, bytes: usize) -> bool {
+    /// Reserva `bytes` para `task_id` se couber nos dois tetos. `false` = não
+    /// coube e nada mudou (a chave nem chega a nascer).
+    pub fn reserve(&self, task_id: &str, bytes: usize) -> bool {
         if bytes > self.per_key_cap {
             return false;
         }
-        let cur = self.per_key.get(task_id).map(|v| *v).unwrap_or(0);
-        if cur.saturating_add(bytes) > self.per_key_cap {
-            return false;
-        }
-        self.total
-            .load(Ordering::Relaxed)
-            .saturating_add(bytes as u64)
-            <= self.total_cap as u64
-    }
-
-    /// `true` quando a TROCA de um chunk já presente (`old_bytes`) por um
-    /// novo (`new_bytes`) cabe nos dois tetos — o dedup por `seq_num` não
-    /// pode ser barrado pelo próprio chunk que ele substitui.
-    pub fn admits_replacing(&self, task_id: &str, new_bytes: usize, old_bytes: usize) -> bool {
-        if new_bytes > self.per_key_cap {
-            return false;
-        }
-        let cur = self.per_key.get(task_id).map(|v| *v).unwrap_or(0);
-        let net_key = cur.saturating_sub(old_bytes).saturating_add(new_bytes);
-        if net_key > self.per_key_cap {
-            return false;
-        }
-        let net_total = self
-            .total
-            .load(Ordering::Relaxed)
-            .saturating_sub(old_bytes as u64)
-            .saturating_add(new_bytes as u64);
-        net_total <= self.total_cap as u64
-    }
-
-    pub fn add(&self, task_id: &str, bytes: usize) {
         if let Some(mut cur) = self.per_key.get_mut(task_id) {
-            *cur += bytes;
-        } else {
-            *self.per_key.entry(task_id.to_string()).or_insert(0) += bytes;
+            return self.grow(&mut cur, bytes);
         }
-        let total = self.total.fetch_add(bytes as u64, Ordering::Relaxed) + bytes as u64;
-        self.peak.fetch_max(total, Ordering::Relaxed);
+        match self.per_key.entry(task_id.to_string()) {
+            // Outra thread criou a chave entre o `get_mut` e o `entry`.
+            Entry::Occupied(mut occupied) => self.grow(occupied.get_mut(), bytes),
+            Entry::Vacant(vacant) => {
+                if !self.take_total(bytes as u64) {
+                    return false;
+                }
+                vacant.insert(bytes);
+                true
+            }
+        }
+    }
+
+    /// Troca líquida sob os dois tetos: saem `removed` bytes e entram `added`.
+    /// `false` = a troca não coube e nada mudou. É a operação do dedup por
+    /// `seq_num` — o chunk novo não pode ser barrado pelo próprio chunk que
+    /// substitui — e da saída de bytes (`added == 0`: chunk que saiu do cap).
+    pub fn replace(&self, task_id: &str, removed: usize, added: usize) -> bool {
+        if added > self.per_key_cap {
+            return false;
+        }
+        if let Some(mut cur) = self.per_key.get_mut(task_id) {
+            return self.swap(&mut cur, removed, added);
+        }
+        match self.per_key.entry(task_id.to_string()) {
+            Entry::Occupied(mut occupied) => self.swap(occupied.get_mut(), removed, added),
+            Entry::Vacant(vacant) => {
+                if !self.take_total(added as u64) {
+                    return false;
+                }
+                vacant.insert(added);
+                true
+            }
+        }
+    }
+
+    /// Só a decisão de [`Self::replace`], sem aplicar. Existe para o único caso
+    /// em que nada há a aplicar — a reentrega atrasada do mesmo `seq_num`, que
+    /// fica com a amostra que já está. Não serve para decidir e aplicar em
+    /// passos: para isso são `reserve` e `replace`.
+    fn fits_replacing(&self, task_id: &str, removed: usize, added: usize) -> bool {
+        if added > self.per_key_cap {
+            return false;
+        }
+        let cur = self.per_key.get(task_id).map(|v| *v).unwrap_or(0);
+        let liquido_chave = cur.saturating_sub(removed).saturating_add(added);
+        if liquido_chave > self.per_key_cap {
+            return false;
+        }
+        match added.cmp(&removed) {
+            std::cmp::Ordering::Greater => {
+                let cresce = (added - removed) as u64;
+                self.total.load(Ordering::Relaxed).saturating_add(cresce) <= self.total_cap as u64
+            }
+            _ => true,
+        }
+    }
+
+    /// Chave existente: soma `bytes` se couberem nos dois tetos.
+    fn grow(&self, cur: &mut usize, bytes: usize) -> bool {
+        if cur.saturating_add(bytes) > self.per_key_cap || !self.take_total(bytes as u64) {
+            return false;
+        }
+        *cur += bytes;
+        true
+    }
+
+    /// Chave existente: aplica a troca líquida se couber nos dois tetos.
+    fn swap(&self, cur: &mut usize, removed: usize, added: usize) -> bool {
+        let liquido = cur.saturating_sub(removed).saturating_add(added);
+        if liquido > self.per_key_cap {
+            return false;
+        }
+        match added.cmp(&removed) {
+            std::cmp::Ordering::Greater => {
+                if !self.take_total((added - removed) as u64) {
+                    return false;
+                }
+            }
+            std::cmp::Ordering::Less => self.drop_total((removed - added) as u64),
+            std::cmp::Ordering::Equal => {}
+        }
+        *cur = liquido;
+        true
+    }
+
+    /// Soma `bytes` ao total só se ele continuar no teto. `compare_exchange`
+    /// em laço: o total pode mudar entre a leitura e a troca, e a decisão é
+    /// refeita sobre o valor visto.
+    fn take_total(&self, bytes: u64) -> bool {
+        let mut visto = self.total.load(Ordering::Relaxed);
+        loop {
+            let Some(proximo) = visto.checked_add(bytes) else {
+                return false;
+            };
+            if proximo > self.total_cap as u64 {
+                return false;
+            }
+            match self.total.compare_exchange_weak(
+                visto,
+                proximo,
+                Ordering::Relaxed,
+                Ordering::Relaxed,
+            ) {
+                Ok(_) => {
+                    self.peak.fetch_max(proximo, Ordering::Relaxed);
+                    return true;
+                }
+                Err(atual) => visto = atual,
+            }
+        }
     }
 
     // `fetch_update` foi renomeado para `try_update` no nightly; o stable do
     // projeto ainda nao expoe o novo nome. O allow mantem os jobs de Miri e
     // ASan (nightly, `-D warnings`) compilando sem mudar o comportamento.
     #[allow(deprecated)]
-    pub fn sub(&self, task_id: &str, bytes: usize) {
-        if let Some(mut e) = self.per_key.get_mut(task_id) {
-            *e = e.saturating_sub(bytes);
-        }
+    fn drop_total(&self, bytes: u64) {
         let _ = self
             .total
             .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |cur| {
-                Some(cur.saturating_sub(bytes as u64))
+                Some(cur.saturating_sub(bytes))
             });
     }
 
@@ -769,26 +893,24 @@ impl TopicCaches {
         // inseria a chave VAZIA e um primeiro chunk rejeitado ficava ocupando
         // vaga no cap.
         let accepted = if let Some(mut entry) = self.outputs.get_mut(&arc.task_id) {
-            Self::push_output_into(&mut entry, &arc, chunk_bytes, &self.output_budget)
+            push_chunk(&mut entry, &arc, chunk_bytes, &self.output_budget)
         } else {
             if !self.accepts_key(&self.outputs, &arc.task_id) {
                 return (self.reject(CacheKind::Outputs, arc), false);
             }
             match self.outputs.entry(arc.task_id.clone()) {
                 // Outra thread inseriu a chave entre o `get_mut` e o `entry`.
-                Entry::Occupied(mut occupied) => Self::push_output_into(
-                    occupied.get_mut(),
-                    &arc,
-                    chunk_bytes,
-                    &self.output_budget,
-                ),
+                Entry::Occupied(mut occupied) => {
+                    push_chunk(occupied.get_mut(), &arc, chunk_bytes, &self.output_budget)
+                }
                 Entry::Vacant(vacant) => {
-                    if !self.output_budget.admits(&arc.task_id, chunk_bytes) {
+                    // A reserva é uma operação só (decisão + soma); a chave só
+                    // nasce se o primeiro chunk couber.
+                    if !self.output_budget.reserve(&arc.task_id, chunk_bytes) {
                         false
                     } else {
                         let mut chunks: BTreeMap<u32, ArcTaskOutput> = BTreeMap::new();
                         chunks.insert(arc.seq_num, Arc::clone(&arc));
-                        self.output_budget.add(&arc.task_id, chunk_bytes);
                         vacant.insert(chunks);
                         true
                     }
@@ -801,50 +923,6 @@ impl TopicCaches {
             return (self.reject_output_bytes(arc, chunk_bytes), false);
         }
         (arc, true)
-    }
-
-    /// Dedup por `seq_num`, troca líquida no orçamento e evicção do chunk mais
-    /// antigo no cap, sobre a entrada que já existe. `false` = o orçamento
-    /// recusou e nada foi alterado.
-    fn push_output_into(
-        entry: &mut BTreeMap<u32, ArcTaskOutput>,
-        arc: &ArcTaskOutput,
-        chunk_bytes: usize,
-        budget: &OutputBudget,
-    ) -> bool {
-        let seq = arc.seq_num;
-        let old_bytes = entry.get(&seq).map(|o| output_chunk_bytes(o));
-        // FIX12: tetos EXPLÍCITOS de memória (por task e global), contando a
-        // troca LÍQUIDA quando o mesmo `seq_num` já está no cache — o dedup não
-        // pode ser barrado pelo próprio chunk que substitui. Estourar rejeita a
-        // admissão de forma tipada: a amostra NÃO fica legível.
-        let fits = match old_bytes {
-            Some(old) => budget.admits_replacing(&arc.task_id, chunk_bytes, old),
-            None => budget.admits(&arc.task_id, chunk_bytes),
-        };
-        if !fits {
-            return false;
-        }
-        if let Some(existing) = entry.get_mut(&seq) {
-            if arc.emitted_at_ns >= existing.emitted_at_ns {
-                *existing = Arc::clone(arc);
-                let old = old_bytes.unwrap_or(0);
-                if old >= chunk_bytes {
-                    budget.sub(&arc.task_id, old - chunk_bytes);
-                } else {
-                    budget.add(&arc.task_id, chunk_bytes - old);
-                }
-            }
-        } else {
-            if entry.len() >= MAX_CHUNKS_PER_KEY {
-                if let Some((_, removed)) = entry.pop_first() {
-                    budget.sub(&arc.task_id, output_chunk_bytes(&removed));
-                }
-            }
-            entry.insert(seq, Arc::clone(arc));
-            budget.add(&arc.task_id, chunk_bytes);
-        }
-        true
     }
 
     /// Substitui o orçamento de bytes dos outputs (testes com tetos pequenos).
@@ -2149,5 +2227,169 @@ mod admission_tests {
         );
         assert_eq!(CacheLimits::default().max_tasks, MAX_TASKS_IN_CACHE);
         assert_eq!(TopicCaches::new().max_tasks(), MAX_TASKS_IN_CACHE);
+    }
+}
+
+#[cfg(test)]
+mod budget_tests {
+    //! T-914-07: a decisão e a soma do orçamento são uma operação só. Na API
+    //! anterior (`admits` seguido de `add`) duas threads que liam o mesmo total
+    //! passavam as duas — com um `Barrier` a corrida era determinística (vermelho
+    //! registrado antes da correção: 16 aceitas para um teto de 10).
+    use super::OutputBudget;
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    use std::sync::{Arc, Barrier};
+
+    const THREADS: usize = 16;
+    const TETO: usize = 10;
+
+    /// 16 threads disputam 10 unidades ao mesmo tempo: cabem exatamente 10.
+    #[test]
+    fn reservas_concorrentes_nao_passam_do_teto() {
+        let budget = Arc::new(OutputBudget::with_caps(1 << 20, TETO));
+        let largada = Arc::new(Barrier::new(THREADS));
+        let aceitas = Arc::new(AtomicUsize::new(0));
+        let handles: Vec<_> = (0..THREADS)
+            .map(|i| {
+                let budget = Arc::clone(&budget);
+                let largada = Arc::clone(&largada);
+                let aceitas = Arc::clone(&aceitas);
+                std::thread::spawn(move || {
+                    let task = format!("t{i}");
+                    largada.wait();
+                    if budget.reserve(&task, 1) {
+                        aceitas.fetch_add(1, Ordering::SeqCst);
+                    }
+                })
+            })
+            .collect();
+        for h in handles {
+            h.join().unwrap();
+        }
+        assert_eq!(
+            aceitas.load(Ordering::SeqCst),
+            TETO,
+            "só {TETO} das {THREADS} reservas cabem no teto"
+        );
+        assert_eq!(budget.total() as usize, TETO, "total");
+        assert!(budget.peak() as usize <= TETO, "pico passou do teto");
+        // Cada aceita vale um byte; as recusadas não deixaram rastro.
+        let contadas = (0..THREADS)
+            .filter(|i| budget.of(&format!("t{i}")) == 1)
+            .count();
+        assert_eq!(contadas, TETO, "bytes por chave");
+    }
+
+    #[test]
+    fn reserva_que_nao_cabe_nao_muda_nada() {
+        let budget = OutputBudget::with_caps(8, 10);
+        assert!(budget.reserve("a", 6));
+        assert!(!budget.reserve("a", 3), "por chave: 6 + 3 > 8");
+        assert_eq!((budget.of("a"), budget.total()), (6, 6));
+        assert!(!budget.reserve("b", 9), "chunk maior que o teto por chave");
+        assert_eq!(budget.of("b"), 0, "chave recusada não nasce");
+        assert!(!budget.reserve("c", 5), "total: 6 + 5 > 10");
+        assert_eq!(budget.of("c"), 0);
+        assert_eq!(budget.total(), 6, "a recusa não soma");
+        assert!(budget.reserve("c", 4));
+        assert_eq!(budget.total(), 10);
+        assert!(!budget.reserve("d", 1), "teto cheio");
+    }
+
+    #[test]
+    fn troca_liquida_obedece_os_dois_tetos() {
+        let budget = OutputBudget::with_caps(8, 10);
+        assert!(budget.reserve("a", 6));
+        assert!(budget.reserve("b", 4));
+        assert_eq!(budget.total(), 10);
+
+        assert!(budget.replace("a", 6, 2), "troca que diminui");
+        assert_eq!((budget.of("a"), budget.total()), (2, 6));
+        assert!(budget.replace("a", 2, 5), "troca que cresce e cabe");
+        assert_eq!((budget.of("a"), budget.total()), (5, 9));
+        assert!(!budget.replace("b", 4, 6), "9 - 4 + 6 > 10");
+        assert_eq!(
+            (budget.of("b"), budget.total()),
+            (4, 9),
+            "recusa não altera"
+        );
+        assert!(!budget.replace("a", 5, 9), "9 > teto por chave");
+        assert!(!budget.replace("a", 5, 8), "9 - 5 + 8 = 12 > 10");
+        assert_eq!((budget.of("a"), budget.total()), (5, 9));
+        assert!(budget.replace("a", 5, 0), "só sai");
+        assert_eq!((budget.of("a"), budget.total()), (0, 4));
+        assert!(budget.replace("a", 0, 3));
+        assert_eq!((budget.of("a"), budget.total()), (3, 7));
+        assert!(budget.replace("nova", 0, 3), "chave ausente: entra");
+        assert_eq!((budget.of("nova"), budget.total()), (3, 10));
+        assert!(budget.replace("nova", 3, 3), "troca igual");
+        assert_eq!(budget.total(), 10);
+        assert_eq!(budget.peak(), 10);
+    }
+
+    /// Reservas e trocas concorrentes em chaves distintas: o total nunca passa
+    /// do teto e, no fim, é igual à soma das chaves.
+    #[test]
+    fn reservas_e_trocas_concorrentes_fecham_a_conta() {
+        const CHAVES: usize = 8;
+        const PASSOS: usize = 4_000;
+        let budget = Arc::new(OutputBudget::with_caps(100, 1_000));
+        let parar = Arc::new(AtomicBool::new(false));
+        let violacoes = Arc::new(AtomicUsize::new(0));
+        let vigia = {
+            let budget = Arc::clone(&budget);
+            let parar = Arc::clone(&parar);
+            let violacoes = Arc::clone(&violacoes);
+            std::thread::spawn(move || {
+                while !parar.load(Ordering::SeqCst) {
+                    if budget.total() > 1_000 {
+                        violacoes.fetch_add(1, Ordering::SeqCst);
+                    }
+                    std::hint::spin_loop();
+                }
+            })
+        };
+        let handles: Vec<_> = (0..CHAVES)
+            .map(|i| {
+                let budget = Arc::clone(&budget);
+                std::thread::spawn(move || {
+                    let chave = format!("k{i}");
+                    for passo in 0..PASSOS {
+                        if passo % 7 == 0 {
+                            // Devolve 30 bytes (satura em zero se não houver).
+                            assert!(budget.replace(&chave, 30, 0));
+                        } else {
+                            let _ = budget.reserve(&chave, 10);
+                        }
+                        if budget.total() > 1_000 {
+                            panic!("total {} passou do teto", budget.total());
+                        }
+                    }
+                })
+            })
+            .collect();
+        for h in handles {
+            h.join().unwrap();
+        }
+        parar.store(true, Ordering::SeqCst);
+        vigia.join().unwrap();
+        assert_eq!(
+            violacoes.load(Ordering::SeqCst),
+            0,
+            "o vigia viu o teto estourar"
+        );
+        assert!(budget.peak() <= 1_000);
+        let soma: usize = (0..CHAVES).map(|i| budget.of(&format!("k{i}"))).sum();
+        assert_eq!(budget.total() as usize, soma, "total != soma das chaves");
+        for i in 0..CHAVES {
+            if i % 2 == 0 {
+                budget.remove_key(&format!("k{i}"));
+            }
+        }
+        let soma_impar: usize = (0..CHAVES)
+            .filter(|i| i % 2 == 1)
+            .map(|i| budget.of(&format!("k{i}")))
+            .sum();
+        assert_eq!(budget.total() as usize, soma_impar, "remove_key desconta");
     }
 }

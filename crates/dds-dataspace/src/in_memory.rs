@@ -236,6 +236,22 @@ impl InMemoryDataSpace {
         self.limits.max_tasks
     }
 
+    /// Troca o orçamento de bytes dos outputs (testes com tetos pequenos), como
+    /// `TopicCaches::set_output_budget`.
+    pub fn set_output_budget(&mut self, budget: cache::OutputBudget) {
+        self.output_budget = budget;
+    }
+
+    /// Bytes contabilizados no cache de outputs — mesma conta do cache real.
+    pub fn output_bytes(&self) -> u64 {
+        self.output_budget.total()
+    }
+
+    /// Bytes contabilizados de uma task.
+    pub fn output_bytes_of(&self, task_id: &str) -> usize {
+        self.output_budget.of(task_id)
+    }
+
     /// Remove os dados derivados de uma task que saiu do mapa principal.
     fn remove_task_data(&self, id: &str) {
         self.outputs.remove(id);
@@ -423,52 +439,41 @@ impl DataSpaceApi for InMemoryDataSpace {
 
     async fn write_task_output(&self, output: TaskOutput) -> Result<(), DataSpaceError> {
         let arc = Arc::new(output);
-        // T-820-07: dedup por `(task_id, seq_num)` + cap por chave — espelha
-        // `cache::push_output`. Amostra rejeitada pelo cap não é entregue
-        // (a stream real só entrega aceita).
-        if !accepts_key(&self.outputs, &arc.task_id, self.limits.max_tasks) {
-            return Ok(());
-        }
-        // FIX12: tetos de bytes espelhados do cache real — amostra rejeitada
-        // não é inserida nem entregue. A troca do mesmo `seq_num` conta
-        // líquido (o dedup não pode ser barrado pelo próprio chunk).
+        // T-820-07 / T-914-07: dedup por `(task_id, seq_num)`, cap por chave e
+        // tetos de bytes pelos mesmos passos de `cache::push_output`. Amostra
+        // rejeitada não é inserida nem entregue (a stream real só entrega a
+        // aceita) e o primeiro chunk recusado não ocupa vaga no cap.
         let chunk_bytes = cache::output_chunk_bytes(&arc);
-        let seq = arc.seq_num;
-        let mut entry = match self.outputs.get_mut(&arc.task_id) {
-            Some(existing) => existing,
-            None => self.outputs.entry(arc.task_id.clone()).or_default(),
-        };
-        let old_bytes = entry.get(&seq).map(|o| cache::output_chunk_bytes(o));
-        let fits = match old_bytes {
-            Some(old) => self
-                .output_budget
-                .admits_replacing(&arc.task_id, chunk_bytes, old),
-            None => self.output_budget.admits(&arc.task_id, chunk_bytes),
-        };
-        if !fits {
-            return Ok(());
-        }
-        if let Some(existing) = entry.get_mut(&seq) {
-            if arc.emitted_at_ns >= existing.emitted_at_ns {
-                *existing = arc.clone();
-                let old = old_bytes.unwrap_or(0);
-                if old >= chunk_bytes {
-                    self.output_budget.sub(&arc.task_id, old - chunk_bytes);
-                } else {
-                    self.output_budget.add(&arc.task_id, chunk_bytes - old);
-                }
-            }
+        let aceito = if let Some(mut entry) = self.outputs.get_mut(&arc.task_id) {
+            cache::push_chunk(&mut entry, &arc, chunk_bytes, &self.output_budget)
         } else {
-            if entry.len() >= cache::MAX_CHUNKS_PER_KEY {
-                if let Some((_, removed)) = entry.pop_first() {
-                    self.output_budget
-                        .sub(&arc.task_id, cache::output_chunk_bytes(&removed));
+            if !accepts_key(&self.outputs, &arc.task_id, self.limits.max_tasks) {
+                false
+            } else {
+                match self.outputs.entry(arc.task_id.clone()) {
+                    // Outra thread inseriu a chave entre o `get_mut` e o `entry`.
+                    Entry::Occupied(mut occupied) => cache::push_chunk(
+                        occupied.get_mut(),
+                        &arc,
+                        chunk_bytes,
+                        &self.output_budget,
+                    ),
+                    Entry::Vacant(vacant) => {
+                        if !self.output_budget.reserve(&arc.task_id, chunk_bytes) {
+                            false
+                        } else {
+                            let mut chunks: BTreeMap<u32, Arc<TaskOutput>> = BTreeMap::new();
+                            chunks.insert(arc.seq_num, Arc::clone(&arc));
+                            vacant.insert(chunks);
+                            true
+                        }
+                    }
                 }
             }
-            entry.insert(seq, arc.clone());
-            self.output_budget.add(&arc.task_id, chunk_bytes);
+        };
+        if aceito {
+            let _ = self.output_tx.send(arc);
         }
-        let _ = self.output_tx.send(arc);
         Ok(())
     }
 
@@ -1051,5 +1056,76 @@ mod tests {
         let capped = ds.read_task_outputs("cap").await.unwrap();
         assert_eq!(capped.len(), cache::MAX_CHUNKS_PER_KEY);
         assert_eq!(capped[0].seq_num, 10, "o mais antigo é descartado");
+    }
+    fn chunk(task: &str, seq: u32, emitido: u64, content: &str) -> TaskOutput {
+        TaskOutput {
+            task_id: task.into(),
+            seq_num: seq,
+            emitted_at_ns: emitido,
+            content: content.into(),
+            agent_id: "a".into(),
+            ..TaskOutput::default()
+        }
+    }
+
+    fn retrato(saidas: &[Arc<TaskOutput>]) -> Vec<(u32, String, u64)> {
+        saidas
+            .iter()
+            .map(|o| (o.seq_num, o.content.clone(), o.emitted_at_ns))
+            .collect()
+    }
+
+    /// T-914-07: com tetos de bytes pequenos, o mock e o cache real decidem
+    /// igual amostra a amostra e ficam com a mesma coisa guardada — inclusive a
+    /// troca do mesmo `seq_num`, o chunk recusado que não ocupa vaga e a
+    /// reentrega atrasada.
+    #[tokio::test]
+    async fn outputs_do_mock_espelham_o_cache_real_com_tetos_de_bytes() {
+        use crate::api::DataSpaceApi;
+        use futures::StreamExt;
+
+        let mut real = cache::TopicCaches::new();
+        real.set_output_budget(cache::OutputBudget::with_caps(100, 150));
+        let mut mock = InMemoryDataSpace::new();
+        mock.set_output_budget(cache::OutputBudget::with_caps(100, 150));
+        let mut entregas = mock.subscribe_task_outputs();
+        // Custo fixo de "tN" + "a" + 32 = 35 bytes; o conteúdo fecha a conta.
+        let amostras = [
+            chunk("t1", 0, 10, &"x".repeat(20)),  // 55: entra
+            chunk("t1", 1, 11, &"x".repeat(20)),  // 55: 110 > 100 por chave: recusado
+            chunk("t1", 0, 12, &"x".repeat(5)),   // 40: troca líquida de 55 para 40: entra
+            chunk("t1", 1, 13, &"x".repeat(20)),  // 55: 40 + 55 = 95: entra agora
+            chunk("t2", 0, 14, &"x".repeat(100)), // 135 > 100 por chave: recusado
+            chunk("t2", 0, 15, &"x".repeat(50)),  // 85: 95 + 85 = 180 > 150: recusado
+            chunk("t1", 0, 9, "x"),               // atrasada (36 bytes): fica a que está
+            chunk("t2", 0, 16, &"x".repeat(10)),  // 45: 95 + 45 = 140: entra
+        ];
+        for o in amostras {
+            let (_, real_ok) = real.push_output(o.clone());
+            mock.write_task_output(o.clone()).await.unwrap();
+            let entregue = matches!(
+                tokio::time::timeout(std::time::Duration::from_millis(100), entregas.next()).await,
+                Ok(Some(_))
+            );
+            assert_eq!(
+                real_ok, entregue,
+                "seq {} de {} (emitido em {})",
+                o.seq_num, o.task_id, o.emitted_at_ns
+            );
+            for task in ["t1", "t2"] {
+                let do_real = retrato(&real.outputs_of(task));
+                let do_mock = retrato(&mock.read_task_outputs(task).await.unwrap());
+                assert_eq!(do_real, do_mock, "saídas de {task} após a última amostra");
+                assert_eq!(
+                    real.output_bytes_of(task),
+                    mock.output_bytes_of(task),
+                    "bytes de {task}"
+                );
+            }
+            assert_eq!(real.output_bytes(), mock.output_bytes(), "total de bytes");
+        }
+        // Estado final conferido amostra a amostra; os números fecham à mão:
+        assert_eq!(real.output_bytes_of("t1"), 95);
+        assert_eq!(real.output_bytes_of("t2"), 45);
     }
 }
