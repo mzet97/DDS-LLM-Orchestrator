@@ -53,6 +53,31 @@ pub(crate) const MAX_CHUNKS_PER_KEY: usize = 8192;
 /// `pub(crate)`: fonte única para o cap espelhado no mock (T-820-07).
 pub(crate) const MAX_TASKS_IN_CACHE: usize = 2048;
 
+/// Variável que troca a capacidade em tempo de execução (fase 914,
+/// REQ-914-02): inteiro maior que zero. Ausente ou inválida, vale
+/// [`MAX_TASKS_IN_CACHE`]. A capacidade NÃO é a correção da barreira de 2.048 —
+/// a correção é a evicção sob pressão em [`TopicCaches::upsert_task`]; a
+/// variável só deixa o teto de memória ajustável ao processo.
+pub const MAX_TASKS_IN_CACHE_ENV: &str = "DDS_MAX_TASKS_IN_CACHE";
+
+/// Capacidade lida do conteúdo de [`MAX_TASKS_IN_CACHE_ENV`].
+pub(crate) fn parse_max_tasks(valor: Option<&str>) -> usize {
+    let Some(valor) = valor.map(str::trim).filter(|v| !v.is_empty()) else {
+        return MAX_TASKS_IN_CACHE;
+    };
+    match valor.parse::<usize>() {
+        Ok(n) if n > 0 => n,
+        _ => {
+            tracing::warn!(
+                valor,
+                default = MAX_TASKS_IN_CACHE,
+                "capacidade do cache de tasks inválida; usando o default"
+            );
+            MAX_TASKS_IN_CACHE
+        }
+    }
+}
+
 /// Teto EXPLÍCITO de bytes por task no cache de `TaskOutput` (FIX12):
 /// 32 MiB — ~8× o stream de 1M tokens (≈4 MB de texto) medido com
 /// coalescência. Antes só havia tetos por CONTAGEM (chunks e chaves).
@@ -237,6 +262,101 @@ impl OutputBudget {
     }
 }
 
+/// Por que uma amostra de task não entrou no cache (fase 914, REQ-914-02).
+///
+/// A recusa deixa de ser um `bool`: quem lê o resultado (o `stream_tasks`, o
+/// diagnóstico) sabe distinguir "cheio só de ativas" de qualquer outro motivo
+/// que venha a existir, e cada motivo tem contador.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RejectReason {
+    /// O cache de tasks está no teto e não há tarefa terminal a remover: tudo
+    /// o que está lá está ativo (PENDING, ASSIGNED ou RUNNING). Tarefa ativa
+    /// nunca sai para dar lugar a outra.
+    CacheFullActive,
+}
+
+impl RejectReason {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            RejectReason::CacheFullActive => "CacheFullActive",
+        }
+    }
+}
+
+/// Qual cache recusou a admissão (fase 914, REQ-914-02): um contador por tópico,
+/// para a perda sob saturação ser atribuída ao cache certo.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum CacheKind {
+    Tasks,
+    Outputs,
+    Agents,
+    LlmRequests,
+    LlmResults,
+    LlmErrors,
+    ContextSnapshots,
+    ContextUpdates,
+    ToolCalls,
+    ExecutionTraces,
+    SecuritySnapshots,
+    SecurityUpdates,
+    QosRouting,
+    QosMetrics,
+    QosViolations,
+    DiscoveryEvents,
+    SystemMetrics,
+    ServerStatus,
+    StudioPresences,
+}
+
+impl CacheKind {
+    /// Todos os caches, na ordem dos contadores.
+    pub const ALL: [CacheKind; 19] = [
+        CacheKind::Tasks,
+        CacheKind::Outputs,
+        CacheKind::Agents,
+        CacheKind::LlmRequests,
+        CacheKind::LlmResults,
+        CacheKind::LlmErrors,
+        CacheKind::ContextSnapshots,
+        CacheKind::ContextUpdates,
+        CacheKind::ToolCalls,
+        CacheKind::ExecutionTraces,
+        CacheKind::SecuritySnapshots,
+        CacheKind::SecurityUpdates,
+        CacheKind::QosRouting,
+        CacheKind::QosMetrics,
+        CacheKind::QosViolations,
+        CacheKind::DiscoveryEvents,
+        CacheKind::SystemMetrics,
+        CacheKind::ServerStatus,
+        CacheKind::StudioPresences,
+    ];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            CacheKind::Tasks => "Tasks",
+            CacheKind::Outputs => "Outputs",
+            CacheKind::Agents => "Agents",
+            CacheKind::LlmRequests => "LlmRequests",
+            CacheKind::LlmResults => "LlmResults",
+            CacheKind::LlmErrors => "LlmErrors",
+            CacheKind::ContextSnapshots => "ContextSnapshots",
+            CacheKind::ContextUpdates => "ContextUpdates",
+            CacheKind::ToolCalls => "ToolCalls",
+            CacheKind::ExecutionTraces => "ExecutionTraces",
+            CacheKind::SecuritySnapshots => "SecuritySnapshots",
+            CacheKind::SecurityUpdates => "SecurityUpdates",
+            CacheKind::QosRouting => "QosRouting",
+            CacheKind::QosMetrics => "QosMetrics",
+            CacheKind::QosViolations => "QosViolations",
+            CacheKind::DiscoveryEvents => "DiscoveryEvents",
+            CacheKind::SystemMetrics => "SystemMetrics",
+            CacheKind::ServerStatus => "ServerStatus",
+            CacheKind::StudioPresences => "StudioPresences",
+        }
+    }
+}
+
 /// Resultado explícito do upsert de task (RUST-CACHE-006).
 ///
 /// Antes desta revisão, `upsert_task` retornava `Arc<Task>` mesmo quando o
@@ -248,9 +368,11 @@ pub enum TaskUpsert {
     /// retornado é o conteúdo vencedor e é imediatamente legível via
     /// `read_task`.
     Accepted(ArcTask),
-    /// Cache saturado mesmo após eviction de terminais: a amostra NÃO está
-    /// no cache. O chamador não deve entregá-la ao consumidor.
-    Rejected(ArcTask),
+    /// Cache no teto mesmo depois das duas passadas de evicção (terminais
+    /// além da retenção e terminal mais antiga): a amostra NÃO está no cache.
+    /// Só acontece com o cache todo ativo. O chamador não deve entregá-la ao
+    /// consumidor.
+    Rejected { task: ArcTask, reason: RejectReason },
 }
 
 impl TaskUpsert {
@@ -259,10 +381,18 @@ impl TaskUpsert {
         matches!(self, TaskUpsert::Accepted(_))
     }
 
+    /// Motivo de a amostra não ter entrado (`None` quando entrou).
+    pub fn rejection_reason(&self) -> Option<RejectReason> {
+        match self {
+            TaskUpsert::Accepted(_) => None,
+            TaskUpsert::Rejected { reason, .. } => Some(*reason),
+        }
+    }
+
     /// Consome o resultado e devolve o Arc (vencedor ou rejeitado).
     pub fn into_arc(self) -> ArcTask {
         match self {
-            TaskUpsert::Accepted(t) | TaskUpsert::Rejected(t) => t,
+            TaskUpsert::Accepted(t) | TaskUpsert::Rejected { task: t, .. } => t,
         }
     }
 }
@@ -271,20 +401,40 @@ impl Deref for TaskUpsert {
     type Target = ArcTask;
     fn deref(&self) -> &ArcTask {
         match self {
-            TaskUpsert::Accepted(t) | TaskUpsert::Rejected(t) => t,
+            TaskUpsert::Accepted(t) | TaskUpsert::Rejected { task: t, .. } => t,
         }
     }
 }
 
-fn cache_accepts_key<V>(cache: &FastMap<String, V>, key: &str) -> bool {
-    cache_accepts_key_with_cap(cache, key, MAX_TASKS_IN_CACHE)
-}
-
 /// Variante com cap explícito (T-890): mapas pequenos por design (ex. presença
 /// de Studio) usam cap dedicado em vez do cap geral de tasks. Mesma semântica
-/// "soft" de [`cache_accepts_key`].
+/// "soft" de [`TopicCaches::accepts_key`].
 fn cache_accepts_key_with_cap<V>(cache: &FastMap<String, V>, key: &str, cap: usize) -> bool {
     cache.contains_key(key) || cache.len() < cap
+}
+
+/// Limites de capacidade dos caches (fase 914, REQ-914-02).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CacheLimits {
+    /// Teto de chaves de tasks. Os demais caches de uma chave por task herdam
+    /// o mesmo valor.
+    pub max_tasks: usize,
+}
+
+impl Default for CacheLimits {
+    fn default() -> Self {
+        Self {
+            max_tasks: parse_max_tasks(std::env::var(MAX_TASKS_IN_CACHE_ENV).ok().as_deref()),
+        }
+    }
+}
+
+/// Relógio de sistema em ns desde a epoch (o usado quando nenhum foi injetado).
+fn system_now_ns() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos() as u64
 }
 
 /// Caches do DataSpace (um por processo).
@@ -334,6 +484,20 @@ pub struct TopicCaches {
     /// Contabilidade de bytes dos outputs (FIX12).
     output_budget: OutputBudget,
 
+    /// Limites de capacidade (fase 914, REQ-914-02): o default é
+    /// [`MAX_TASKS_IN_CACHE`] ou o que [`MAX_TASKS_IN_CACHE_ENV`] disser.
+    limits: CacheLimits,
+
+    /// Relógio injetável (fase 914): `None` = relógio de sistema. Os testes
+    /// fixam o tempo para exercitar a retenção sem esperar.
+    now_ns: Option<fn() -> u64>,
+
+    /// Serializa quem abre vaga sob pressão (fase 914). Sem ele, cada thread
+    /// que insere chave nova varre o cache, escolhe a MESMA terminal (a mais
+    /// antiga) e disputa a remoção; quem perde a corrida gastava as tentativas
+    /// e recusava a chave com terminal sobrando — visto no teste de estresse.
+    evict_lock: std::sync::Mutex<()>,
+
     // Contadores de pressão do cache de tasks (RUST-CACHE-006).
     tasks_rejected: AtomicU64,
     tasks_evicted: AtomicU64,
@@ -345,6 +509,10 @@ pub struct TopicCaches {
     /// o `warn!` detalhado é limitado por este contador (P2 do review de
     /// 2026-12-18).
     output_bytes_rejected: AtomicU64,
+    /// Rejeições de admissão por cache (fase 914, REQ-914-02), na ordem de
+    /// [`CacheKind::ALL`]. Tasks repete `tasks_rejected`; os demais somam
+    /// `rejections`.
+    rejections_by_kind: [AtomicU64; CacheKind::ALL.len()],
 }
 
 /// A rejeição N é logada na primeira vez e depois a cada tantas: um `warn!`
@@ -353,6 +521,14 @@ pub struct TopicCaches {
 /// [`TopicCaches::output_bytes_rejected`]) continuam exatos.
 const REJECTION_LOG_EVERY: u64 = 256;
 
+/// Quantas vezes a evicção sob pressão volta a escolher a candidata que saiu
+/// ou mudou entre a escolha e a remoção antes de desistir (e recusar). Com os
+/// evictores serializados, a candidata só muda por causa de outra via (a
+/// limpeza por idade, ou uma tentativa nova naquela task); cada tentativa
+/// perdida significa progresso de outro lado, então o teto é folgado e só
+/// existe para nenhum caminho do cache poder girar sem fim.
+pub(crate) const EVICT_RETRIES: usize = 64;
+
 fn log_rejection(rejected_total: u64) -> bool {
     // Os contadores começam em 1; o `> 0` só fecha a porta para um eventual
     // chamador passando 0 (0 é múltiplo de tudo).
@@ -360,15 +536,64 @@ fn log_rejection(rejected_total: u64) -> bool {
         || (rejected_total > 0 && rejected_total.is_multiple_of(REJECTION_LOG_EVERY))
 }
 
+/// Terminal candidata a sair do cache de tasks: é o que a remoção reconfere
+/// sob o guard do shard (fase 914, REQ-914-02).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct TerminalKey {
+    pub task_id: String,
+    pub completed_at_ns: u64,
+    pub retry_count: u32,
+}
+
+impl TerminalKey {
+    fn of(task: &Task) -> Self {
+        Self {
+            task_id: task.task_id.clone(),
+            completed_at_ns: task.completed_at_ns,
+            retry_count: task.retry_count,
+        }
+    }
+}
+
 impl TopicCaches {
     pub fn new() -> Self {
         Self::default()
     }
 
+    /// Limites de capacidade explícitos (testes usam capacidade pequena).
+    pub fn set_limits(&mut self, limits: CacheLimits) {
+        self.limits = limits;
+    }
+
+    /// Fixa o relógio do cache (testes): `now_ns` devolve nanossegundos desde
+    /// a epoch, como o relógio de sistema.
+    pub fn set_clock(&mut self, now_ns: fn() -> u64) {
+        self.now_ns = Some(now_ns);
+    }
+
+    /// Teto de chaves de tasks em vigor.
+    pub fn max_tasks(&self) -> usize {
+        self.limits.max_tasks
+    }
+
+    fn now_ns(&self) -> u64 {
+        match self.now_ns {
+            Some(clock) => clock(),
+            None => system_now_ns(),
+        }
+    }
+
+    /// Chave nova cabe no cache (ou a chave já existe)? Mesma semântica "soft"
+    /// do cap de tasks: a checagem é antes do `entry()`.
+    fn accepts_key<V>(&self, cache: &FastMap<String, V>, key: &str) -> bool {
+        cache_accepts_key_with_cap(cache, key, self.limits.max_tasks)
+    }
+
     /// Contabiliza uma rejeição de admissão nos caches fora o de tasks e
     /// devolve o Arc rejeitado (o chamador decide descartar; streams NÃO
     /// entregam — T-820-06).
-    fn reject<T>(&self, arc: Arc<T>) -> Arc<T> {
+    fn reject<T>(&self, kind: CacheKind, arc: Arc<T>) -> Arc<T> {
+        self.rejections_by_kind[kind as usize].fetch_add(1, Ordering::Relaxed);
         let total = self.rejections.fetch_add(1, Ordering::Relaxed) + 1;
         self.reject_counted(arc, total)
     }
@@ -393,10 +618,27 @@ impl TopicCaches {
         self.output_bytes_rejected.load(Ordering::Relaxed)
     }
 
+    /// Rejeições de admissão de UM cache (fase 914, REQ-914-02). Tasks é o
+    /// mesmo valor de [`Self::task_cache_stats`] (`tasks_rejected`); as demais
+    /// também entram no total de [`Self::cache_rejections`].
+    pub fn rejections_of(&self, kind: CacheKind) -> u64 {
+        self.rejections_by_kind[kind as usize].load(Ordering::Relaxed)
+    }
+
+    /// Rejeições por cache, só as não nulas, na ordem de [`CacheKind::ALL`].
+    pub fn rejections_by_kind(&self) -> Vec<(CacheKind, u64)> {
+        CacheKind::ALL
+            .into_iter()
+            .map(|kind| (kind, self.rejections_of(kind)))
+            .filter(|(_, n)| *n > 0)
+            .collect()
+    }
+
     /// Rejeição pelo teto de bytes dos outputs: loga a causa na primeira vez
     /// e depois a cada [`REJECTION_LOG_EVERY`] e fecha a rejeição genérica.
     fn reject_output_bytes(&self, arc: ArcTaskOutput, chunk_bytes: usize) -> ArcTaskOutput {
         let by_bytes = self.output_bytes_rejected.fetch_add(1, Ordering::Relaxed) + 1;
+        self.rejections_by_kind[CacheKind::Outputs as usize].fetch_add(1, Ordering::Relaxed);
         let total = self.rejections.fetch_add(1, Ordering::Relaxed) + 1;
         if log_rejection(by_bytes) {
             tracing::warn!(
@@ -420,9 +662,15 @@ impl TopicCaches {
     /// primeiras-inserções concorrentes podiam deixar a versão mais fraca
     /// vencer sem passar por `supersedes`.
     ///
-    /// Sob pressão (cap), tenta eviction de terminais antes de rejeitar
+    /// Sob pressão (cap), tenta evicção de terminais antes de rejeitar
     /// (RUST-CACHE-006): o cache volta a aceitar tasks novas depois que
-    /// terminais antigas saem.
+    /// terminais saem. Em duas passadas (fase 914, REQ-914-02): primeiro as
+    /// terminais além da retenção de [`TERMINAL_TTL_UNDER_PRESSURE`]; se ainda
+    /// estiver cheio, a terminal MAIS ANTIGA, seja de que idade for. Antes só
+    /// existia a primeira: com terminais recentes — o caso de qualquer corrida
+    /// curta — toda chave nova era recusada nos dois processos, e a barra só
+    /// caía 30 s depois (medido na T01, `evidence/t01/`). Tarefa ativa nunca
+    /// sai; com tudo ativo a recusa é tipada ([`RejectReason::CacheFullActive`]).
     ///
     /// Aquisições do shard (review de 2026-12-18 — conferido no código,
     /// não mudado): chave já presente, que é o caso de todo tick, custa
@@ -431,24 +679,26 @@ impl TopicCaches {
     /// do hot path é [`Self::all_tasks`]: 40 µs com o cache cheio (2 048
     /// tasks), medido em release.
     pub fn upsert_task(&self, task: Task) -> TaskUpsert {
+        let cap = self.limits.max_tasks;
         // Cap soft verificado ANTES do entry(): `len()` trava todos os shards
         // e não pode ser chamado segurando o guard de um shard (deadlock).
-        if !self.tasks.contains_key(&task.task_id) && self.tasks.len() >= MAX_TASKS_IN_CACHE {
-            // Evict-before-reject: alivia terminais antigas e re-checa.
-            self.evict_terminal_tasks(TERMINAL_TTL_UNDER_PRESSURE);
-            if self.tasks.len() >= MAX_TASKS_IN_CACHE {
-                let rejected_total = self.tasks_rejected.fetch_add(1, Ordering::Relaxed) + 1;
-                // P2 (review de 2026-12-18): era um `warn!` por task
-                // rejeitada — sob saturação o log virava o gargalo.
-                if log_rejection(rejected_total) {
-                    tracing::warn!(
-                        cache_size = self.tasks.len(),
-                        rejected_total,
-                        "task cache full, rejecting new task (NOT delivered downstream)"
-                    );
-                }
-                return TaskUpsert::Rejected(Arc::new(task));
+        if !self.tasks.contains_key(&task.task_id) && self.tasks.len() >= cap && !self.make_room() {
+            let rejected_total = self.tasks_rejected.fetch_add(1, Ordering::Relaxed) + 1;
+            self.rejections_by_kind[CacheKind::Tasks as usize].fetch_add(1, Ordering::Relaxed);
+            // P2 (review de 2026-12-18): era um `warn!` por task
+            // rejeitada — sob saturação o log virava o gargalo.
+            if log_rejection(rejected_total) {
+                tracing::warn!(
+                    cache_size = self.tasks.len(),
+                    rejected_total,
+                    reason = RejectReason::CacheFullActive.as_str(),
+                    "task cache full of active tasks, rejecting new task (NOT delivered downstream)"
+                );
             }
+            return TaskUpsert::Rejected {
+                task: Arc::new(task),
+                reason: RejectReason::CacheFullActive,
+            };
         }
         if let Some(mut e) = self.tasks.get_mut(&task.task_id) {
             if supersedes(&task, e.value()) {
@@ -473,8 +723,8 @@ impl TopicCaches {
     /// cache saturado e a amostra NÃO está legível via `read_agent`
     /// (T-820-06: o chamador/stream não deve entregá-la).
     pub fn upsert_agent(&self, state: AgentState) -> (ArcAgentState, bool) {
-        if !cache_accepts_key(&self.agents, &state.agent_id) {
-            return (self.reject(Arc::new(state)), false);
+        if !self.accepts_key(&self.agents, &state.agent_id) {
+            return (self.reject(CacheKind::Agents, Arc::new(state)), false);
         }
         // P2 (review 2026-12-18): antes, `and_modify` clonava o `AgentState`
         // inteiro (com todas as Strings) a cada heartbeat mais recente. Com o
@@ -513,7 +763,7 @@ impl TopicCaches {
         // DashMap exige a chave por valor: usá-lo em todo chunk alocava e
         // liberava um `String` por chunk (16 B por chunk no perfil DHAT).
         //
-        // (2) Chave NOVA (uma vez por task): o cap (`cache_accepts_key` chama
+        // (2) Chave NOVA (uma vez por task): o cap (`accepts_key` chama
         // `len()`, que trava todos os shards — não pode rodar com guard vivo) e
         // o orçamento decidem ANTES de a chave nascer; o `or_default()` antigo
         // inseria a chave VAZIA e um primeiro chunk rejeitado ficava ocupando
@@ -521,8 +771,8 @@ impl TopicCaches {
         let accepted = if let Some(mut entry) = self.outputs.get_mut(&arc.task_id) {
             Self::push_output_into(&mut entry, &arc, chunk_bytes, &self.output_budget)
         } else {
-            if !cache_accepts_key(&self.outputs, &arc.task_id) {
-                return (self.reject(arc), false);
+            if !self.accepts_key(&self.outputs, &arc.task_id) {
+                return (self.reject(CacheKind::Outputs, arc), false);
             }
             match self.outputs.entry(arc.task_id.clone()) {
                 // Outra thread inseriu a chave entre o `get_mut` e o `entry`.
@@ -652,8 +902,8 @@ impl TopicCaches {
         if let Some(existing) = self.llm_requests.get(&req.request_id) {
             return (existing.clone(), true);
         }
-        if self.llm_requests.len() >= MAX_TASKS_IN_CACHE {
-            return (self.reject(Arc::new(req)), false);
+        if self.llm_requests.len() >= self.limits.max_tasks {
+            return (self.reject(CacheKind::LlmRequests, Arc::new(req)), false);
         }
         (
             self.llm_requests
@@ -668,8 +918,8 @@ impl TopicCaches {
     /// Retorna `(Arc, accepted)` — ver nota de admissão em [`TopicCaches::upsert_agent`].
     pub fn push_llm_result(&self, result: LLMInferenceResult) -> (ArcLLMResult, bool) {
         let arc = Arc::new(result);
-        if !cache_accepts_key(&self.llm_results, &arc.request_id) {
-            return (self.reject(arc), false);
+        if !self.accepts_key(&self.llm_results, &arc.request_id) {
+            return (self.reject(CacheKind::LlmResults, arc), false);
         }
         let seq = arc.seq_num;
         let mut entry = match self.llm_results.get_mut(&arc.request_id) {
@@ -692,8 +942,8 @@ impl TopicCaches {
     /// Upsert de erro LLM (primeiro vence por `request_id`).
     /// Retorna `(Arc, accepted)` — ver nota de admissão em [`TopicCaches::upsert_agent`].
     pub fn upsert_llm_error(&self, error: LLMInferenceError) -> (ArcLLMError, bool) {
-        if !cache_accepts_key(&self.llm_errors, &error.request_id) {
-            return (self.reject(Arc::new(error)), false);
+        if !self.accepts_key(&self.llm_errors, &error.request_id) {
+            return (self.reject(CacheKind::LlmErrors, Arc::new(error)), false);
         }
         (
             self.llm_errors
@@ -716,8 +966,11 @@ impl TopicCaches {
     /// Upsert de snapshot de contexto (vence o maior `updated_at_ns`).
     /// Retorna `(Arc, accepted)` — ver nota de admissão em [`TopicCaches::upsert_agent`].
     pub fn upsert_context_snapshot(&self, snap: ContextSnapshot) -> (ArcContextSnapshot, bool) {
-        if !cache_accepts_key(&self.context_snapshots, &snap.context_id) {
-            return (self.reject(Arc::new(snap)), false);
+        if !self.accepts_key(&self.context_snapshots, &snap.context_id) {
+            return (
+                self.reject(CacheKind::ContextSnapshots, Arc::new(snap)),
+                false,
+            );
         }
         (
             self.context_snapshots
@@ -737,8 +990,8 @@ impl TopicCaches {
     /// Retorna `(Arc, accepted)` — ver nota de admissão em [`TopicCaches::upsert_agent`].
     pub fn push_context_update(&self, update: ContextUpdate) -> (ArcContextUpdate, bool) {
         let arc = Arc::new(update);
-        if !cache_accepts_key(&self.context_updates, &arc.context_id) {
-            return (self.reject(arc), false);
+        if !self.accepts_key(&self.context_updates, &arc.context_id) {
+            return (self.reject(CacheKind::ContextUpdates, arc), false);
         }
         let mut entry = self
             .context_updates
@@ -757,8 +1010,8 @@ impl TopicCaches {
     /// ([`call_supersedes_tool_call`]).
     /// Retorna `(Arc, accepted)` — ver nota de admissão em [`TopicCaches::upsert_agent`].
     pub fn upsert_tool_call(&self, call: ToolCallRequest) -> (ArcToolCallRequest, bool) {
-        if !cache_accepts_key(&self.tool_calls, &call.call_id) {
-            return (self.reject(Arc::new(call)), false);
+        if !self.accepts_key(&self.tool_calls, &call.call_id) {
+            return (self.reject(CacheKind::ToolCalls, Arc::new(call)), false);
         }
         (
             self.tool_calls
@@ -783,8 +1036,8 @@ impl TopicCaches {
         event: ExecutionTraceEvent,
     ) -> (ArcExecutionTraceEvent, bool) {
         let arc = Arc::new(event);
-        if !cache_accepts_key(&self.execution_traces, &arc.trace_id) {
-            return (self.reject(arc), false);
+        if !self.accepts_key(&self.execution_traces, &arc.trace_id) {
+            return (self.reject(CacheKind::ExecutionTraces, arc), false);
         }
         let mut entry = self
             .execution_traces
@@ -811,8 +1064,11 @@ impl TopicCaches {
         &self,
         snap: SecurityPolicySnapshot,
     ) -> (ArcSecurityPolicySnapshot, bool) {
-        if !cache_accepts_key(&self.security_snapshots, &snap.policy_id) {
-            return (self.reject(Arc::new(snap)), false);
+        if !self.accepts_key(&self.security_snapshots, &snap.policy_id) {
+            return (
+                self.reject(CacheKind::SecuritySnapshots, Arc::new(snap)),
+                false,
+            );
         }
         (
             self.security_snapshots
@@ -835,8 +1091,8 @@ impl TopicCaches {
         update: SecurityPolicyUpdate,
     ) -> (ArcSecurityPolicyUpdate, bool) {
         let arc = Arc::new(update);
-        if !cache_accepts_key(&self.security_updates, &arc.policy_id) {
-            return (self.reject(arc), false);
+        if !self.accepts_key(&self.security_updates, &arc.policy_id) {
+            return (self.reject(CacheKind::SecurityUpdates, arc), false);
         }
         let mut entry = self
             .security_updates
@@ -854,8 +1110,8 @@ impl TopicCaches {
     /// Upsert de perfil de roteamento (vence o maior `timestamp_ns`).
     /// Retorna `(Arc, accepted)` — ver nota de admissão em [`TopicCaches::upsert_agent`].
     pub fn upsert_qos_routing(&self, profile: QoSRoutingProfile) -> (ArcQoSRoutingProfile, bool) {
-        if !cache_accepts_key(&self.qos_routing, &profile.profile_id) {
-            return (self.reject(Arc::new(profile)), false);
+        if !self.accepts_key(&self.qos_routing, &profile.profile_id) {
+            return (self.reject(CacheKind::QosRouting, Arc::new(profile)), false);
         }
         (
             self.qos_routing
@@ -874,8 +1130,8 @@ impl TopicCaches {
     /// Upsert de métrica QoS (primeiro vence por `metric_id`).
     /// Retorna `(Arc, accepted)` — ver nota de admissão em [`TopicCaches::upsert_agent`].
     pub fn upsert_qos_metric(&self, metric: QoSMetric) -> (ArcQoSMetric, bool) {
-        if !cache_accepts_key(&self.qos_metrics, &metric.metric_id) {
-            return (self.reject(Arc::new(metric)), false);
+        if !self.accepts_key(&self.qos_metrics, &metric.metric_id) {
+            return (self.reject(CacheKind::QosMetrics, Arc::new(metric)), false);
         }
         (
             self.qos_metrics
@@ -889,8 +1145,11 @@ impl TopicCaches {
     /// Upsert de violação QoS (primeiro vence por `violation_id`).
     /// Retorna `(Arc, accepted)` — ver nota de admissão em [`TopicCaches::upsert_agent`].
     pub fn upsert_qos_violation(&self, violation: QoSViolation) -> (ArcQoSViolation, bool) {
-        if !cache_accepts_key(&self.qos_violations, &violation.violation_id) {
-            return (self.reject(Arc::new(violation)), false);
+        if !self.accepts_key(&self.qos_violations, &violation.violation_id) {
+            return (
+                self.reject(CacheKind::QosViolations, Arc::new(violation)),
+                false,
+            );
         }
         (
             self.qos_violations
@@ -904,8 +1163,11 @@ impl TopicCaches {
     /// Upsert de evento de discovery (primeiro vence por `event_id`).
     /// Retorna `(Arc, accepted)` — ver nota de admissão em [`TopicCaches::upsert_agent`].
     pub fn upsert_discovery_event(&self, event: DiscoveryEvent) -> (ArcDiscoveryEvent, bool) {
-        if !cache_accepts_key(&self.discovery_events, &event.event_id) {
-            return (self.reject(Arc::new(event)), false);
+        if !self.accepts_key(&self.discovery_events, &event.event_id) {
+            return (
+                self.reject(CacheKind::DiscoveryEvents, Arc::new(event)),
+                false,
+            );
         }
         (
             self.discovery_events
@@ -923,8 +1185,11 @@ impl TopicCaches {
     /// (T-820-06).
     pub fn upsert_system_metric(&self, metric: SystemMetric) -> (ArcSystemMetric, bool) {
         let key = format!("{}:{}", metric.metric_name, metric.component_id);
-        if !cache_accepts_key(&self.system_metrics, &key) {
-            return (self.reject(Arc::new(metric)), false);
+        if !self.accepts_key(&self.system_metrics, &key) {
+            return (
+                self.reject(CacheKind::SystemMetrics, Arc::new(metric)),
+                false,
+            );
         }
         (
             self.system_metrics
@@ -952,8 +1217,11 @@ impl TopicCaches {
     /// Upsert de status de servidor (last-write-wins por `server_id`).
     /// Retorna `(Arc, accepted)` — ver nota de admissão em [`TopicCaches::upsert_agent`].
     pub fn upsert_server_status(&self, status: ServerStatus) -> (ArcServerStatus, bool) {
-        if !cache_accepts_key(&self.server_status, &status.server_id) {
-            return (self.reject(Arc::new(status)), false);
+        if !self.accepts_key(&self.server_status, &status.server_id) {
+            return (
+                self.reject(CacheKind::ServerStatus, Arc::new(status)),
+                false,
+            );
         }
         (
             self.server_status
@@ -986,7 +1254,10 @@ impl TopicCaches {
             &presence.node_id,
             MAX_STUDIO_PRESENCES,
         ) {
-            return (self.reject(Arc::new(presence)), false);
+            return (
+                self.reject(CacheKind::StudioPresences, Arc::new(presence)),
+                false,
+            );
         }
         (
             self.studio_node_presences
@@ -1011,55 +1282,126 @@ impl TopicCaches {
             .collect()
     }
 
-    /// Remove dados associados a tasks em estado terminal (DONE/FAILED) completadas
-    /// há mais de `max_age`. Evita crescimento indefinido dos caches Vec.
-    pub fn evict_terminal_tasks(&self, max_age: std::time::Duration) {
-        let now_ns = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_nanos() as u64;
-        let max_age_ns = max_age.as_nanos() as u64;
+    /// Remove os dados associados a uma task que saiu do cache principal.
+    fn remove_task_data(&self, id: &str) {
+        self.outputs.remove(id);
+        self.output_budget.remove_key(id);
+        // LLM results/requests/errors keyed by request_id, not task_id.
+        // They share the same UUID in the current codebase.
+        self.llm_results.remove(id);
+        self.llm_requests.remove(id);
+        self.llm_errors.remove(id);
+        self.context_updates.remove(id);
+        self.execution_traces.remove(id);
+        self.security_updates.remove(id);
+    }
 
-        let terminal_ids: Vec<String> = self
+    /// Remove tasks em estado terminal (DONE/FAILED) completadas há mais de
+    /// `max_age`. Evita crescimento indefinido dos caches.
+    ///
+    /// A condição é reavaliada sob o guard do shard na própria remoção
+    /// (fase 914, REQ-914-02): entre a varredura e a remoção a task pode ter
+    /// recebido uma tentativa nova (que não é terminal) — ela fica.
+    pub fn evict_terminal_tasks(&self, max_age: std::time::Duration) {
+        let now_ns = self.now_ns();
+        let max_age_ns = max_age.as_nanos() as u64;
+        let expired = |t: &Task| {
+            orch_common::TaskStatus::is_terminal_i32(t.status)
+                && t.completed_at_ns > 0
+                && now_ns.saturating_sub(t.completed_at_ns) > max_age_ns
+        };
+
+        let ids: Vec<String> = self
             .tasks
             .iter()
-            .filter(|t| {
-                orch_common::TaskStatus::is_terminal_i32(t.status)
-                    && t.completed_at_ns > 0
-                    && now_ns.saturating_sub(t.completed_at_ns) > max_age_ns
-            })
-            .map(|t| t.task_id.clone())
+            .filter(|e| expired(e.value()))
+            .map(|e| e.key().clone())
             .collect();
 
-        for id in &terminal_ids {
-            // `self.tasks` primeiro — sem isto, o mapa principal nunca
-            // encolhe e todo scan de `all_tasks()` (ex.: `reap_dead_agents`,
-            // rodando a cada ~2s) itera o histórico completo de TODA task já
-            // vista pelo processo, ficando mais caro a cada ciclo ao longo
-            // de uma campanha de horas — achado real da Rodada 6/7. Este era
-            // o único mapa que o método não removia, apesar do próprio
-            // `terminal_ids` ser computado a partir dele.
-            self.tasks.remove(id);
-            self.outputs.remove(id);
-            self.output_budget.remove_key(id);
-            // LLM results/requests/errors keyed by request_id, not task_id.
-            // They share the same UUID in the current codebase.
-            self.llm_results.remove(id);
-            self.llm_requests.remove(id);
-            self.llm_errors.remove(id);
-            self.context_updates.remove(id);
-            self.execution_traces.remove(id);
-            self.security_updates.remove(id);
+        // `self.tasks` primeiro — sem isto, o mapa principal nunca
+        // encolhe e todo scan de `all_tasks()` (ex.: `reap_dead_agents`,
+        // rodando a cada ~2s) itera o histórico completo de TODA task já
+        // vista pelo processo, ficando mais caro a cada ciclo ao longo
+        // de uma campanha de horas — achado real da Rodada 6/7. Este era
+        // o único mapa que o método não removia, apesar do próprio
+        // conjunto de ids ser computado a partir dele.
+        let mut removed = 0usize;
+        for id in &ids {
+            if self.tasks.remove_if(id, |_, t| expired(t)).is_some() {
+                self.remove_task_data(id);
+                removed += 1;
+            }
         }
 
-        if !terminal_ids.is_empty() {
+        if removed > 0 {
             self.tasks_evicted
-                .fetch_add(terminal_ids.len() as u64, Ordering::Relaxed);
-            tracing::debug!(
-                count = terminal_ids.len(),
-                "cache eviction: terminal tasks cleaned"
-            );
+                .fetch_add(removed as u64, Ordering::Relaxed);
+            tracing::debug!(count = removed, "cache eviction: terminal tasks cleaned");
         }
+    }
+
+    /// A terminal de conclusão mais antiga do cache — ver [`oldest_terminal_in`].
+    pub(crate) fn oldest_terminal(&self) -> Option<TerminalKey> {
+        oldest_terminal_in(&self.tasks)
+    }
+
+    /// Remove a terminal `key` só se ela continua exatamente igual — ver
+    /// [`remove_terminal_if_unchanged_in`]. Devolve se saiu (os dados derivados
+    /// saem junto e o contador de evicção sobe).
+    pub(crate) fn remove_terminal_if_unchanged(&self, key: &TerminalKey) -> bool {
+        if !remove_terminal_if_unchanged_in(&self.tasks, key) {
+            return false;
+        }
+        self.remove_task_data(&key.task_id);
+        self.tasks_evicted.fetch_add(1, Ordering::Relaxed);
+        true
+    }
+
+    fn lock_evictors(&self) -> std::sync::MutexGuard<'_, ()> {
+        // Envenenamento só significa que outra thread panicking dentro do
+        // lock: o estado guardado é `()`, não há o que corromper.
+        self.evict_lock
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// Abre uma vaga para uma chave nova, com o cache no teto. Duas passadas:
+    /// terminais além da retirada de [`TERMINAL_TTL_UNDER_PRESSURE`] e, se
+    /// ainda cheio, a terminal mais antiga. `false` só quando não sobrou
+    /// terminal (o cache está todo ativo).
+    ///
+    /// Os evictores ficam em fila (um por vez): quem esperou no lock
+    /// reaproveita a vaga que o outro abriu em vez de varrer de novo.
+    fn make_room(&self) -> bool {
+        let _evictors = self.lock_evictors();
+        let cap = self.limits.max_tasks;
+        if self.tasks.len() < cap {
+            return true;
+        }
+        self.evict_terminal_tasks(TERMINAL_TTL_UNDER_PRESSURE);
+        self.tasks.len() < cap || self.evict_one_oldest_terminal_locked()
+    }
+
+    /// Tira UMA terminal — a mais antiga, seja de que idade for. `false`
+    /// quando não há terminal no cache (ou a candidata mudou durante a
+    /// remoção em todas as tentativas).
+    #[cfg(test)]
+    pub(crate) fn evict_one_oldest_terminal(&self) -> bool {
+        let _evictors = self.lock_evictors();
+        self.evict_one_oldest_terminal_locked()
+    }
+
+    /// Tira UMA terminal (a mais antiga), já com os evictores em fila.
+    fn evict_one_oldest_terminal_locked(&self) -> bool {
+        for _ in 0..EVICT_RETRIES {
+            let Some(candidate) = self.oldest_terminal() else {
+                return false;
+            };
+            if self.remove_terminal_if_unchanged(&candidate) {
+                return true;
+            }
+        }
+        false
     }
 
     /// Snapshot dos contadores de pressão do cache de tasks (RUST-CACHE-006):
@@ -1193,21 +1535,69 @@ pub(crate) fn spawn_stats_logger(caches: std::sync::Weak<TopicCaches>) {
             if changed || last_emit.elapsed() >= every {
                 last_emit = std::time::Instant::now();
                 last_rejections = Some(rejections);
+                // Recusas por tópico (`Tasks=64,Outputs=3`), só as não nulas.
+                let kinds = caches
+                    .rejections_by_kind()
+                    .iter()
+                    .map(|(kind, n)| format!("{}={}", kind.as_str(), n))
+                    .collect::<Vec<_>>()
+                    .join(",");
                 tracing::info!(
                     target: "cache_stats",
                     tasks_len = stats.tasks_len,
+                    tasks_cap = caches.max_tasks(),
                     tasks_rejected = stats.tasks_rejected,
                     tasks_evicted = stats.tasks_evicted,
                     cache_rejections = caches.cache_rejections(),
                     output_bytes_rejected = caches.output_bytes_rejected(),
                     output_bytes = caches.output_bytes(),
                     output_bytes_peak = caches.output_bytes_peak(),
+                    rejections_by_kind = %kinds,
                     rss_kb = resident_set_kb(),
                     "cache_stats"
                 );
             }
         }
     });
+}
+
+/// A terminal de conclusão mais antiga de um mapa de tasks (`completed_at_ns`
+/// menor; empate pela menor tentativa). Só olha. Vale para o `FastMap` do
+/// cache real e para o `DashMap` do mock: a política fica num lugar só.
+pub(crate) fn oldest_terminal_in<S: std::hash::BuildHasher + Clone>(
+    tasks: &DashMap<String, ArcTask, S>,
+) -> Option<TerminalKey> {
+    let mut best: Option<TerminalKey> = None;
+    for e in tasks.iter() {
+        let t = e.value();
+        if !orch_common::TaskStatus::is_terminal_i32(t.status) {
+            continue;
+        }
+        let rank = (t.completed_at_ns, t.retry_count);
+        if best
+            .as_ref()
+            .is_none_or(|b| rank < (b.completed_at_ns, b.retry_count))
+        {
+            best = Some(TerminalKey::of(t));
+        }
+    }
+    best
+}
+
+/// Remove a terminal `key` do mapa só se ela continua exatamente igual
+/// (terminal, mesma conclusão, mesma tentativa): a conferência roda dentro do
+/// `remove_if`, sob o guard do shard. Uma tentativa nova que chegou entre a
+/// escolha e a remoção não é apagada. Devolve se saiu.
+pub(crate) fn remove_terminal_if_unchanged_in<S: std::hash::BuildHasher + Clone>(
+    tasks: &DashMap<String, ArcTask, S>,
+    key: &TerminalKey,
+) -> bool {
+    let expected = key.clone();
+    tasks
+        .remove_if(&key.task_id, move |_, t| {
+            orch_common::TaskStatus::is_terminal_i32(t.status) && TerminalKey::of(t) == expected
+        })
+        .is_some()
 }
 
 /// Contadores de pressão do cache de tasks (ver [`TopicCaches::task_cache_stats`]).
@@ -1353,5 +1743,411 @@ mod tests {
              {dt:?} ({:.0} ns/insercao)",
             dt.as_nanos() as f64 / extra as f64
         );
+    }
+}
+
+#[cfg(test)]
+mod admission_tests {
+    //! Admissão sob pressão (fase 914, REQ-914-02): o que só se testa por dentro
+    //! (candidata à remoção, relógio injetado, leitura da variável de ambiente).
+    //! O comportamento visto de fora está em `tests/cache_admission.rs`.
+    use super::{
+        parse_max_tasks, CacheKind, CacheLimits, ContextUpdate, RejectReason, TaskUpsert,
+        TerminalKey, TopicCaches, MAX_TASKS_IN_CACHE, MAX_TASKS_IN_CACHE_ENV,
+        TERMINAL_TTL_UNDER_PRESSURE,
+    };
+    use dds_contract::generated::dds_llm_orchestrator::{Task, TaskOutput};
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    const PENDING: i32 = 0;
+    const RUNNING: i32 = 2;
+    const DONE: i32 = 3;
+
+    /// Relógio fixo dos testes de remoção. O da retirada de 30 s tem o próprio,
+    /// porque ele muda durante o teste.
+    const T0: u64 = 1_000_000_000_000;
+    static NOW: AtomicU64 = AtomicU64::new(T0);
+
+    fn clock() -> u64 {
+        NOW.load(Ordering::SeqCst)
+    }
+
+    fn small(cap: usize) -> TopicCaches {
+        let mut caches = TopicCaches::new();
+        caches.set_limits(CacheLimits { max_tasks: cap });
+        caches.set_clock(clock);
+        caches
+    }
+
+    fn task(id: &str, status: i32, completed_at_ns: u64, retry_count: u32) -> Task {
+        Task {
+            task_id: id.into(),
+            client_id: "c".into(),
+            assigned_agent: String::new(),
+            target_agent: String::new(),
+            model_required: 0,
+            model_name: "qwen".into(),
+            messages_json: "[]".into(),
+            temperature: 0.7,
+            max_tokens: 8,
+            stream: false,
+            status,
+            priority: 5,
+            created_at_ns: 1,
+            assigned_at_ns: 0,
+            started_at_ns: 0,
+            completed_at_ns,
+            deadline_ns: 0,
+            retry_count,
+            finish_reason: String::new(),
+            t_serialization_ns: 0,
+            t_transport_send_ns: 0,
+            t_agent_queue_ns: 0,
+            t_inference_ns: 0,
+            t_transport_return_ns: 0,
+            t_deserialization_ns: 0,
+        }
+    }
+
+    fn update(context_id: &str, seq: u64) -> ContextUpdate {
+        ContextUpdate {
+            context_id: context_id.into(),
+            update_type: 0,
+            messages_delta_json: String::new(),
+            metadata_delta_json: String::new(),
+            updated_at_ns: seq,
+        }
+    }
+
+    /// A candidata à remoção é escolhida; antes de sair chega uma tentativa
+    /// nova (retry 1, PENDING). A remoção reconfere e NÃO apaga.
+    #[test]
+    fn tentativa_nova_durante_a_remocao_nao_e_apagada() {
+        let caches = small(4);
+        let now = clock();
+        assert!(caches.upsert_task(task("a", RUNNING, 0, 0)).is_accepted());
+        assert!(caches
+            .upsert_task(task("b", DONE, now - 50, 0))
+            .is_accepted());
+        assert!(caches
+            .upsert_task(task("c", DONE, now - 10, 0))
+            .is_accepted());
+        assert!(caches.upsert_task(task("d", RUNNING, 0, 0)).is_accepted());
+
+        let candidate = caches.oldest_terminal().expect("há terminais");
+        assert_eq!(
+            candidate,
+            TerminalKey {
+                task_id: "b".into(),
+                completed_at_ns: now - 50,
+                retry_count: 0,
+            }
+        );
+
+        // Tentativa nova de "b" entra entre a escolha e a remoção.
+        assert!(caches.upsert_task(task("b", PENDING, 0, 1)).is_accepted());
+        assert!(
+            !caches.remove_terminal_if_unchanged(&candidate),
+            "a remoção tinha de ser barrada"
+        );
+        let b = caches.read_task("b").expect("a tentativa nova fica");
+        assert_eq!((b.status, b.retry_count), (PENDING, 1));
+        assert_eq!(caches.task_cache_stats().tasks_evicted, 0);
+
+        // A passada não desiste: pega a outra terminal, e essa sai.
+        assert!(caches.evict_one_oldest_terminal());
+        assert!(caches.read_task("c").is_none());
+        assert!(caches.read_task("b").is_some());
+    }
+
+    /// A candidata mudou de tentativa entre a escolha e a remoção: a chave
+    /// obsoleta não remove nada; a passada seguinte trabalha com o estado atual.
+    #[test]
+    fn candidata_obsoleta_nao_remove_e_a_passada_seguinte_ve_o_estado_atual() {
+        let caches = small(3);
+        let now = clock();
+        assert!(caches
+            .upsert_task(task("velha", DONE, now - 90, 0))
+            .is_accepted());
+        assert!(caches
+            .upsert_task(task("nova", DONE, now - 10, 0))
+            .is_accepted());
+        let stale = caches.oldest_terminal().unwrap();
+        assert!(caches
+            .upsert_task(task("velha", DONE, now - 90, 2))
+            .is_accepted());
+        assert!(!caches.remove_terminal_if_unchanged(&stale));
+        assert!(caches.read_task("velha").is_some());
+        // "velha" continua a mais antiga (mesma conclusão): sai com a tentativa 2.
+        assert!(caches.evict_one_oldest_terminal());
+        assert!(caches.read_task("velha").is_none());
+        assert!(caches.read_task("nova").is_some());
+    }
+
+    /// A retirada de 30 s vale enquanto há espaço: sem pressão, terminal de
+    /// qualquer idade fica. Sob pressão, saem primeiro as que passaram da
+    /// retirada; a recente só sai quando não resta outra.
+    #[test]
+    fn retirada_de_30s_vale_enquanto_ha_espaco() {
+        static CLOCK: AtomicU64 = AtomicU64::new(5_000_000_000_000);
+        let t0 = CLOCK.load(Ordering::SeqCst);
+        let ttl_ns = TERMINAL_TTL_UNDER_PRESSURE.as_nanos() as u64;
+        let mut caches = TopicCaches::new();
+        caches.set_clock(|| CLOCK.load(Ordering::SeqCst));
+        caches.set_limits(CacheLimits { max_tasks: 3 });
+        assert!(caches
+            .upsert_task(task("ativa", RUNNING, 0, 0))
+            .is_accepted());
+        assert!(caches
+            .upsert_task(task("velha", DONE, t0 - ttl_ns - 1, 0))
+            .is_accepted());
+        assert!(caches
+            .upsert_task(task("recente", DONE, t0 - 1_000, 0))
+            .is_accepted());
+
+        // Sem pressão (abaixo do teto): o tempo passa e nada sai.
+        caches.set_limits(CacheLimits { max_tasks: 4 });
+        CLOCK.store(t0 + 10 * ttl_ns, Ordering::SeqCst);
+        assert!(caches.upsert_task(task("x", PENDING, 0, 0)).is_accepted());
+        assert!(
+            caches.read_task("velha").is_some(),
+            "sem pressão não há retirada por idade"
+        );
+        assert!(caches.read_task("recente").is_some());
+
+        // Pressão no instante original: só a que passou da retirada sai; a recente fica.
+        CLOCK.store(t0, Ordering::SeqCst);
+        assert!(caches.upsert_task(task("y", PENDING, 0, 0)).is_accepted());
+        assert!(
+            caches.read_task("velha").is_none(),
+            "passou da retirada: sai"
+        );
+        assert!(
+            caches.read_task("recente").is_some(),
+            "dentro da retirada, havendo outra: fica"
+        );
+        assert_eq!(caches.task_cache_stats().tasks_evicted, 1);
+
+        // Pressão de novo, sem terminal além da retirada: sai a mais antiga que resta.
+        assert!(caches.upsert_task(task("z", PENDING, 0, 0)).is_accepted());
+        assert!(caches.read_task("recente").is_none());
+        assert_eq!(caches.task_cache_stats().tasks_rejected, 0);
+        assert!(caches.read_task("ativa").is_some());
+    }
+
+    /// Recusa tipada e contada por tópico quando só há ativas.
+    #[test]
+    fn so_com_ativas_recusa_tipada_e_conta_por_topico() {
+        let caches = small(2);
+        assert!(caches.upsert_task(task("a", PENDING, 0, 0)).is_accepted());
+        assert!(caches.upsert_task(task("b", RUNNING, 0, 0)).is_accepted());
+        let r = caches.upsert_task(task("c", PENDING, 0, 0));
+        assert!(!r.is_accepted());
+        assert_eq!(r.rejection_reason(), Some(RejectReason::CacheFullActive));
+        assert!(matches!(
+            r,
+            TaskUpsert::Rejected {
+                reason: RejectReason::CacheFullActive,
+                ..
+            }
+        ));
+        assert_eq!(caches.task_cache_stats().tasks_rejected, 1);
+        assert_eq!(caches.rejections_of(CacheKind::Tasks), 1);
+        assert_eq!(caches.rejections_of(CacheKind::Outputs), 0);
+        assert_eq!(caches.rejections_by_kind(), vec![(CacheKind::Tasks, 1)]);
+        // O total genérico (demais caches) não inclui o de tasks, que tem o próprio.
+        assert_eq!(caches.cache_rejections(), 0);
+        assert!(caches.read_task("a").is_some() && caches.read_task("b").is_some());
+        assert!(caches
+            .upsert_task(task("c", PENDING, 0, 0))
+            .rejection_reason()
+            .is_some());
+        assert_eq!(caches.rejections_of(CacheKind::Tasks), 2);
+    }
+
+    /// O contador por tópico atribui cada recusa ao cache certo.
+    #[test]
+    fn contador_por_topico_atribui_cada_recusa_ao_cache_certo() {
+        let mut caches = TopicCaches::new();
+        caches.set_limits(CacheLimits { max_tasks: 1 });
+        assert!(caches.push_context_update(update("ctx", 0)).1);
+        assert!(
+            !caches.push_context_update(update("outro", 0)).1,
+            "cap de 1 chave"
+        );
+        assert_eq!(caches.rejections_of(CacheKind::ContextUpdates), 1);
+        assert_eq!(caches.rejections_of(CacheKind::Agents), 0);
+        assert_eq!(caches.cache_rejections(), 1);
+        assert_eq!(
+            caches.rejections_by_kind(),
+            vec![(CacheKind::ContextUpdates, 1)]
+        );
+    }
+
+    /// A retirada de dados derivados acompanha a task que sai.
+    #[test]
+    fn dados_derivados_da_task_evictada_saem_junto() {
+        let caches = small(1);
+        let now = clock();
+        assert!(caches.upsert_task(task("t", DONE, now, 0)).is_accepted());
+        let chunk = TaskOutput {
+            task_id: "t".into(),
+            seq_num: 0,
+            content: "abc".into(),
+            is_final: true,
+            finish_reason: 0,
+            agent_id: "agent-01".into(),
+            token_count: 1,
+            emitted_at_ns: now,
+        };
+        assert!(caches.push_output(chunk).1);
+        assert_eq!(caches.outputs_of("t").len(), 1);
+        assert!(caches.output_bytes() > 0);
+        assert!(caches.evict_one_oldest_terminal());
+        assert!(caches.read_task("t").is_none());
+        assert!(caches.outputs_of("t").is_empty());
+        assert_eq!(
+            caches.output_bytes(),
+            0,
+            "o orçamento de bytes acompanha a retirada"
+        );
+    }
+
+    /// Estresse: cada worker retoma suas tasks (tentativa nova, ids distintos
+    /// por worker) enquanto o fluxo principal passa 4.000 ids novos. Enquanto
+    /// uma task aceita está ativa, ela está no cache.
+    #[test]
+    fn task_ativa_aceita_nunca_desaparece_sob_pressao_concorrente() {
+        const POR_WORKER: usize = 16;
+        const WORKERS: usize = 4;
+        const ROUNDS: usize = 600;
+        let caches = std::sync::Arc::new(small(256));
+        let now = clock();
+        let workers: Vec<_> = (0..WORKERS)
+            .map(|w| {
+                let caches = std::sync::Arc::clone(&caches);
+                std::thread::spawn(move || {
+                    for r in 0..ROUNDS {
+                        let id = format!("w{w}-t{}", r % POR_WORKER);
+                        let retry = (r / POR_WORKER + 1) as u32;
+                        // Chave que pode ter saído enquanto esteve terminal.
+                        if !caches
+                            .upsert_task(task(&id, PENDING, 0, retry))
+                            .is_accepted()
+                        {
+                            panic!("tentativa ativa de {id} recusada com terminais no cache");
+                        }
+                        std::thread::yield_now();
+                        let t = caches
+                            .read_task(&id)
+                            .unwrap_or_else(|| panic!("{id} ativa desapareceu"));
+                        assert_eq!(
+                            (t.status, t.retry_count),
+                            (PENDING, retry),
+                            "{id}: estado alterado"
+                        );
+                        if r + 1 < ROUNDS {
+                            assert!(caches
+                                .upsert_task(task(&id, DONE, now + r as u64, retry))
+                                .is_accepted());
+                        }
+                    }
+                })
+            })
+            .collect();
+        for i in 0..4_000u64 {
+            let id = format!("novo-{i}");
+            let r = caches.upsert_task(task(&id, PENDING, 0, 0));
+            assert!(r.is_accepted(), "{id} recusada: havia terminal a remover");
+            assert!(caches
+                .upsert_task(task(&id, DONE, now + i, 0))
+                .is_accepted());
+        }
+        for w in workers {
+            w.join().unwrap();
+        }
+        let stats = caches.task_cache_stats();
+        // Cap soft: inserções concorrentes podem passar do teto por poucas entradas.
+        assert!(
+            stats.tasks_len <= 256 + WORKERS,
+            "teto estourado: {}",
+            stats.tasks_len
+        );
+        assert_eq!(stats.tasks_rejected, 0);
+        assert!(stats.tasks_evicted > 0);
+        // A última tentativa de cada worker ficou ativa: continua no cache.
+        for w in 0..WORKERS {
+            let id = format!("w{w}-t{}", (ROUNDS - 1) % POR_WORKER);
+            assert!(caches.read_task(&id).is_some(), "{id} ativa sumiu no fim");
+        }
+    }
+
+    /// Várias threads inserem chaves novas num cache cheio de terminais, ao
+    /// mesmo tempo. Todas as chaves entram: ninguém é recusado enquanto houver
+    /// terminal para sair. (Na primeira versão da 914, sem a fila de evictores,
+    /// este cenário recusava por perder a corrida pela mesma candidata.)
+    #[test]
+    fn evictores_concorrentes_nao_recusam_enquanto_ha_terminais() {
+        const CAP: usize = 64;
+        const THREADS: usize = 8;
+        const POR_THREAD: usize = 500;
+        let caches = std::sync::Arc::new(small(CAP));
+        let now = clock();
+        for i in 0..CAP {
+            assert!(caches
+                .upsert_task(task(&format!("base-{i}"), DONE, now + i as u64, 0))
+                .is_accepted());
+        }
+        let workers: Vec<_> = (0..THREADS)
+            .map(|w| {
+                let caches = std::sync::Arc::clone(&caches);
+                std::thread::spawn(move || {
+                    for k in 0..POR_THREAD {
+                        let id = format!("t{w}-{k}");
+                        if !caches.upsert_task(task(&id, PENDING, 0, 0)).is_accepted() {
+                            panic!("{id} recusada com terminais no cache");
+                        }
+                        assert!(caches
+                            .upsert_task(task(
+                                &id,
+                                DONE,
+                                now + 10_000 + (w * POR_THREAD + k) as u64,
+                                0
+                            ))
+                            .is_accepted());
+                    }
+                })
+            })
+            .collect();
+        for w in workers {
+            w.join().unwrap();
+        }
+        let stats = caches.task_cache_stats();
+        assert_eq!(stats.tasks_rejected, 0);
+        assert!(
+            stats.tasks_len <= CAP + THREADS,
+            "teto estourado: {}",
+            stats.tasks_len
+        );
+        assert_eq!(caches.rejections_of(CacheKind::Tasks), 0);
+    }
+
+    #[test]
+    fn capacidade_da_variavel_de_ambiente() {
+        assert_eq!(parse_max_tasks(None), MAX_TASKS_IN_CACHE);
+        assert_eq!(parse_max_tasks(Some("")), MAX_TASKS_IN_CACHE);
+        assert_eq!(parse_max_tasks(Some("  ")), MAX_TASKS_IN_CACHE);
+        assert_eq!(parse_max_tasks(Some("4096")), 4096);
+        assert_eq!(parse_max_tasks(Some(" 8 ")), 8);
+        assert_eq!(parse_max_tasks(Some("0")), MAX_TASKS_IN_CACHE);
+        assert_eq!(parse_max_tasks(Some("-1")), MAX_TASKS_IN_CACHE);
+        assert_eq!(parse_max_tasks(Some("muito")), MAX_TASKS_IN_CACHE);
+        // Sem a variável, o default do limite é a constante.
+        assert!(
+            std::env::var(MAX_TASKS_IN_CACHE_ENV).is_err(),
+            "o teste pressupõe a variável ausente"
+        );
+        assert_eq!(CacheLimits::default().max_tasks, MAX_TASKS_IN_CACHE);
+        assert_eq!(TopicCaches::new().max_tasks(), MAX_TASKS_IN_CACHE);
     }
 }

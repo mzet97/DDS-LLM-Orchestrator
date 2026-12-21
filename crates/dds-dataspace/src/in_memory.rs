@@ -57,10 +57,10 @@ use std::sync::Arc;
 use tokio::sync::broadcast;
 
 /// Cap "soft" de chaves compartilhado com o cache real (T-820-07): rejeita
-/// inserção de chave NOVA quando o mapa está no limite (`cache::
-/// MAX_TASKS_IN_CACHE`); chaves existentes sempre atualizam.
-fn accepts_key<V>(map: &DashMap<String, V>, key: &str) -> bool {
-    map.contains_key(key) || map.len() < cache::MAX_TASKS_IN_CACHE
+/// inserção de chave NOVA quando o mapa está no limite (`cap`, os limites do
+/// mock); chaves existentes sempre atualizam.
+fn accepts_key<V>(map: &DashMap<String, V>, key: &str, cap: usize) -> bool {
+    map.contains_key(key) || map.len() < cap
 }
 
 /// Cap de chunks por chave compartilhado com o cache real (T-820-07):
@@ -85,6 +85,14 @@ pub struct InMemoryDataSpace {
     outputs: DashMap<String, BTreeMap<u32, Arc<TaskOutput>>>,
     /// Contabilidade de bytes dos outputs (FIX12), espelhando o cache real.
     output_budget: cache::OutputBudget,
+    /// Limites de capacidade (fase 914, REQ-914-02): o mesmo default do cache
+    /// real (`cache::MAX_TASKS_IN_CACHE` ou `DDS_MAX_TASKS_IN_CACHE`).
+    limits: cache::CacheLimits,
+    /// Tasks recusadas com o cache cheio só de ativas (mesma causa de
+    /// `cache::RejectReason::CacheFullActive`).
+    tasks_rejected: std::sync::atomic::AtomicU64,
+    /// Fila dos evictores sob pressão (espelho do `evict_lock` do cache real).
+    evict_lock: std::sync::Mutex<()>,
     task_tx: broadcast::Sender<Arc<Task>>,
     agent_tx: broadcast::Sender<AgentState>,
     output_tx: broadcast::Sender<Arc<TaskOutput>>,
@@ -165,6 +173,9 @@ impl InMemoryDataSpace {
             agents: DashMap::new(),
             outputs: DashMap::new(),
             output_budget: cache::OutputBudget::default(),
+            limits: cache::CacheLimits::default(),
+            tasks_rejected: std::sync::atomic::AtomicU64::new(0),
+            evict_lock: std::sync::Mutex::new(()),
             task_tx,
             agent_tx,
             output_tx,
@@ -207,38 +218,97 @@ impl InMemoryDataSpace {
         }
     }
 
+    /// Limites de capacidade explícitos (testes usam capacidade pequena).
+    pub fn with_limits(mut self, limits: cache::CacheLimits) -> Self {
+        self.limits = limits;
+        self
+    }
+
+    /// Tasks recusadas com o cache cheio só de ativas (fase 914): espelho do
+    /// `tasks_rejected` do cache real.
+    pub fn tasks_rejected(&self) -> u64 {
+        self.tasks_rejected
+            .load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// Teto de chaves de tasks em vigor.
+    pub fn max_tasks(&self) -> usize {
+        self.limits.max_tasks
+    }
+
+    /// Remove os dados derivados de uma task que saiu do mapa principal.
+    fn remove_task_data(&self, id: &str) {
+        self.outputs.remove(id);
+        self.output_budget.remove_key(id);
+        // LLM results/requests/errors keyed by request_id, not task_id.
+        // They share the same UUID in the current codebase (idem cache.rs).
+        self.llm_results.remove(id);
+        self.llm_requests.remove(id);
+        self.llm_errors.remove(id);
+        self.context_updates.remove(id);
+        self.execution_traces.remove(id);
+        self.security_updates.remove(id);
+    }
+
     /// Espelho de `cache::TopicCaches::evict_terminal_tasks` (T-820-07):
     /// remove tasks terminais (DONE/FAILED) completadas há mais de `max_age`
     /// e os dados derivados delas — usado sob pressão do cap, antes de
-    /// rejeitar, exatamente como o cache real.
+    /// rejeitar, exatamente como o cache real. A condição é reavaliada na
+    /// própria remoção (fase 914): tentativa nova que chegue entre a varredura
+    /// e a remoção fica.
     fn evict_terminal_tasks(&self, max_age: std::time::Duration) {
         let now_ns = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap_or_default()
             .as_nanos() as u64;
         let max_age_ns = max_age.as_nanos() as u64;
-        let terminal_ids: Vec<String> = self
+        let expired = |t: &Task| {
+            orch_common::TaskStatus::is_terminal_i32(t.status)
+                && t.completed_at_ns > 0
+                && now_ns.saturating_sub(t.completed_at_ns) > max_age_ns
+        };
+        let ids: Vec<String> = self
             .tasks
             .iter()
-            .filter(|t| {
-                orch_common::TaskStatus::is_terminal_i32(t.status)
-                    && t.completed_at_ns > 0
-                    && now_ns.saturating_sub(t.completed_at_ns) > max_age_ns
-            })
-            .map(|t| t.task_id.clone())
+            .filter(|e| expired(e.value().as_ref()))
+            .map(|e| e.key().clone())
             .collect();
-        for id in &terminal_ids {
-            self.tasks.remove(id);
-            self.outputs.remove(id);
-            // LLM results/requests/errors keyed by request_id, not task_id.
-            // They share the same UUID in the current codebase (idem cache.rs).
-            self.llm_results.remove(id);
-            self.llm_requests.remove(id);
-            self.llm_errors.remove(id);
-            self.context_updates.remove(id);
-            self.execution_traces.remove(id);
-            self.security_updates.remove(id);
+        for id in &ids {
+            if self
+                .tasks
+                .remove_if(id, |_, t| expired(t.as_ref()))
+                .is_some()
+            {
+                self.remove_task_data(id);
+            }
         }
+    }
+
+    /// Espelho de `cache::TopicCaches::make_room` (fase 914): abre vaga com
+    /// os evictores em fila — quem esperou reaproveita a vaga do outro.
+    fn make_room(&self) -> bool {
+        let _evictors = self
+            .evict_lock
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let cap = self.limits.max_tasks;
+        if self.tasks.len() < cap {
+            return true;
+        }
+        self.evict_terminal_tasks(cache::TERMINAL_TTL_UNDER_PRESSURE);
+        if self.tasks.len() < cap {
+            return true;
+        }
+        for _ in 0..cache::EVICT_RETRIES {
+            let Some(candidate) = cache::oldest_terminal_in(&self.tasks) else {
+                return false;
+            };
+            if cache::remove_terminal_if_unchanged_in(&self.tasks, &candidate) {
+                self.remove_task_data(&candidate.task_id);
+                return true;
+            }
+        }
+        false
     }
 }
 
@@ -279,12 +349,15 @@ impl DataSpaceApi for InMemoryDataSpace {
     /// módulo para as demais divergências).
     async fn write_task(&self, task: Task) -> Result<(), DataSpaceError> {
         let arc = Arc::new(task);
-        // Cap soft com eviction de terminais (espelha `cache::upsert_task`).
-        if !self.tasks.contains_key(&arc.task_id) && self.tasks.len() >= cache::MAX_TASKS_IN_CACHE {
-            self.evict_terminal_tasks(cache::TERMINAL_TTL_UNDER_PRESSURE);
-            if self.tasks.len() >= cache::MAX_TASKS_IN_CACHE {
-                return Ok(()); // rejeitada: sem insert, sem broadcast
-            }
+        // Cap soft com eviction de terminais, em duas passadas (espelha
+        // `cache::upsert_task`; fase 914): terminais além da retirada de 30 s
+        // e, se ainda cheio, a terminal mais antiga. Só com tudo ativo há
+        // recusa — tipada e contada como no cache real.
+        let cap = self.limits.max_tasks;
+        if !self.tasks.contains_key(&arc.task_id) && self.tasks.len() >= cap && !self.make_room() {
+            self.tasks_rejected
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            return Ok(()); // recusada (`CacheFullActive`): sem insert, sem broadcast
         }
         // Filtro de regressão de status (espelha `cache::supersedes`).
         match self.tasks.entry(arc.task_id.clone()) {
@@ -329,7 +402,7 @@ impl DataSpaceApi for InMemoryDataSpace {
 
     async fn write_agent_state(&self, state: AgentState) -> Result<(), DataSpaceError> {
         // T-820-07: cap espelhado do cache real (rejeita chave nova quando cheio).
-        if accepts_key(&self.agents, &state.agent_id) {
+        if accepts_key(&self.agents, &state.agent_id, self.limits.max_tasks) {
             self.agents.insert(state.agent_id.clone(), state.clone());
             let _ = self.agent_tx.send(state);
         }
@@ -353,7 +426,7 @@ impl DataSpaceApi for InMemoryDataSpace {
         // T-820-07: dedup por `(task_id, seq_num)` + cap por chave — espelha
         // `cache::push_output`. Amostra rejeitada pelo cap não é entregue
         // (a stream real só entrega aceita).
-        if !accepts_key(&self.outputs, &arc.task_id) {
+        if !accepts_key(&self.outputs, &arc.task_id, self.limits.max_tasks) {
             return Ok(());
         }
         // FIX12: tetos de bytes espelhados do cache real — amostra rejeitada
@@ -416,7 +489,7 @@ impl DataSpaceApi for InMemoryDataSpace {
         // T-820-07: cap espelhado do cache real.
         let key = (metric.metric_name.clone(), metric.component_id.clone());
         if self.system_metrics.contains_key(&key)
-            || self.system_metrics.len() < cache::MAX_TASKS_IN_CACHE
+            || self.system_metrics.len() < self.limits.max_tasks
         {
             self.system_metrics.insert(key, metric.clone());
             let _ = self.system_metric_tx.send(metric);
@@ -438,7 +511,11 @@ impl DataSpaceApi for InMemoryDataSpace {
     impl_subscribe!(subscribe_system_metrics, system_metric_tx, SystemMetric);
 
     async fn write_server_status(&self, status: ServerStatus) -> Result<(), DataSpaceError> {
-        if accepts_key(&self.server_status, &status.server_id) {
+        if accepts_key(
+            &self.server_status,
+            &status.server_id,
+            self.limits.max_tasks,
+        ) {
             self.server_status
                 .insert(status.server_id.clone(), status.clone());
             let _ = self.server_status_tx.send(status);
@@ -461,7 +538,7 @@ impl DataSpaceApi for InMemoryDataSpace {
     // === LLM ===
 
     async fn write_llm_request(&self, req: LLMInferenceRequest) -> Result<(), DataSpaceError> {
-        if accepts_key(&self.llm_requests, &req.request_id) {
+        if accepts_key(&self.llm_requests, &req.request_id, self.limits.max_tasks) {
             self.llm_requests
                 .insert(req.request_id.clone(), req.clone());
             let _ = self.llm_request_tx.send(req);
@@ -470,7 +547,7 @@ impl DataSpaceApi for InMemoryDataSpace {
     }
 
     async fn write_llm_result(&self, result: LLMInferenceResult) -> Result<(), DataSpaceError> {
-        if accepts_key(&self.llm_results, &result.request_id) {
+        if accepts_key(&self.llm_results, &result.request_id, self.limits.max_tasks) {
             let mut entry = self
                 .llm_results
                 .entry(result.request_id.clone())
@@ -482,7 +559,7 @@ impl DataSpaceApi for InMemoryDataSpace {
     }
 
     async fn write_llm_error(&self, error: LLMInferenceError) -> Result<(), DataSpaceError> {
-        if accepts_key(&self.llm_errors, &error.request_id) {
+        if accepts_key(&self.llm_errors, &error.request_id, self.limits.max_tasks) {
             self.llm_errors
                 .insert(error.request_id.clone(), error.clone());
             let _ = self.llm_error_tx.send(error);
@@ -497,7 +574,11 @@ impl DataSpaceApi for InMemoryDataSpace {
     // === Context ===
 
     async fn write_context_snapshot(&self, snap: ContextSnapshot) -> Result<(), DataSpaceError> {
-        if accepts_key(&self.context_snapshots, &snap.context_id) {
+        if accepts_key(
+            &self.context_snapshots,
+            &snap.context_id,
+            self.limits.max_tasks,
+        ) {
             self.context_snapshots
                 .insert(snap.context_id.clone(), snap.clone());
             let _ = self.context_snapshot_tx.send(snap);
@@ -506,7 +587,11 @@ impl DataSpaceApi for InMemoryDataSpace {
     }
 
     async fn write_context_update(&self, update: ContextUpdate) -> Result<(), DataSpaceError> {
-        if accepts_key(&self.context_updates, &update.context_id) {
+        if accepts_key(
+            &self.context_updates,
+            &update.context_id,
+            self.limits.max_tasks,
+        ) {
             let mut entry = self
                 .context_updates
                 .entry(update.context_id.clone())
@@ -529,7 +614,7 @@ impl DataSpaceApi for InMemoryDataSpace {
     // === ToolCall ===
 
     async fn write_tool_call(&self, call: ToolCallRequest) -> Result<(), DataSpaceError> {
-        if accepts_key(&self.tool_calls, &call.call_id) {
+        if accepts_key(&self.tool_calls, &call.call_id, self.limits.max_tasks) {
             self.tool_calls.insert(call.call_id.clone(), call.clone());
             let _ = self.tool_call_tx.send(call);
         }
@@ -560,7 +645,11 @@ impl DataSpaceApi for InMemoryDataSpace {
         &self,
         event: ExecutionTraceEvent,
     ) -> Result<(), DataSpaceError> {
-        if accepts_key(&self.execution_traces, &event.trace_id) {
+        if accepts_key(
+            &self.execution_traces,
+            &event.trace_id,
+            self.limits.max_tasks,
+        ) {
             let mut entry = self
                 .execution_traces
                 .entry(event.trace_id.clone())
@@ -583,7 +672,11 @@ impl DataSpaceApi for InMemoryDataSpace {
         &self,
         snap: SecurityPolicySnapshot,
     ) -> Result<(), DataSpaceError> {
-        if accepts_key(&self.security_snapshots, &snap.policy_id) {
+        if accepts_key(
+            &self.security_snapshots,
+            &snap.policy_id,
+            self.limits.max_tasks,
+        ) {
             self.security_snapshots
                 .insert(snap.policy_id.clone(), snap.clone());
             let _ = self.security_snapshot_tx.send(snap);
@@ -595,7 +688,11 @@ impl DataSpaceApi for InMemoryDataSpace {
         &self,
         update: SecurityPolicyUpdate,
     ) -> Result<(), DataSpaceError> {
-        if accepts_key(&self.security_updates, &update.policy_id) {
+        if accepts_key(
+            &self.security_updates,
+            &update.policy_id,
+            self.limits.max_tasks,
+        ) {
             let mut entry = self
                 .security_updates
                 .entry(update.policy_id.clone())
@@ -620,7 +717,11 @@ impl DataSpaceApi for InMemoryDataSpace {
     // === QoS ===
 
     async fn write_qos_routing(&self, profile: QoSRoutingProfile) -> Result<(), DataSpaceError> {
-        if accepts_key(&self.qos_routing, &profile.profile_id) {
+        if accepts_key(
+            &self.qos_routing,
+            &profile.profile_id,
+            self.limits.max_tasks,
+        ) {
             self.qos_routing
                 .insert(profile.profile_id.clone(), profile.clone());
             let _ = self.qos_routing_tx.send(profile);
@@ -629,7 +730,7 @@ impl DataSpaceApi for InMemoryDataSpace {
     }
 
     async fn write_qos_metric(&self, metric: QoSMetric) -> Result<(), DataSpaceError> {
-        if accepts_key(&self.qos_metrics, &metric.metric_id) {
+        if accepts_key(&self.qos_metrics, &metric.metric_id, self.limits.max_tasks) {
             self.qos_metrics
                 .insert(metric.metric_id.clone(), metric.clone());
             let _ = self.qos_metric_tx.send(metric);
@@ -638,7 +739,11 @@ impl DataSpaceApi for InMemoryDataSpace {
     }
 
     async fn write_qos_violation(&self, violation: QoSViolation) -> Result<(), DataSpaceError> {
-        if accepts_key(&self.qos_violations, &violation.violation_id) {
+        if accepts_key(
+            &self.qos_violations,
+            &violation.violation_id,
+            self.limits.max_tasks,
+        ) {
             self.qos_violations
                 .insert(violation.violation_id.clone(), violation.clone());
             let _ = self.qos_violation_tx.send(violation);
@@ -647,7 +752,11 @@ impl DataSpaceApi for InMemoryDataSpace {
     }
 
     async fn write_discovery_event(&self, event: DiscoveryEvent) -> Result<(), DataSpaceError> {
-        if accepts_key(&self.discovery_events, &event.event_id) {
+        if accepts_key(
+            &self.discovery_events,
+            &event.event_id,
+            self.limits.max_tasks,
+        ) {
             self.discovery_events
                 .insert(event.event_id.clone(), event.clone());
             let _ = self.discovery_event_tx.send(event);
@@ -792,6 +901,117 @@ mod tests {
             .await
             .unwrap();
         assert!(ds.read_task("pos-eviction").await.unwrap().is_some());
+    }
+
+    fn now_ns() -> u64 {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos() as u64
+    }
+
+    /// Fase 914 (REQ-914-02), espelho do cache real: com o cache no teto e
+    /// terminais RECENTES (menos de 30 s), a task nova entra e sai a terminal
+    /// mais antiga — antes, só a primeira passada existia e a task era recusada.
+    #[tokio::test]
+    async fn write_task_sob_pressao_sai_a_terminal_mais_antiga_recente() {
+        let ds = InMemoryDataSpace::new().with_limits(cache::CacheLimits { max_tasks: 4 });
+        let now = now_ns();
+        for id in ["a", "b"] {
+            ds.write_task(task_with_status(id, 0)).await.unwrap();
+        }
+        let mut velha = task_with_status("velha", 3);
+        velha.completed_at_ns = now - 10_000_000;
+        ds.write_task(velha).await.unwrap();
+        let mut nova = task_with_status("nova", 3);
+        nova.completed_at_ns = now;
+        ds.write_task(nova).await.unwrap();
+        assert_eq!(ds.tasks.len(), 4);
+
+        ds.write_task(task_with_status("recem-chegada", 0))
+            .await
+            .unwrap();
+        assert!(
+            ds.read_task("recem-chegada").await.unwrap().is_some(),
+            "a task nova tem de entrar"
+        );
+        assert!(
+            ds.read_task("velha").await.unwrap().is_none(),
+            "sai a terminal mais antiga"
+        );
+        assert!(
+            ds.read_task("nova").await.unwrap().is_some(),
+            "a mais recente fica"
+        );
+        for id in ["a", "b"] {
+            assert!(
+                ds.read_task(id).await.unwrap().is_some(),
+                "ativa {id} não pode sair"
+            );
+        }
+        assert_eq!(ds.tasks.len(), 4);
+        assert_eq!(ds.tasks_rejected(), 0);
+    }
+
+    /// Fase 914: com o cache todo ativo, a recusa é contada e a amostra não é
+    /// transmitida aos assinantes.
+    #[tokio::test]
+    async fn write_task_so_com_ativas_recusa_conta_e_nao_transmite() {
+        let ds = InMemoryDataSpace::new().with_limits(cache::CacheLimits { max_tasks: 2 });
+        let mut rx = ds.subscribe_tasks();
+        for id in ["a", "b"] {
+            ds.write_task(task_with_status(id, 0)).await.unwrap();
+        }
+        // Esvazia o que foi transmitido até aqui (as duas ativas).
+        while let Ok(Some(_)) = tokio::time::timeout(
+            std::time::Duration::from_millis(200),
+            futures::StreamExt::next(&mut rx),
+        )
+        .await
+        {}
+        ds.write_task(task_with_status("alem", 0)).await.unwrap();
+        assert!(ds.read_task("alem").await.unwrap().is_none());
+        assert_eq!(ds.tasks.len(), 2);
+        assert_eq!(ds.tasks_rejected(), 1);
+        assert!(
+            tokio::time::timeout(
+                std::time::Duration::from_millis(200),
+                futures::StreamExt::next(&mut rx)
+            )
+            .await
+            .is_err(),
+            "amostra recusada não pode ser transmitida"
+        );
+        for id in ["a", "b"] {
+            assert!(
+                ds.read_task(id).await.unwrap().is_some(),
+                "ativa {id} não pode sair"
+            );
+        }
+    }
+
+    /// Fase 914: fluxo contínuo de 5.000 IDs (cada um nasce e termina) num
+    /// mock com teto pequeno — nada recusado, teto respeitado.
+    #[tokio::test]
+    async fn write_task_fluxo_continuo_nao_recusa_e_fica_no_teto() {
+        const CAP: usize = 64;
+        let ds = InMemoryDataSpace::new().with_limits(cache::CacheLimits { max_tasks: CAP });
+        let now = now_ns();
+        for i in 0..5_000u64 {
+            let id = format!("fluxo-{i}");
+            ds.write_task(task_with_status(&id, 0)).await.unwrap();
+            assert!(
+                ds.read_task(&id).await.unwrap().is_some(),
+                "{id} recusada no fluxo"
+            );
+            let mut done = task_with_status(&id, 3);
+            done.completed_at_ns = now + i;
+            ds.write_task(done).await.unwrap();
+        }
+        assert_eq!(ds.tasks_rejected(), 0);
+        assert_eq!(ds.tasks.len(), CAP);
+        assert!(ds.read_task("fluxo-0").await.unwrap().is_none());
+        assert!(ds.read_task("fluxo-4999").await.unwrap().is_some());
     }
 
     /// T-820-07 (c): dedup de outputs por `(task_id, seq_num)` e cap de

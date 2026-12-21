@@ -929,8 +929,16 @@ impl DataSpace {
                             for t in tasks {
                                 // RUST-CACHE-006: só entrega ao consumidor o que
                                 // está de fato no cache (legível via read_task).
-                                if let cache::TaskUpsert::Accepted(t) = caches.upsert_task(t) {
-                                    yield t;
+                                // A recusa é tipada e contada no cache (fase 914,
+                                // REQ-914-02); o aviso limitado por frequência sai de lá.
+                                match caches.upsert_task(t) {
+                                    cache::TaskUpsert::Accepted(t) => yield t,
+                                    cache::TaskUpsert::Rejected { reason, .. } => {
+                                        tracing::debug!(
+                                            reason = reason.as_str(),
+                                            "amostra de Tasks recusada na admissão (não entregue)"
+                                        );
+                                    }
                                 }
                             }
                         }
