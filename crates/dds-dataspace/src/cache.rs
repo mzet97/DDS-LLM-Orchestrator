@@ -1072,6 +1072,15 @@ impl TopicCaches {
         }
     }
 
+    /// Soma de todos os contadores de recusa dos caches (tasks, demais caches
+    /// e teto de bytes): é o que o diagnóstico periódico vigia para emitir uma
+    /// linha fora do intervalo.
+    pub(crate) fn total_rejections(&self) -> u64 {
+        self.tasks_rejected.load(Ordering::Relaxed)
+            + self.rejections.load(Ordering::Relaxed)
+            + self.output_bytes_rejected.load(Ordering::Relaxed)
+    }
+
     /// Número total de entradas em todos os caches Vec (outputs, results, etc.).
     /// Útil para monitoramento de pressão de memória.
     pub fn vec_cache_entries(&self) -> usize {
@@ -1120,6 +1129,79 @@ impl TopicCaches {
         self.discovery_events.clear();
         self.studio_node_presences.clear();
     }
+}
+
+/// Intervalo do diagnóstico periódico dos caches (REQ-914-01, fase 914): só
+/// existe com `DDS_CACHE_STATS_EVERY_MS` definido (milissegundos, maior que
+/// zero). Sem a variável nenhuma task nasce — custo zero.
+pub(crate) fn stats_interval_from_env() -> Option<std::time::Duration> {
+    let ms: u64 = std::env::var("DDS_CACHE_STATS_EVERY_MS")
+        .ok()?
+        .parse()
+        .ok()?;
+    (ms > 0).then(|| std::time::Duration::from_millis(ms))
+}
+
+/// Memória residente do processo em KiB (`VmRSS` do Linux); 0 fora do Linux.
+fn resident_set_kb() -> u64 {
+    #[cfg(target_os = "linux")]
+    {
+        let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
+        status
+            .lines()
+            .find_map(|line| line.strip_prefix("VmRSS:"))
+            .and_then(|value| value.split_whitespace().next())
+            .and_then(|kb| kb.parse().ok())
+            .unwrap_or(0)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        0
+    }
+}
+
+/// Diagnóstico periódico dos caches (REQ-914-01, fase 914): uma linha
+/// `cache_stats` na largada, uma por intervalo e outra a cada mudança nos
+/// contadores de recusa. São contadores, não linhas de log: o aviso de recusa
+/// é limitado por frequência ([`REJECTION_LOG_EVERY`]) e contar linhas não
+/// mede rejeições. A task segura o cache por `Weak` — não prolonga a vida do
+/// `DataSpace` e sai sozinha quando ele cai.
+pub(crate) fn spawn_stats_logger(caches: std::sync::Weak<TopicCaches>) {
+    let Some(every) = stats_interval_from_env() else {
+        return;
+    };
+    // Checagem fina (no máximo a cada 200 ms) para a linha "na primeira
+    // recusa"; as demais saem por intervalo.
+    let tick = every.min(std::time::Duration::from_millis(200));
+    _ = tokio::spawn(async move {
+        let mut last_emit = std::time::Instant::now() - every;
+        let mut last_rejections: Option<u64> = None;
+        loop {
+            tokio::time::sleep(tick).await;
+            let Some(caches) = caches.upgrade() else {
+                return;
+            };
+            let stats = caches.task_cache_stats();
+            let rejections = caches.total_rejections();
+            let changed = last_rejections.is_some_and(|prev| prev != rejections);
+            if changed || last_emit.elapsed() >= every {
+                last_emit = std::time::Instant::now();
+                last_rejections = Some(rejections);
+                tracing::info!(
+                    target: "cache_stats",
+                    tasks_len = stats.tasks_len,
+                    tasks_rejected = stats.tasks_rejected,
+                    tasks_evicted = stats.tasks_evicted,
+                    cache_rejections = caches.cache_rejections(),
+                    output_bytes_rejected = caches.output_bytes_rejected(),
+                    output_bytes = caches.output_bytes(),
+                    output_bytes_peak = caches.output_bytes_peak(),
+                    rss_kb = resident_set_kb(),
+                    "cache_stats"
+                );
+            }
+        }
+    });
 }
 
 /// Contadores de pressão do cache de tasks (ver [`TopicCaches::task_cache_stats`]).

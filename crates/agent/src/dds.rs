@@ -72,6 +72,18 @@ fn final_write_ack_timeout() -> Duration {
         .unwrap_or(FINAL_WRITE_ACK_TIMEOUT)
 }
 
+/// Período opt-in de um diagnóstico periódico (REQ-914-01, fase 914): os
+/// milissegundos da variável dada. Sem a variável (ou com valor inválido) o
+/// período é de um dia — o tique nunca chega numa corrida, e nada é logado.
+fn stats_period_from_env(var: &str) -> Duration {
+    std::env::var(var)
+        .ok()
+        .and_then(|v| v.parse::<u64>().ok())
+        .filter(|ms| *ms > 0)
+        .map(Duration::from_millis)
+        .unwrap_or(Duration::from_secs(86_400))
+}
+
 /// Item enfileirado para claim (RUST-CLAIM-012): carrega o instante de
 /// enfileiramento para medir tempo de fila e detectar task vencida enquanto
 /// aguardava capacidade.
@@ -603,6 +615,12 @@ impl AgentDds {
 
         tracing::info!(agent_id = %claim_cfg.agent_id, queue_cap, "claim loop iniciado");
 
+        // REQ-914-01: diagnóstico periódico do laço de claim, opt-in por
+        // `AGENT_STATS_EVERY_MS` (fila, tentativas em curso e pool de writers).
+        let stats_period = stats_period_from_env("AGENT_STATS_EVERY_MS");
+        let mut stats_tick =
+            tokio::time::interval_at(tokio::time::Instant::now() + stats_period, stats_period);
+
         // Tarefas de fundo num `JoinSet`: o fim do `run_until`, em qualquer
         // caminho, aborta as três. Antes o handle do sweeper de diferidas era
         // descartado e o resto só era alcançado por código morto.
@@ -761,6 +779,31 @@ impl AgentDds {
                 }
                 joined = claims.join_next(), if !claims.is_empty() => {
                     tally_attempt(joined, &mut finished, &mut panicked);
+                }
+                // Só dispara com `AGENT_STATS_EVERY_MS` (ver `stats_period_from_env`).
+                _ = stats_tick.tick() => {
+                    let pool = self.writer_pool_stats();
+                    let status = self.agent.status();
+                    tracing::info!(
+                        target: "agent_stats",
+                        claim_queue_len = rx.len(),
+                        in_flight = claims.len(),
+                        slots_busy = status.slots_busy.load(std::sync::atomic::Ordering::Relaxed),
+                        completed_total = status
+                            .completed_total
+                            .load(std::sync::atomic::Ordering::Relaxed),
+                        failed_total = status
+                            .failed_total
+                            .load(std::sync::atomic::Ordering::Relaxed),
+                        pool_submitted = pool.submitted,
+                        pool_completed = pool.completed,
+                        pool_failed = pool.failed,
+                        output_write_retries = pool.output_write_retries,
+                        output_chunks_failed = pool.output_chunks_failed,
+                        output_ghost_final = pool.output_ghost_final,
+                        output_ack_timeouts = pool.output_ack_timeouts,
+                        "agent_stats"
+                    );
                 }
                 // Há item estacionado: a vaga chega por este ramo — e o sinal
                 // continua sendo sondado enquanto ela não vem.

@@ -1,0 +1,22 @@
+label=t01_ctrl3
+inicio_utc=2026-12-21T17:18:08.611Z
+descricao=pares E2 em ws casos=[w16:d12:shared w64:d12:shared w128:d12:shared w64:d12:per-worker w128:d12:per-worker w64:d6:shared w128:d6:shared] env=[]
+dominio_dds=231
+vm_kernel=Linux 6.8.0-155-generic
+vm_cpu=Intel(R) Xeon(R) CPU E5-2680 v4 @ 2.40GHz nproc=8
+vm_mem_mb=15991 disco_livre=8.5G
+rustc=rustc 1.97.1 (8bab26f4f 2026-07-14)
+cargo=cargo 1.97.1 (c980f4866 2026-06-30)
+cmake=cmake version 3.28.3
+cc=cc (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0
+src=/home/agent/dds-e2-2026-12-21/ws
+git_head=993c269ccd31186f819fc05a059707c0cf806188
+git_branch=fix/review-2026-12-18
+diff_sha256=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+diff_linhas=0
+lockfile_sha256=c3b085676edd6c3a94b3067f5ca11e0cd57bbf044a807c44bab8af207768102a
+binario=/home/agent/dds-e2-2026-12-21/target/dbg-ctrl/debug/agent sha256=4259102c97c929ef2e27344a7c289e6ad949f0fdd43d25736d9c46106981b733 NEEDED_ddsc=0
+binario=/home/agent/dds-e2-2026-12-21/target/dbg-ctrl/debug/dds-bench sha256=94bb8954158bf22c75c49cedd54b33b0372744fa6833702e7c9bb9e03d61bdc4 NEEDED_ddsc=0
+fim_utc=2026-12-21T17:21:51.485Z
+rc=0
+resultado=7 pares

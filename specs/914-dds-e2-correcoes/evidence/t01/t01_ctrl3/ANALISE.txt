@@ -1,0 +1,95 @@
+
+== w128_d12_per-worker: 2176 registros ok=2048 timeout=128
+   janela: bench de +0,00 s a +36.11 s
+   1ª recusa de cache — agente: +5.06 s
+   1ª recusa de cache — bench: +5.05 s
+   Δ entre as duas primeiras recusas: 2.9 ms
+   tasks concluídas pelo agente (linhas de log): 2048
+   IDs com falha enviados ANTES da 1ª recusa: 0; IDs ok enviados DEPOIS dela: 0
+     id=7452bbc24c31 envio=+5.052s (depois da recusa) status=timeout concluída_no_agente=não
+     id=97ccc3b5f2cc envio=+5.056s (depois da recusa) status=timeout concluída_no_agente=não
+     id=51522405a12f envio=+5.065s (depois da recusa) status=timeout concluída_no_agente=não
+     id=7f791e7c5e27 envio=+5.072s (depois da recusa) status=timeout concluída_no_agente=não
+     id=f923ea0c3437 envio=+5.072s (depois da recusa) status=timeout concluída_no_agente=não
+     id=3d1208374202 envio=+5.077s (depois da recusa) status=timeout concluída_no_agente=não
+     id=8d8656f053f7 envio=+5.083s (depois da recusa) status=timeout concluída_no_agente=não
+     id=5d9fa9514e44 envio=+5.086s (depois da recusa) status=timeout concluída_no_agente=não
+     … mais 120 IDs com falha
+
+== w128_d12_shared: 2176 registros ok=2048 timeout=128
+   janela: bench de +0,00 s a +35.04 s
+   1ª recusa de cache — agente: +4.95 s
+   1ª recusa de cache — bench: +4.95 s
+   Δ entre as duas primeiras recusas: 0.1 ms
+   tasks concluídas pelo agente (linhas de log): 2048
+   IDs com falha enviados ANTES da 1ª recusa: 0; IDs ok enviados DEPOIS dela: 0
+     id=ba04b8d493c0 envio=+4.946s (depois da recusa) status=timeout concluída_no_agente=não
+     id=57d2f8ee70eb envio=+4.947s (depois da recusa) status=timeout concluída_no_agente=não
+     id=3171efc96786 envio=+4.953s (depois da recusa) status=timeout concluída_no_agente=não
+     id=617d49402c4d envio=+4.961s (depois da recusa) status=timeout concluída_no_agente=não
+     id=fb9d08879b18 envio=+4.967s (depois da recusa) status=timeout concluída_no_agente=não
+     id=097fa114b62f envio=+4.967s (depois da recusa) status=timeout concluída_no_agente=não
+     id=ed42ec176282 envio=+4.970s (depois da recusa) status=timeout concluída_no_agente=não
+     id=25d35607d662 envio=+4.976s (depois da recusa) status=timeout concluída_no_agente=não
+     … mais 120 IDs com falha
+
+== w128_d6_shared: 2176 registros ok=2048 timeout=128
+   janela: bench de +0,00 s a +35.05 s
+   1ª recusa de cache — agente: +4.97 s
+   1ª recusa de cache — bench: +4.97 s
+   Δ entre as duas primeiras recusas: 1.5 ms
+   tasks concluídas pelo agente (linhas de log): 2048
+   IDs com falha enviados ANTES da 1ª recusa: 0; IDs ok enviados DEPOIS dela: 0
+     id=bc52dbe81a29 envio=+4.964s (depois da recusa) status=timeout concluída_no_agente=não
+     id=3ff6d91f6b22 envio=+4.964s (depois da recusa) status=timeout concluída_no_agente=não
+     id=5099c12c2887 envio=+4.967s (depois da recusa) status=timeout concluída_no_agente=não
+     id=f6ec31c49afc envio=+4.969s (depois da recusa) status=timeout concluída_no_agente=não
+     id=9309146f1b17 envio=+4.969s (depois da recusa) status=timeout concluída_no_agente=não
+     id=14451a242039 envio=+4.973s (depois da recusa) status=timeout concluída_no_agente=não
+     id=1b7931370399 envio=+4.975s (depois da recusa) status=timeout concluída_no_agente=não
+     id=3a7d5b5833de envio=+4.975s (depois da recusa) status=timeout concluída_no_agente=não
+     … mais 120 IDs com falha
+
+== w16_d12_shared: 752 registros ok=752
+   janela: bench de +0,00 s a +14.56 s
+   tasks concluídas pelo agente (linhas de log): 752
+   IDs com falha enviados ANTES da 1ª recusa: 0; IDs ok enviados DEPOIS dela: 0
+
+== w64_d12_per-worker: 2112 registros ok=2048 timeout=64
+   janela: bench de +0,00 s a +40.19 s
+   1ª recusa de cache — agente: +9.89 s
+   1ª recusa de cache — bench: +9.88 s
+   Δ entre as duas primeiras recusas: 3.3 ms
+   tasks concluídas pelo agente (linhas de log): 2048
+   IDs com falha enviados ANTES da 1ª recusa: 0; IDs ok enviados DEPOIS dela: 0
+     id=ed68895db1a8 envio=+9.883s (depois da recusa) status=timeout concluída_no_agente=não
+     id=0a94ad681b74 envio=+9.898s (depois da recusa) status=timeout concluída_no_agente=não
+     id=bec0d5bb21a5 envio=+9.921s (depois da recusa) status=timeout concluída_no_agente=não
+     id=10e75f08ab94 envio=+9.932s (depois da recusa) status=timeout concluída_no_agente=não
+     id=96aeb792adf2 envio=+9.934s (depois da recusa) status=timeout concluída_no_agente=não
+     id=8ca4abbe4634 envio=+9.934s (depois da recusa) status=timeout concluída_no_agente=não
+     id=fd0b0f8f0ca2 envio=+9.942s (depois da recusa) status=timeout concluída_no_agente=não
+     id=4c72402652b2 envio=+9.948s (depois da recusa) status=timeout concluída_no_agente=não
+     … mais 56 IDs com falha
+
+== w64_d12_shared: 2112 registros ok=2048 timeout=64
+   janela: bench de +0,00 s a +39.99 s
+   1ª recusa de cache — agente: +9.88 s
+   1ª recusa de cache — bench: +9.87 s
+   Δ entre as duas primeiras recusas: 0.4 ms
+   tasks concluídas pelo agente (linhas de log): 2048
+   IDs com falha enviados ANTES da 1ª recusa: 0; IDs ok enviados DEPOIS dela: 0
+     id=84f98d4a6e84 envio=+9.874s (depois da recusa) status=timeout concluída_no_agente=não
+     id=19bf3b55b2bb envio=+9.891s (depois da recusa) status=timeout concluída_no_agente=não
+     id=df015a0bce9d envio=+9.891s (depois da recusa) status=timeout concluída_no_agente=não
+     id=27b5ce3a0adf envio=+9.895s (depois da recusa) status=timeout concluída_no_agente=não
+     id=91241dbe0fb1 envio=+9.905s (depois da recusa) status=timeout concluída_no_agente=não
+     id=8cc18e6d53ad envio=+9.907s (depois da recusa) status=timeout concluída_no_agente=não
+     id=42c3f716d433 envio=+9.912s (depois da recusa) status=timeout concluída_no_agente=não
+     id=d3cb060f9842 envio=+9.920s (depois da recusa) status=timeout concluída_no_agente=não
+     … mais 56 IDs com falha
+
+== w64_d6_shared: 1536 registros ok=1536
+   janela: bench de +0,00 s a +7.51 s
+   tasks concluídas pelo agente (linhas de log): 1536
+   IDs com falha enviados ANTES da 1ª recusa: 0; IDs ok enviados DEPOIS dela: 0

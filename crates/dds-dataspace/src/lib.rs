@@ -594,6 +594,11 @@ impl DataSpace {
 
         let shared_waitset = dispatch::SharedWaitSet::new(&participant).map_err(err)?;
 
+        // REQ-914-01: diagnóstico periódico dos caches, opt-in por
+        // `DDS_CACHE_STATS_EVERY_MS` (nada nasce sem a variável).
+        let caches = Arc::new(cache::TopicCaches::new());
+        cache::spawn_stats_logger(Arc::downgrade(&caches));
+
         tracing::info!(
             domain_id,
             ownership_strength,
@@ -653,7 +658,7 @@ impl DataSpace {
             subscriber: Arc::new(subscriber),
             participant,
             ownership_strength,
-            caches: Arc::new(TopicCaches::new()),
+            caches,
             shared_waitset,
         })
     }

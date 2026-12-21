@@ -310,6 +310,32 @@ fn none_if_zero(v: u64) -> Option<u64> {
     }
 }
 
+/// Diagnóstico periódico do driver (REQ-914-01, fase 914): uma linha
+/// `bench_stats` a cada `BENCH_STATS_EVERY_MS` com os contadores da corrida
+/// até o instante. `None` sem a variável — nenhuma task nasce.
+fn spawn_stats_logger(shared: Arc<Shared>) -> Option<tokio::task::JoinHandle<()>> {
+    let ms: u64 = std::env::var("BENCH_STATS_EVERY_MS").ok()?.parse().ok()?;
+    let every = Duration::from_millis((ms > 0).then_some(ms)?);
+    Some(tokio::spawn(async move {
+        let mut interval = tokio::time::interval_at(tokio::time::Instant::now() + every, every);
+        interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        loop {
+            interval.tick().await;
+            let c = &shared.counters;
+            tracing::info!(
+                target: "bench_stats",
+                elapsed_s = shared.elapsed_s(),
+                submitted = c.submitted.load(Ordering::Relaxed),
+                ok = c.ok.load(Ordering::Relaxed),
+                errors = c.errors.load(Ordering::Relaxed),
+                timeouts = c.timeouts.load(Ordering::Relaxed),
+                status_samples = c.status_samples.load(Ordering::Relaxed),
+                "bench_stats"
+            );
+        }
+    }))
+}
+
 /// P2 (review de 2026-12-18): política do SIGINT em dois estágios.
 ///
 /// Com o handler de Ctrl-C instalado, o sinal deixa de matar o processo —
@@ -442,6 +468,10 @@ impl BenchmarkDriver {
             })
         };
 
+        // REQ-914-01: diagnóstico periódico do driver, opt-in por
+        // `BENCH_STATS_EVERY_MS` (contadores da corrida até o instante).
+        let stats_task = spawn_stats_logger(Arc::clone(&self.shared));
+
         let mut concurrency_levels = Vec::new();
         match self.shared.scenario.pattern.clone() {
             WorkloadPattern::Open { regime } => self.open_loop(false, regime).await,
@@ -464,6 +494,9 @@ impl BenchmarkDriver {
         }
 
         cancel_task.abort();
+        if let Some(task) = stats_task {
+            task.abort();
+        }
 
         // Único ponto que espera a thread do escritor (uma syscall): o fim da corrida.
         let mut w = self.shared.writer.lock().await;
