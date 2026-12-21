@@ -15,16 +15,26 @@
 //! transiente de `dds_write` (`Timeout`/`OutOfResources`, até
 //! [`MAX_WRITE_ATTEMPTS`]), (2) registra a primeira falha definitiva no estado
 //! da task — antes um chunk do meio que falhava era só log do pool e a task
-//! ia DONE com buraco no stream — e (3) NÃO escreve o chunk final cujo ack o
-//! produtor já abandonou — antes o final saía depois do FAILED publicado por
+//! ia DONE com buraco no stream — e (3) NÃO escreve o chunk final que o
+//! produtor cancelou — antes o final saía depois do FAILED publicado por
 //! timeout do ack (terminal fantasma). Quem decide o terminal é o produtor,
 //! com [`OutputWriteState::first_error`] e [`OutputWriteState::wait_drained`].
+//!
+//! **Tíquete do write final (T-914-09, fase 914):** quem chega primeiro ao
+//! chunk final — o worker (iniciar) ou o produtor (cancelar) — decide por um
+//! único CAS ([`FinalTicket`]). Antes o worker conferia `ack.is_closed()` e
+//! escrevia depois: entre a conferência e o write o produtor desistia do ack,
+//! publicava FAILED e o final saía assim mesmo; e o contrário também — o write
+//! já tinha começado, o produtor lia o timeout como "não foi escrito" e
+//! publicava FAILED com o final na malha. Agora o produtor não descarta o
+//! receptor: no estouro do prazo ele cancela e, se o worker já tinha iniciado,
+//! espera o desfecho real num segundo prazo ([`FinalAck::resolve`]).
 
 use crate::api::DataSpaceError;
 use crossbeam_channel::{Receiver, Sender, TrySendError};
 use cyclonedds::{DataWriter, DdsError, DdsResult, DdsString, WriteLoan};
 use dds_contract::generated::dds_llm_orchestrator::{AgentState, Task, TaskOutput};
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicU8, AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 use tokio::sync::oneshot;
@@ -120,13 +130,10 @@ pub enum WriteRequest {
     Output(OutputWrite, TaskOutput),
     /// Chunk final de um stream: o worker responde o resultado REAL do
     /// `dds_write` pelo canal (RUST-PROTO-005 — o agente só publica DONE
-    /// depois desse ack; falha/timeout vira FAILED com causa observável).
-    /// O `write_fn` não envia o ack; ele recebe o pedido por referência.
-    OutputAck(
-        OutputWrite,
-        TaskOutput,
-        oneshot::Sender<Result<(), DataSpaceError>>,
-    ),
+    /// depois desse ack; falha/timeout vira FAILED com causa observável) e
+    /// antes disso disputa o tíquete com o produtor (T-914-09). O `write_fn`
+    /// não envia o ack; ele recebe o pedido por referência.
+    OutputAck(OutputWrite, TaskOutput, FinalSender),
 }
 
 impl WriteRequest {
@@ -151,6 +158,140 @@ pub enum WriteOutcome {
     Skipped,
 }
 
+/// Fases do tíquete do write final.
+const PHASE_PENDING: u8 = 0;
+const PHASE_STARTED: u8 = 1;
+const PHASE_CANCELLED: u8 = 2;
+
+/// Tíquete do write final, compartilhado entre o worker do pool e o produtor:
+/// um único CAS decide quem chegou primeiro, o worker (iniciar) ou o produtor
+/// (cancelar). Depois de decidido, o outro lado lê a fase e sabe o que fazer
+/// sem janela de corrida: cancelado antes de iniciar ⇒ nada será escrito;
+/// iniciado ⇒ o desfecho do `dds_write` é o que decide.
+#[derive(Debug, Default)]
+pub struct FinalTicket {
+    phase: AtomicU8,
+}
+
+impl FinalTicket {
+    /// O worker reserva o write. `false` = o produtor já cancelou.
+    fn try_start(&self) -> bool {
+        self.phase
+            .compare_exchange(
+                PHASE_PENDING,
+                PHASE_STARTED,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            )
+            .is_ok()
+    }
+
+    /// O produtor cancela. `true` = o worker ainda não tinha iniciado, e não
+    /// vai escrever.
+    fn try_cancel(&self) -> bool {
+        self.phase
+            .compare_exchange(
+                PHASE_PENDING,
+                PHASE_CANCELLED,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            )
+            .is_ok()
+    }
+}
+
+/// Lado do worker do tíquete: responde pelo canal depois do write. `pub` só
+/// porque aparece no tipo público [`WriteRequest::OutputAck`]; os campos são
+/// privados e só o pool constrói.
+pub struct FinalSender {
+    ticket: Arc<FinalTicket>,
+    reply: oneshot::Sender<Result<WriteOutcome, DataSpaceError>>,
+}
+
+/// Lado do produtor do tíquete do write final (devolvido por
+/// [`WriterPool::submit_final_with_ack`]).
+pub struct FinalAck {
+    ticket: Arc<FinalTicket>,
+    reply: oneshot::Receiver<Result<WriteOutcome, DataSpaceError>>,
+}
+
+/// Por que [`FinalAck::wait`] não devolveu a resposta do worker.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AckWait {
+    /// O prazo estourou; o tíquete continua válido — use [`FinalAck::resolve`].
+    Timeout,
+    /// O pool encerrou sem responder (worker caiu antes de terminar o pedido).
+    Closed,
+}
+
+/// Desfecho do write final depois que o primeiro prazo estourou
+/// ([`FinalAck::resolve`]).
+#[derive(Debug)]
+pub enum FinalResolution {
+    /// O worker já tinha iniciado e o `dds_write` confirmou: o final foi
+    /// escrito.
+    Written,
+    /// Cancelado antes de o worker iniciar: nada foi escrito.
+    Cancelled,
+    /// O worker já tinha iniciado e o `dds_write` falhou.
+    Failed(DataSpaceError),
+    /// O worker já tinha iniciado e não respondeu no segundo prazo. O final
+    /// ainda pode sair depois — o terminal do produtor não pode dizer DONE.
+    Unresolved,
+    /// O pool encerrou sem responder.
+    Closed,
+    /// Pulo desligado (`WRITER_POOL_SKIP_CLOSED_ACK=0`): o produtor desistiu e
+    /// o worker escreve o final de qualquer forma (A/B do P1-10).
+    Abandoned,
+}
+
+impl FinalAck {
+    /// Espera a resposta do worker até `timeout`.
+    pub async fn wait(
+        &mut self,
+        timeout: Duration,
+    ) -> Result<Result<WriteOutcome, DataSpaceError>, AckWait> {
+        match tokio::time::timeout(timeout, &mut self.reply).await {
+            Ok(Ok(reply)) => Ok(reply),
+            Ok(Err(_closed)) => Err(AckWait::Closed),
+            Err(_elapsed) => Err(AckWait::Timeout),
+        }
+    }
+
+    /// Primeiro prazo esgotado: tenta cancelar e, se o worker já tinha
+    /// iniciado, espera o desfecho real por `grace`.
+    ///
+    /// Cancelar antes do início é definitivo (o worker não escreve), então
+    /// não há o que esperar; com o worker já dentro do write, o timeout local
+    /// não diz nada sobre o que foi escrito — só a resposta do worker diz.
+    pub async fn resolve(self, grace: Duration) -> FinalResolution {
+        if !skip_closed_ack() {
+            return FinalResolution::Abandoned;
+        }
+        if self.ticket.try_cancel() {
+            return FinalResolution::Cancelled;
+        }
+        let mut this = self;
+        match tokio::time::timeout(grace, &mut this.reply).await {
+            Ok(Ok(Ok(WriteOutcome::Written))) => FinalResolution::Written,
+            // Só acontece se o tíquete fosse cancelado, o que não pode ser
+            // com a fase `STARTED`; tratado como cancelado por segurança.
+            Ok(Ok(Ok(WriteOutcome::Skipped))) => FinalResolution::Cancelled,
+            Ok(Ok(Err(e))) => FinalResolution::Failed(e),
+            Ok(Err(_closed)) => FinalResolution::Closed,
+            Err(_elapsed) => FinalResolution::Unresolved,
+        }
+    }
+}
+
+impl Drop for FinalAck {
+    /// Produtor que desiste sem resolver (task abortada, `panic`): cancela o
+    /// que ainda não começou — o mesmo que o `ack.is_closed()` do P1-10.
+    fn drop(&mut self) {
+        let _ = self.ticket.try_cancel();
+    }
+}
+
 /// Closure de escrita: recebe o pedido por referência e devolve o resultado
 /// REAL do `dds_write` para que o pool conte `completed`/`failed` corretamente
 /// (T-820-06 — antes o `completed` incrementava mesmo com write falho e a
@@ -171,10 +312,17 @@ pub struct WriterPoolStats {
     pub output_write_retries: u64,
     /// Chunks de `TaskOutput` cuja escrita falhou definitivamente.
     pub output_chunks_failed: u64,
-    /// Finais pulados porque o produtor já tinha abandonado o ack.
+    /// Finais não escritos porque o produtor cancelou antes de o worker
+    /// iniciar.
     pub output_ghost_final: u64,
     /// Vezes que o produtor esgorou o prazo do ack (ver [`WriterPool::note_ack_timeout`]).
     pub output_ack_timeouts: u64,
+    /// Vezes que o worker já tinha iniciado o write final e não respondeu no
+    /// segundo prazo (T-914-09; ver [`WriterPool::note_final_unresolved`]).
+    pub output_final_unresolved: u64,
+    /// Vezes que os chunks não finais não drenaram no prazo (T-914-10; ver
+    /// [`WriterPool::note_drain_timeout`]).
+    pub output_drain_timeouts: u64,
 }
 
 #[derive(Debug, Default)]
@@ -186,6 +334,8 @@ struct Counters {
     output_chunks_failed: AtomicU64,
     output_ghost_final: AtomicU64,
     output_ack_timeouts: AtomicU64,
+    output_final_unresolved: AtomicU64,
+    output_drain_timeouts: AtomicU64,
 }
 
 impl Counters {
@@ -199,6 +349,8 @@ impl Counters {
             output_chunks_failed: load(&self.output_chunks_failed),
             output_ghost_final: load(&self.output_ghost_final),
             output_ack_timeouts: load(&self.output_ack_timeouts),
+            output_final_unresolved: load(&self.output_final_unresolved),
+            output_drain_timeouts: load(&self.output_drain_timeouts),
         }
     }
 }
@@ -273,7 +425,7 @@ impl WriterPool {
                                 state.finished_one();
                             }
                             if let WriteRequest::OutputAck(_, _, ack) = req {
-                                let _ = ack.send(result.map(|_| ()));
+                                let _ = ack.reply.send(result);
                             }
                         }
                         // canal fechado + drenado → sai
@@ -330,13 +482,16 @@ impl WriterPool {
         self.submit(WriteRequest::Output(Arc::clone(state), output))
     }
 
-    /// Enfileira o write FINAL de um stream e devolve o canal de confirmação
+    /// Enfileira o write FINAL de um stream e devolve o tíquete de confirmação
     /// (RUST-PROTO-005). O ack carrega o resultado real do `dds_write` feito
     /// pelo worker — enqueue com sucesso NÃO conta como entrega.
     ///
-    /// Se o produtor abandonar o receiver antes de o worker chegar a este
-    /// pedido (ex.: prazo do ack esgotado), o worker NÃO escreve (P1-10):
-    /// evita o final fantasma depois de a task já ter ido a FAILED.
+    /// Tíquete (T-914-09): o worker só escreve se ainda não tiver sido
+    /// cancelado. O produtor não descarta o receptor: no estouro do prazo,
+    /// [`FinalAck::resolve`] cancela (nada é escrito) ou, se o worker já tinha
+    /// iniciado, espera o desfecho real. Abandonar o tíquete sem resolver
+    /// (drop) cancela o que ainda não começou — o final não sai depois de o
+    /// produtor ter desistido.
     ///
     /// Shutdown: `drain_and_shutdown` drena o canal antes de encerrar os
     /// workers, então todo ack enfileirado é respondido; se o pool for
@@ -345,16 +500,39 @@ impl WriterPool {
         &self,
         state: &OutputWrite,
         output: TaskOutput,
-    ) -> Result<oneshot::Receiver<Result<(), DataSpaceError>>, DataSpaceError> {
+    ) -> Result<FinalAck, DataSpaceError> {
         let (tx, rx) = oneshot::channel();
-        self.submit(WriteRequest::OutputAck(Arc::clone(state), output, tx))?;
-        Ok(rx)
+        let ticket = Arc::new(FinalTicket::default());
+        self.submit(WriteRequest::OutputAck(
+            Arc::clone(state),
+            output,
+            FinalSender {
+                ticket: Arc::clone(&ticket),
+                reply: tx,
+            },
+        ))?;
+        Ok(FinalAck { ticket, reply: rx })
     }
 
     /// Registra que o produtor esgorou o prazo de um ack (P1-10).
     pub fn note_ack_timeout(&self) {
         self.counters
             .output_ack_timeouts
+            .fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// Registra que o worker já tinha iniciado o write final e não respondeu no
+    /// segundo prazo (T-914-09): o final pode sair depois do FAILED publicado.
+    pub fn note_final_unresolved(&self) {
+        self.counters
+            .output_final_unresolved
+            .fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// Registra que os chunks não finais não drenaram no prazo (T-914-10).
+    pub fn note_drain_timeout(&self) {
+        self.counters
+            .output_drain_timeouts
             .fetch_add(1, Ordering::Relaxed);
     }
 
@@ -401,15 +579,18 @@ fn is_transient(err: &DataSpaceError) -> bool {
     matches!(err, DataSpaceError::Timeout(_))
 }
 
-/// Pulo do final cujo ack foi abandonado (P1-10). `WRITER_POOL_SKIP_CLOSED_ACK=0`
-/// desliga — é o A/B do experimento de backpressure do review de 2026-12-18.
+/// Pulo do final cancelado pelo produtor (P1-10, T-914-09).
+/// `WRITER_POOL_SKIP_CLOSED_ACK=0` desliga — é o A/B do experimento de
+/// backpressure do review de 2026-12-18: com o pulo desligado o worker escreve
+/// o final mesmo cancelado, e o produtor que estoura o prazo desiste
+/// ([`FinalResolution::Abandoned`]).
 fn skip_closed_ack() -> bool {
     static ENABLED: OnceLock<bool> = OnceLock::new();
     *ENABLED.get_or_init(|| std::env::var("WRITER_POOL_SKIP_CLOSED_ACK").as_deref() != Ok("0"))
 }
 
-/// Executa um pedido no worker: pula o final cujo ack foi abandonado, retenta
-/// o erro transiente e registra a falha definitiva no estado da task.
+/// Executa um pedido no worker: disputa o tíquete do final com o produtor,
+/// retenta o erro transiente e registra a falha definitiva no estado da task.
 /// Função livre (sem thread) — testável com `write_fn` injetado.
 fn execute(
     write_fn: &WriteFn,
@@ -417,22 +598,22 @@ fn execute(
     counters: &Counters,
 ) -> Result<WriteOutcome, DataSpaceError> {
     if let WriteRequest::OutputAck(_, o, ack) = req {
-        if ack.is_closed() && !skip_closed_ack() {
+        if !ack.ticket.try_start() {
+            if skip_closed_ack() {
+                // T-914-09: o produtor cancelou antes de o worker chegar aqui.
+                // Escrever agora seria um terminal fantasma: o cliente veria
+                // sucesso numa task que o produtor já deu como FAILED.
+                counters.output_ghost_final.fetch_add(1, Ordering::Relaxed);
+                tracing::warn!(
+                    task_id = %o.task_id,
+                    "writer_pool: write final cancelado pelo produtor antes de iniciar — chunk final NÃO escrito"
+                );
+                return Ok(WriteOutcome::Skipped);
+            }
             tracing::warn!(
                 task_id = %o.task_id,
-                "writer_pool: ack do write final abandonado, mas o pulo está desligado — chunk final escrito mesmo assim"
+                "writer_pool: write final cancelado, mas o pulo está desligado — chunk final escrito mesmo assim"
             );
-        }
-        if ack.is_closed() && skip_closed_ack() {
-            // P1-10: o produtor já desistiu deste ack (prazo esgotado e FAILED
-            // publicado). Escrever agora seria um terminal fantasma: o
-            // cliente veria sucesso numa task FAILED.
-            counters.output_ghost_final.fetch_add(1, Ordering::Relaxed);
-            tracing::warn!(
-                task_id = %o.task_id,
-                "writer_pool: ack do write final abandonado — chunk final NÃO escrito"
-            );
-            return Ok(WriteOutcome::Skipped);
         }
     }
 

@@ -5,7 +5,9 @@
 
 use dds_contract::generated::dds_llm_orchestrator::{Task, TaskOutput};
 use dds_dataspace::api::DataSpaceError;
-use dds_dataspace::writer_pool::{OutputWriteState, WriteRequest, WriterPool};
+use dds_dataspace::writer_pool::{
+    AckWait, FinalResolution, OutputWriteState, WriteOutcome, WriteRequest, WriterPool,
+};
 use dds_dataspace::DataSpace;
 use futures::StreamExt;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -220,14 +222,17 @@ async fn ack_write_final_confirma_sucesso() {
     let pool = WriterPool::new(1, 8, write_fn).expect("spawn do pool");
     let state = OutputWriteState::new();
 
-    let rx = pool
+    let mut rx = pool
         .submit_final_with_ack(&state, make_final_output("ack-ok"))
         .expect("submit_final_with_ack");
-    let result = tokio::time::timeout(Duration::from_secs(5), rx)
+    let result = rx
+        .wait(Duration::from_secs(5))
         .await
-        .expect("ack dentro do prazo")
-        .expect("canal de ack aberto");
-    assert!(result.is_ok(), "write final bem-sucedido deve confirmar Ok");
+        .expect("ack dentro do prazo");
+    assert!(
+        matches!(result, Ok(WriteOutcome::Written)),
+        "write final bem-sucedido deve confirmar Written: {result:?}"
+    );
 
     pool.drain_and_shutdown();
 }
@@ -245,14 +250,17 @@ async fn ack_write_final_propaga_falha_pos_enqueue() {
     let state = OutputWriteState::new();
 
     // enqueue tem sucesso; o fracasso aparece somente no ack.
-    let rx = pool
+    let mut rx = pool
         .submit_final_with_ack(&state, make_final_output("ack-fail"))
         .expect("enqueue ok");
-    let result = tokio::time::timeout(Duration::from_secs(5), rx)
+    let err = match rx
+        .wait(Duration::from_secs(5))
         .await
         .expect("ack dentro do prazo")
-        .expect("canal de ack aberto");
-    let err = result.expect_err("write final falho deve chegar como Err");
+    {
+        Err(e) => e,
+        other => panic!("write final falho deve chegar como Err: {other:?}"),
+    };
     assert!(err.to_string().contains("falha injetada"));
 
     pool.drain_and_shutdown();
@@ -279,12 +287,12 @@ async fn drain_responde_acks_pendentes() {
         .unwrap();
     pool.drain_and_shutdown();
 
-    for rx in [rx1, rx2] {
-        let result = tokio::time::timeout(Duration::from_secs(5), rx)
+    for mut rx in [rx1, rx2] {
+        let result = rx
+            .wait(Duration::from_secs(5))
             .await
-            .expect("ack respondido no drain")
-            .expect("canal aberto");
-        assert!(result.is_ok());
+            .expect("ack respondido no drain");
+        assert!(matches!(result, Ok(WriteOutcome::Written)), "{result:?}");
     }
 }
 
@@ -390,12 +398,17 @@ async fn chunk_do_meio_que_falha_fica_registrado_no_estado_da_task() {
         pool.submit_output(&state, make_output("buraco", seq, false))
             .expect("enqueue");
     }
-    let rx = pool
+    let mut rx = pool
         .submit_final_with_ack(&state, make_output("buraco", 5, true))
         .expect("enqueue");
-    rx.await
-        .expect("canal de ack aberto")
-        .expect("o final em si foi escrito");
+    let r = rx
+        .wait(Duration::from_secs(5))
+        .await
+        .expect("ack dentro do prazo");
+    assert!(
+        matches!(r, Ok(WriteOutcome::Written)),
+        "o final em si foi escrito: {r:?}"
+    );
     state
         .wait_drained(Duration::from_secs(5))
         .await
@@ -412,8 +425,10 @@ async fn chunk_do_meio_que_falha_fica_registrado_no_estado_da_task() {
     pool.drain_and_shutdown();
 }
 
-/// Ack abandonado (prazo esgotado, FAILED já publicado): o worker NÃO escreve
-/// o final — antes o chunk saía depois, como terminal fantasma.
+/// Tíquete abandonado (drop sem resolver — task abortada, `panic`): o worker
+/// NÃO escreve o final, o mesmo que o P1-10. O caso do prazo esgotado, em que
+/// o produtor resolve o tíquete em vez de abandoná-lo, está nos testes da
+/// T-914-09 adiante.
 #[tokio::test]
 async fn ack_abandonado_nao_escreve_final_fantasma() {
     // O primeiro pedido segura o único worker numa barreira: o final fica na
@@ -434,7 +449,7 @@ async fn ack_abandonado_nao_escreve_final_fantasma() {
     let rx = pool
         .submit_final_with_ack(&state, make_output("fantasma", 1, true))
         .expect("enqueue");
-    drop(rx); // produtor desiste do ack
+    drop(rx); // produtor desiste sem resolver: o tíquete é cancelado
     gate.wait(); // libera o worker; só agora o final chega a ele
 
     state
@@ -501,13 +516,17 @@ async fn erro_transiente_persistente_vira_falha_definitiva() {
     let pool = WriterPool::new(1, 8, write_fn).expect("spawn do pool");
     let state = OutputWriteState::new();
 
-    let rx = pool
+    let mut rx = pool
         .submit_final_with_ack(&state, make_output("teimo", 0, true))
         .expect("enqueue");
-    let err = rx
+    let err = match rx
+        .wait(Duration::from_secs(5))
         .await
-        .expect("canal de ack aberto")
-        .expect_err("transiente persistente falha o write");
+        .expect("ack dentro do prazo")
+    {
+        Err(e) => e,
+        other => panic!("transiente persistente falha o write: {other:?}"),
+    };
     assert!(
         err.to_string().contains("histórico cheio"),
         "o ack carrega o último erro real: {err}"
@@ -592,5 +611,251 @@ async fn rejeicao_de_enqueue_devolve_a_contagem_e_registra_a_falha() {
         .await
         .expect("os dois enfileirados saem");
     assert_eq!(state.pending(), 0);
+    pool.drain_and_shutdown();
+}
+
+// ---- T-914-09 (fase 914): tíquete do write final — cancelar × iniciar ----
+//
+// O worker segura o `dds_write` numa barreira: o resultado de cada caso vem
+// do estado do tíquete, não de sleeps. O sleep que existe serve só para o
+// prazo do produtor já ter estourado quando o teste libera o worker.
+
+/// Segura o worker dentro do `write_fn` até o teste liberar.
+struct Hold {
+    entrou: Arc<std::sync::Barrier>,
+    libera: Arc<std::sync::Barrier>,
+}
+
+impl Hold {
+    fn new() -> Self {
+        Self {
+            entrou: Arc::new(std::sync::Barrier::new(2)),
+            libera: Arc::new(std::sync::Barrier::new(2)),
+        }
+    }
+
+    async fn wait_entered(&self) {
+        let b = Arc::clone(&self.entrou);
+        tokio::task::spawn_blocking(move || b.wait())
+            .await
+            .expect("worker entrou no write");
+    }
+
+    fn release(&self) {
+        self.libera.wait();
+    }
+}
+
+/// Produtor cancela antes de o worker chegar ao final: nada é escrito.
+#[tokio::test]
+async fn cancelar_antes_de_iniciar_nao_escreve() {
+    let hold = Hold::new();
+    let (write_fn, attempts) = counting_write_fn({
+        let (entrou, libera) = (Arc::clone(&hold.entrou), Arc::clone(&hold.libera));
+        move |req| {
+            if let WriteRequest::Output(..) = req {
+                entrou.wait();
+                libera.wait();
+            }
+            None
+        }
+    });
+    let pool = WriterPool::new(1, 8, write_fn).expect("spawn do pool");
+    let state = OutputWriteState::new();
+
+    pool.submit_output(&state, make_output("cancel", 0, false))
+        .expect("enqueue");
+    hold.wait_entered().await;
+    let ack = pool
+        .submit_final_with_ack(&state, make_output("cancel", 1, true))
+        .expect("enqueue");
+    let r = ack.resolve(Duration::from_secs(5)).await;
+    assert!(matches!(r, FinalResolution::Cancelled), "veio {r:?}");
+
+    hold.release();
+    state
+        .wait_drained(Duration::from_secs(5))
+        .await
+        .expect("fila drenada");
+    assert_eq!(
+        attempts.load(Ordering::SeqCst),
+        1,
+        "o final não pode chegar ao dds_write"
+    );
+    let stats = pool.stats();
+    assert_eq!(
+        (stats.output_ghost_final, stats.completed, stats.failed),
+        (1, 1, 0)
+    );
+    pool.drain_and_shutdown();
+}
+
+/// O worker já está dentro do write do final quando o produtor cancela: a
+/// resposta real decide — aqui, `Written`.
+#[tokio::test]
+async fn cancelar_com_escrita_em_andamento_devolve_o_resultado_real() {
+    let hold = Hold::new();
+    let (write_fn, attempts) = counting_write_fn({
+        let (entrou, libera) = (Arc::clone(&hold.entrou), Arc::clone(&hold.libera));
+        move |_req| {
+            entrou.wait();
+            libera.wait();
+            None
+        }
+    });
+    let pool = WriterPool::new(1, 8, write_fn).expect("spawn do pool");
+    let state = OutputWriteState::new();
+    let ack = pool
+        .submit_final_with_ack(&state, make_output("andamento", 0, true))
+        .expect("enqueue");
+    hold.wait_entered().await;
+    let wait = tokio::spawn(async move { ack.resolve(Duration::from_secs(5)).await });
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    hold.release();
+    let r = wait.await.expect("task do produtor");
+    assert!(matches!(r, FinalResolution::Written), "veio {r:?}");
+    assert_eq!(attempts.load(Ordering::SeqCst), 1);
+    let stats = pool.stats();
+    assert_eq!((stats.output_ghost_final, stats.completed), (0, 1));
+    pool.drain_and_shutdown();
+}
+
+/// Mesma corrida, com falha real do write: a resolução carrega o erro, e o
+/// final não é contado como pulado.
+#[tokio::test]
+async fn cancelar_com_escrita_em_andamento_e_falha_real() {
+    let hold = Hold::new();
+    let write_fn: WriteFn = {
+        let (entrou, libera) = (Arc::clone(&hold.entrou), Arc::clone(&hold.libera));
+        Arc::new(move |_req: &WriteRequest| {
+            entrou.wait();
+            libera.wait();
+            Err(DataSpaceError::WriteFailed("sem recurso".into()))
+        })
+    };
+    let pool = WriterPool::new(1, 8, write_fn).expect("spawn do pool");
+    let state = OutputWriteState::new();
+    let ack = pool
+        .submit_final_with_ack(&state, make_output("andamento-falha", 0, true))
+        .expect("enqueue");
+    hold.wait_entered().await;
+    let wait = tokio::spawn(async move { ack.resolve(Duration::from_secs(5)).await });
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    hold.release();
+    match wait.await.expect("task do produtor") {
+        FinalResolution::Failed(e) => assert!(e.to_string().contains("sem recurso"), "{e}"),
+        other => panic!("a falha real do write tem que chegar: {other:?}"),
+    }
+    let stats = pool.stats();
+    assert_eq!(
+        (
+            stats.output_ghost_final,
+            stats.output_chunks_failed,
+            stats.failed
+        ),
+        (0, 1, 1)
+    );
+    pool.drain_and_shutdown();
+}
+
+/// Segundo prazo esgotado com o worker dentro do write: `Unresolved`. O
+/// final sai depois — o produtor foi avisado de que não sabe o desfecho.
+#[tokio::test]
+async fn segundo_prazo_esgotado_vira_unresolved() {
+    let hold = Hold::new();
+    let (write_fn, _) = counting_write_fn({
+        let (entrou, libera) = (Arc::clone(&hold.entrou), Arc::clone(&hold.libera));
+        move |_req| {
+            entrou.wait();
+            libera.wait();
+            None
+        }
+    });
+    let pool = WriterPool::new(1, 8, write_fn).expect("spawn do pool");
+    let state = OutputWriteState::new();
+    let ack = pool
+        .submit_final_with_ack(&state, make_output("sem-resposta", 0, true))
+        .expect("enqueue");
+    hold.wait_entered().await;
+    let r = ack.resolve(Duration::from_millis(50)).await;
+    assert!(matches!(r, FinalResolution::Unresolved), "veio {r:?}");
+    hold.release();
+    state
+        .wait_drained(Duration::from_secs(5))
+        .await
+        .expect("fila drenada");
+    let stats = pool.stats();
+    assert_eq!((stats.output_ghost_final, stats.completed), (0, 1));
+    pool.drain_and_shutdown();
+}
+
+/// Canal encerrado: o worker que panica no write do final não responde.
+#[tokio::test]
+async fn worker_que_panica_fecha_o_canal_do_final() {
+    let write_fn: WriteFn = Arc::new(|_req: &WriteRequest| panic!("boom"));
+    let pool = WriterPool::new(1, 8, write_fn).expect("spawn do pool");
+    let state = OutputWriteState::new();
+    let mut ack = pool
+        .submit_final_with_ack(&state, make_output("panico", 0, true))
+        .expect("enqueue");
+    assert_eq!(
+        ack.wait(Duration::from_secs(5)).await.err(),
+        Some(AckWait::Closed)
+    );
+    pool.drain_and_shutdown();
+}
+
+/// T-914-10: dois workers, ordem invertida — o final é escrito enquanto um
+/// chunk do meio ainda está no `dds_write`, e esse chunk falha depois. O erro
+/// só fica visível depois do dreno: é por isso que `DONE` exige dreno.
+#[tokio::test]
+async fn ordem_invertida_final_antes_do_chunk_do_meio_que_falha() {
+    let hold = Hold::new();
+    let (write_fn, _) = counting_write_fn({
+        let (entrou, libera) = (Arc::clone(&hold.entrou), Arc::clone(&hold.libera));
+        move |req| {
+            if let WriteRequest::Output(_, o) = req {
+                if o.seq_num == 0 {
+                    entrou.wait();
+                    libera.wait();
+                    return Some(DataSpaceError::WriteFailed("falha tardia".into()));
+                }
+            }
+            None
+        }
+    });
+    let pool = WriterPool::new(2, 8, write_fn).expect("spawn do pool");
+    let state = OutputWriteState::new();
+
+    pool.submit_output(&state, make_output("invertida", 0, false))
+        .expect("enqueue");
+    hold.wait_entered().await;
+    pool.submit_output(&state, make_output("invertida", 1, false))
+        .expect("enqueue");
+    let mut ack = pool
+        .submit_final_with_ack(&state, make_output("invertida", 2, true))
+        .expect("enqueue");
+    let r = ack
+        .wait(Duration::from_secs(5))
+        .await
+        .expect("ack dentro do prazo");
+    assert!(
+        matches!(r, Ok(WriteOutcome::Written)),
+        "o final foi escrito antes de o chunk do meio terminar: {r:?}"
+    );
+    assert_eq!(state.pending(), 1, "o chunk do meio continua no dds_write");
+    assert!(state.first_error().is_none(), "o erro ainda não aconteceu");
+
+    hold.release();
+    state
+        .wait_drained(Duration::from_secs(5))
+        .await
+        .expect("fila drenada");
+    assert!(
+        state
+            .first_error()
+            .is_some_and(|e| e.contains("falha tardia")),
+        "a falha tardia tem que ficar no estado da task"
+    );
     pool.drain_and_shutdown();
 }

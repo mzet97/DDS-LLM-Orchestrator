@@ -56,10 +56,11 @@ const CONFIRM_TIMEOUT: Duration = Duration::from_secs(10);
 /// não confirmar o `dds_write` do chunk final nesse prazo, a task vai para
 /// FAILED com causa observável em vez de DONE sem saída final.
 const FINAL_WRITE_ACK_TIMEOUT: Duration = Duration::from_secs(10);
-/// P1-10: depois do ack do final, quanto esperar os chunks NÃO finais saírem
-/// do pool. Eles foram enfileirados antes do final e só ficam para trás sob
-/// retry transiente (<= 1+2+4+8 ms) ou backpressure pesada na fila.
-const NON_FINAL_DRAIN_TIMEOUT: Duration = Duration::from_millis(500);
+/// T-914-10: depois do ack do final, quanto esperar os chunks NÃO finais
+/// saírem do pool. Eles foram enfileirados antes do final e só ficam para trás
+/// sob retry transiente (<= 1+2+4+8 ms) ou backpressure pesada na fila. Sem
+/// dreno não há DONE: estourado o prazo, a task vai a FAILED.
+const NON_FINAL_DRAIN_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Prazo do ack do chunk final: 10 s, ou `AGENT_FINAL_WRITE_ACK_TIMEOUT_MS`
 /// quando definido (experimento de backpressure do P1-10).
@@ -70,6 +71,17 @@ fn final_write_ack_timeout() -> Duration {
         .filter(|ms| *ms > 0)
         .map(Duration::from_millis)
         .unwrap_or(FINAL_WRITE_ACK_TIMEOUT)
+}
+
+/// Prazo do dreno dos chunks não finais: 10 s, ou
+/// `AGENT_NON_FINAL_DRAIN_TIMEOUT_MS` quando definido (T-914-10).
+fn non_final_drain_timeout() -> Duration {
+    std::env::var("AGENT_NON_FINAL_DRAIN_TIMEOUT_MS")
+        .ok()
+        .and_then(|v| v.parse::<u64>().ok())
+        .filter(|ms| *ms > 0)
+        .map(Duration::from_millis)
+        .unwrap_or(NON_FINAL_DRAIN_TIMEOUT)
 }
 
 /// Período opt-in de um diagnóstico periódico (REQ-914-01, fase 914): os
@@ -802,6 +814,8 @@ impl AgentDds {
                         output_chunks_failed = pool.output_chunks_failed,
                         output_ghost_final = pool.output_ghost_final,
                         output_ack_timeouts = pool.output_ack_timeouts,
+                        output_final_unresolved = pool.output_final_unresolved,
+                        output_drain_timeouts = pool.output_drain_timeouts,
                         "agent_stats"
                     );
                 }
@@ -1209,7 +1223,9 @@ impl AgentDds {
         final_task.t_inference_ns = inference_elapsed.as_nanos() as u64;
 
         // RUST-PROTO-005 + P1-10: o terminal sai do que os writes fizeram —
-        // stream sem erro, ack do final e nenhum chunk do meio perdido. A
+        // stream sem erro, final confirmado pelo worker (T-914-09: o prazo
+        // estourado cancela o write ou espera o desfecho real, nunca decide
+        // sozinho) e dreno dos chunks não finais sem falha (T-914-10). A
         // regra é pura (`output_terminal::decide_terminal`) e testada à parte.
         let ack_timeout = final_write_ack_timeout();
         let final_result = match (failed.is_none(), final_ack) {
@@ -1218,8 +1234,16 @@ impl AgentDds {
             ),
             _ => None,
         };
-        let chunk_error = if failed.is_none() {
-            crate::output_terminal::non_final_error(&write_state, NON_FINAL_DRAIN_TIMEOUT).await
+        // O dreno só decide o terminal de quem pode ir a DONE: com o final
+        // cancelado ou falho a causa já está dada, e esperar aqui só seguraria
+        // a vaga à toa (os chunks já enfileirados saem de qualquer forma).
+        let chunk_error = if failed.is_none() && matches!(&final_result, Some(Ok(()))) {
+            crate::output_terminal::non_final_error(
+                &self.writer_pool,
+                &write_state,
+                non_final_drain_timeout(),
+            )
+            .await
         } else {
             None
         };
@@ -1285,8 +1309,9 @@ impl AgentDds {
     }
 
     /// Enfileira um chunk da task no pool de writers; nunca bloqueia. O chunk
-    /// final vai com ack (RUST-PROTO-005) e todos levam o estado de escrita da
-    /// tentativa (P1-10). `Err` é falha de enqueue — o chamador decide.
+    /// final vai com o tíquete de ack (RUST-PROTO-005, T-914-09) e todos levam
+    /// o estado de escrita da tentativa (P1-10). `Err` é falha de enqueue — o
+    /// chamador decide.
     fn enqueue_output(
         &self,
         state: &dds_dataspace::writer_pool::OutputWrite,
@@ -1294,9 +1319,7 @@ impl AgentDds {
         seq_base: u32,
         agent_id: &str,
         e: crate::coalesce::Emitted,
-        final_ack: &mut Option<
-            tokio::sync::oneshot::Receiver<Result<(), dds_dataspace::api::DataSpaceError>>,
-        >,
+        final_ack: &mut Option<dds_dataspace::writer_pool::FinalAck>,
     ) -> Result<(), String> {
         let out = TaskOutput {
             task_id: task_id.to_string(),
@@ -1327,7 +1350,8 @@ impl AgentDds {
     }
 
     /// Contadores do pool de writers (P1-10: `output_ack_timeouts`,
-    /// `output_ghost_final`, `output_chunks_failed`, `output_write_retries`).
+    /// `output_ghost_final`, `output_chunks_failed`, `output_write_retries`;
+    /// T-914-09: `output_final_unresolved`; T-914-10: `output_drain_timeouts`).
     pub fn writer_pool_stats(&self) -> dds_dataspace::writer_pool::WriterPoolStats {
         self.writer_pool.stats()
     }
