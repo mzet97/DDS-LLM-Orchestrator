@@ -49,10 +49,102 @@ pub struct CloudTelemetry {
     pub failure: Option<String>,
 }
 
+/// Teto do mapa de telemetria em memória do [`CloudEngine`] (T-914-08).
+pub const TELEMETRY_CAPACITY: usize = 4096;
+
+/// Telemetria em memória do [`CloudEngine`], por chave de inferência.
+///
+/// Tem teto (T-914-08): cheio, sai a entrada com o menor número de inserção —
+/// FIFO, a mesma regra do `LlmCache` do gateway (T-820-12). Nada no agente
+/// tomava as entradas, e o mapa vivia o tempo do processo, uma entrada por
+/// inferência ou por turno do laço de ferramentas.
+///
+/// A limpeza é por família de chave: `{id}` e tudo que começa com `{id}#`
+/// (turnos `{id}#t{n}`, chamadas `{id}#t{n}#c{i}`). Chave que só partilha o
+/// prefixo (`{id}2`, outra tentativa `{task}#{retry}`) não é da família.
+#[derive(Clone)]
+struct TelemetrySink {
+    map: Arc<Mutex<TelemetryMap>>,
+    capacity: usize,
+}
+
+#[derive(Default)]
+struct TelemetryMap {
+    /// Chave → (número da inserção, telemetria).
+    entries: HashMap<String, (u64, CloudTelemetry)>,
+    /// Número da próxima inserção.
+    next: u64,
+}
+
+impl TelemetrySink {
+    fn new(capacity: usize) -> Self {
+        Self {
+            map: Arc::new(Mutex::new(TelemetryMap::default())),
+            capacity,
+        }
+    }
+
+    fn record(&self, key: &str, tele: CloudTelemetry) {
+        let Ok(mut map) = self.map.lock() else {
+            return;
+        };
+        if self.capacity == 0 {
+            return;
+        }
+        // A varredura O(n) só acontece cheio (n ≤ `capacity`).
+        if map.entries.len() >= self.capacity {
+            let oldest = map
+                .entries
+                .iter()
+                .min_by_key(|(_, (seq, _))| *seq)
+                .map(|(k, _)| k.clone());
+            if let Some(k) = oldest {
+                map.entries.remove(&k);
+            }
+        }
+        let seq = map.next;
+        map.next = seq.wrapping_add(1);
+        map.entries.insert(key.to_string(), (seq, tele));
+    }
+
+    fn get(&self, key: &str) -> Option<CloudTelemetry> {
+        self.map
+            .lock()
+            .ok()
+            .and_then(|m| m.entries.get(key).map(|(_, t)| t.clone()))
+    }
+
+    /// Tira a família de `id` da memória e devolve o que saiu, em ordem
+    /// lexicográfica da chave.
+    fn take_family(&self, id: &str) -> Vec<(String, CloudTelemetry)> {
+        let prefix = format!("{id}#");
+        let Ok(mut map) = self.map.lock() else {
+            return Vec::new();
+        };
+        let da_familia = |k: &String| k.as_str() == id || k.starts_with(prefix.as_str());
+        let chaves: Vec<String> = map
+            .entries
+            .keys()
+            .filter(|k| da_familia(k))
+            .cloned()
+            .collect();
+        let mut out: Vec<_> = chaves
+            .into_iter()
+            .filter_map(|k| map.entries.remove(&k).map(|(_, t)| (k, t)))
+            .collect();
+        out.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+        out
+    }
+
+    fn len(&self) -> usize {
+        self.map.lock().map(|m| m.entries.len()).unwrap_or(0)
+    }
+}
+
 /// Engine que inferencia exclusivamente pelo OpenRouter.
 pub struct CloudEngine {
     client: Arc<OpenRouterClient>,
-    telemetry: Arc<Mutex<HashMap<String, CloudTelemetry>>>,
+    telemetry: TelemetrySink,
     /// Sink JSONL opcional: uma linha por inferência (allowlist de campos; sem
     /// chave, sem prompt e sem conteúdo) para o manifesto de campanha. A
     /// escrita é de uma thread própria (`orch_common::TraceFile`).
@@ -63,9 +155,17 @@ impl CloudEngine {
     pub fn new(client: OpenRouterClient) -> Self {
         Self {
             client: Arc::new(client),
-            telemetry: Arc::new(Mutex::new(HashMap::new())),
+            telemetry: TelemetrySink::new(TELEMETRY_CAPACITY),
             telemetry_jsonl: None,
         }
+    }
+
+    /// Teto do mapa de telemetria em memória (`0` = não guarda nada). Vale só
+    /// para a consulta por [`telemetry`](Self::telemetry): o log estruturado e
+    /// o JSONL saem de qualquer forma.
+    pub fn with_telemetry_capacity(mut self, capacity: usize) -> Self {
+        self.telemetry = TelemetrySink::new(capacity);
+        self
     }
 
     /// Anexa a telemetria de cada inferência a um JSONL (append). Usado pelo
@@ -77,18 +177,31 @@ impl CloudEngine {
 
     /// Telemetria da inferência (cópia; não remove).
     pub fn telemetry(&self, request_id: &str) -> Option<CloudTelemetry> {
-        self.telemetry
-            .lock()
-            .ok()
-            .and_then(|m| m.get(request_id).cloned())
+        self.telemetry.get(request_id)
     }
 
-    /// Telemetria da inferência, removendo a entrada (evita crescimento).
+    /// Quantas entradas de telemetria estão na memória.
+    pub fn telemetry_len(&self) -> usize {
+        self.telemetry.len()
+    }
+
+    /// Telemetria da inferência, removendo da memória a família inteira de
+    /// `request_id` (`request_id` e `{request_id}#…`). Devolve a entrada da
+    /// chave exata, se existir; a dos turnos sai junto e só é devolvida por
+    /// [`take_telemetry_family`](Self::take_telemetry_family).
     pub fn take_telemetry(&self, request_id: &str) -> Option<CloudTelemetry> {
         self.telemetry
-            .lock()
-            .ok()
-            .and_then(|mut m| m.remove(request_id))
+            .take_family(request_id)
+            .into_iter()
+            .find(|(k, _)| k == request_id)
+            .map(|(_, t)| t)
+    }
+
+    /// Tira da memória a família de `request_id` e devolve todas as entradas
+    /// que saíram — a da chave exata e a de cada turno `{request_id}#t{n}` —,
+    /// em ordem lexicográfica da chave.
+    pub fn take_telemetry_family(&self, request_id: &str) -> Vec<(String, CloudTelemetry)> {
+        self.telemetry.take_family(request_id)
     }
 
     /// Chave do ambiente ou do .env (nunca versionado).
@@ -265,7 +378,7 @@ pub fn build_chat_request(req: &InferRequest) -> Result<ChatRequest, EngineError
 /// Registra a telemetria e emite um evento estruturado (sem segredo, sem
 /// prompt e sem conteúdo).
 fn record_telemetry(
-    sink: &Arc<Mutex<HashMap<String, CloudTelemetry>>>,
+    sink: &TelemetrySink,
     jsonl: &Option<Arc<orch_common::TraceFile>>,
     request_id: &str,
     tele: CloudTelemetry,
@@ -310,9 +423,7 @@ fn record_telemetry(
         // A escrita é da thread do `TraceFile`: nunca bloqueia este worker.
         trace.write_json(&line);
     }
-    if let Ok(mut map) = sink.lock() {
-        map.insert(request_id.to_string(), tele);
-    }
+    sink.record(request_id, tele);
 }
 
 fn map_err(e: OpenRouterError) -> EngineError {
@@ -912,5 +1023,153 @@ mod tests {
             map_err(OpenRouterError::Refusal),
             EngineError::InferenceFailed(_)
         ));
+    }
+
+    fn engine_sem_rede() -> CloudEngine {
+        let client = OpenRouterClient::with_key(
+            OpenRouterConfig::default(),
+            Budget::new(1_000_000),
+            "k".into(),
+        )
+        .unwrap();
+        CloudEngine::new(client)
+    }
+
+    /// T-914-08: `take_telemetry` limpava só a chave exata. No laço de
+    /// ferramentas cada turno é gravado sob `{request_id}#t{n}` — e essas
+    /// entradas nunca saíam.
+    #[test]
+    fn take_telemetry_removes_the_whole_family_and_keeps_the_neighbors() {
+        let engine = engine_sem_rede();
+        let familia = ["task-1#0", "task-1#0#t0", "task-1#0#t1", "task-1#0#t1#c1"];
+        let vizinhas = ["task-12", "task-1#0x", "task-1#1"];
+        for key in familia.iter().chain(vizinhas.iter()) {
+            record_telemetry(
+                &engine.telemetry,
+                &engine.telemetry_jsonl,
+                key,
+                CloudTelemetry::default(),
+            );
+        }
+
+        assert!(
+            engine.take_telemetry("task-1#0").is_some(),
+            "a entrada da chave exata existe"
+        );
+        for key in familia {
+            assert!(
+                engine.telemetry(key).is_none(),
+                "{key} deveria ter saído com a família"
+            );
+        }
+        for key in vizinhas {
+            assert!(
+                engine.telemetry(key).is_some(),
+                "{key} só partilha o prefixo e tem de ficar"
+            );
+        }
+    }
+
+    /// T-914-08: nada no agente chama a limpeza — o mapa crescia uma entrada
+    /// por inferência (ou por turno, no laço de ferramentas) pela vida do
+    /// processo.
+    #[test]
+    fn telemetry_map_has_a_ceiling() {
+        let engine = engine_sem_rede();
+        for i in 0..5_000 {
+            record_telemetry(
+                &engine.telemetry,
+                &engine.telemetry_jsonl,
+                &format!("r{i}"),
+                CloudTelemetry::default(),
+            );
+        }
+        assert!(
+            engine.telemetry("r0").is_none() && engine.telemetry("r4999").is_some(),
+            "o mapa de telemetria não tem teto: guardou as 5 000 entradas"
+        );
+    }
+
+    /// T-914-08: cheio, sai a mais antiga (FIFO) — nunca a mais recente.
+    #[test]
+    fn telemetry_at_the_ceiling_evicts_the_oldest_entry() {
+        let engine = engine_sem_rede().with_telemetry_capacity(4);
+        for i in 0..10u64 {
+            record_telemetry(
+                &engine.telemetry,
+                &engine.telemetry_jsonl,
+                &format!("r{i}"),
+                CloudTelemetry {
+                    prompt_tokens: i,
+                    ..CloudTelemetry::default()
+                },
+            );
+        }
+        assert_eq!(engine.telemetry_len(), 4, "o mapa fica no teto");
+        for i in 0..6 {
+            assert!(
+                engine.telemetry(&format!("r{i}")).is_none(),
+                "r{i} é das mais antigas e tinha de sair"
+            );
+        }
+        for i in 6..10 {
+            let tele = engine
+                .telemetry(&format!("r{i}"))
+                .expect("as quatro mais recentes ficam");
+            assert_eq!(tele.prompt_tokens, i);
+        }
+    }
+
+    /// T-914-08: teto `0` não guarda nada (o registro segue no log e no JSONL).
+    #[test]
+    fn telemetry_with_zero_capacity_keeps_nothing() {
+        let engine = engine_sem_rede().with_telemetry_capacity(0);
+        for i in 0..3 {
+            record_telemetry(
+                &engine.telemetry,
+                &engine.telemetry_jsonl,
+                &format!("r{i}"),
+                CloudTelemetry::default(),
+            );
+        }
+        assert_eq!(engine.telemetry_len(), 0);
+        assert!(engine.telemetry("r0").is_none());
+    }
+
+    /// T-914-08: a telemetria dos turnos não se perde na limpeza — sai toda
+    /// junta, e o mapa fica sem a família.
+    #[test]
+    fn take_telemetry_family_returns_every_turn_of_the_attempt() {
+        let engine = engine_sem_rede();
+        for (i, key) in ["task-1#0", "task-1#0#t0", "task-1#0#t1"]
+            .iter()
+            .enumerate()
+        {
+            record_telemetry(
+                &engine.telemetry,
+                &engine.telemetry_jsonl,
+                key,
+                CloudTelemetry {
+                    completion_tokens: i as u64,
+                    ..CloudTelemetry::default()
+                },
+            );
+        }
+
+        let familia = engine.take_telemetry_family("task-1#0");
+        let chaves: Vec<&str> = familia.iter().map(|(k, _)| k.as_str()).collect();
+        assert_eq!(chaves, ["task-1#0", "task-1#0#t0", "task-1#0#t1"]);
+        assert_eq!(
+            familia
+                .iter()
+                .map(|(_, t)| t.completion_tokens)
+                .sum::<u64>(),
+            3
+        );
+        assert_eq!(engine.telemetry_len(), 0, "a família saiu toda");
+        assert!(
+            engine.take_telemetry_family("task-1#0").is_empty(),
+            "tomar de novo não devolve nada"
+        );
     }
 }
