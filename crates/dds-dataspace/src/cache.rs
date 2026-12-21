@@ -1075,6 +1075,7 @@ impl TopicCaches {
     /// Soma de todos os contadores de recusa dos caches (tasks, demais caches
     /// e teto de bytes): é o que o diagnóstico periódico vigia para emitir uma
     /// linha fora do intervalo.
+    #[cfg(feature = "dds")]
     pub(crate) fn total_rejections(&self) -> u64 {
         self.tasks_rejected.load(Ordering::Relaxed)
             + self.rejections.load(Ordering::Relaxed)
@@ -1134,6 +1135,7 @@ impl TopicCaches {
 /// Intervalo do diagnóstico periódico dos caches (REQ-914-01, fase 914): só
 /// existe com `DDS_CACHE_STATS_EVERY_MS` definido (milissegundos, maior que
 /// zero). Sem a variável nenhuma task nasce — custo zero.
+#[cfg(feature = "dds")]
 pub(crate) fn stats_interval_from_env() -> Option<std::time::Duration> {
     let ms: u64 = std::env::var("DDS_CACHE_STATS_EVERY_MS")
         .ok()?
@@ -1143,6 +1145,7 @@ pub(crate) fn stats_interval_from_env() -> Option<std::time::Duration> {
 }
 
 /// Memória residente do processo em KiB (`VmRSS` do Linux); 0 fora do Linux.
+#[cfg(feature = "dds")]
 fn resident_set_kb() -> u64 {
     #[cfg(target_os = "linux")]
     {
@@ -1166,6 +1169,9 @@ fn resident_set_kb() -> u64 {
 /// é limitado por frequência ([`REJECTION_LOG_EVERY`]) e contar linhas não
 /// mede rejeições. A task segura o cache por `Weak` — não prolonga a vida do
 /// `DataSpace` e sai sozinha quando ele cai.
+/// Só existe com a feature `dds`: é o construtor do `DataSpace` (também
+/// `dds`) quem a inicia; sem a feature o workspace nega código morto.
+#[cfg(feature = "dds")]
 pub(crate) fn spawn_stats_logger(caches: std::sync::Weak<TopicCaches>) {
     let Some(every) = stats_interval_from_env() else {
         return;
