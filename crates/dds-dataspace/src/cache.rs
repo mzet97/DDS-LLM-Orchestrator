@@ -637,6 +637,10 @@ pub struct TopicCaches {
     /// [`CacheKind::ALL`]. Tasks repete `tasks_rejected`; os demais somam
     /// `rejections`.
     rejections_by_kind: [AtomicU64; CacheKind::ALL.len()],
+    /// Blocos de tarefa NOVA recusados pelo teto de chaves do cache de outputs,
+    /// por estado da tarefa no cache de tasks (T-914-08b), na ordem de
+    /// [`OutputKeyTaskState::ALL`]. O total já está em `rejections`.
+    output_key_rejections: [AtomicU64; 3],
 }
 
 /// A rejeição N é logada na primeira vez e depois a cada tantas: um `warn!`
@@ -776,6 +780,48 @@ impl TopicCaches {
         self.reject_counted(arc, total)
     }
 
+    /// Estado da tarefa de uma chave de outputs no cache de tasks, agora.
+    fn output_key_task_state(&self, task_id: &str) -> OutputKeyTaskState {
+        match self.tasks.get(task_id) {
+            None => OutputKeyTaskState::Absent,
+            Some(t) if orch_common::TaskStatus::is_terminal_i32(t.status) => {
+                OutputKeyTaskState::Terminal
+            }
+            Some(_) => OutputKeyTaskState::Active,
+        }
+    }
+
+    /// Recusa pelo teto de CHAVES do cache de outputs (T-914-08b): conta por
+    /// tópico e pelo estado da tarefa no cache de tasks — é o que diz se o
+    /// bloco perdido era de tarefa ativa (em streaming), de tarefa terminal ou
+    /// de tarefa que já saiu do cache.
+    fn reject_output_key(&self, arc: ArcTaskOutput, chunk_bytes: usize) -> ArcTaskOutput {
+        let state = self.output_key_task_state(&arc.task_id);
+        self.output_key_rejections[state as usize].fetch_add(1, Ordering::Relaxed);
+        self.rejections_by_kind[CacheKind::Outputs as usize].fetch_add(1, Ordering::Relaxed);
+        let total = self.rejections.fetch_add(1, Ordering::Relaxed) + 1;
+        if log_rejection(total) {
+            tracing::warn!(
+                task_id = %arc.task_id,
+                task_state = state.as_str(),
+                outputs_len = self.outputs.len(),
+                chunk_bytes,
+                "cache de outputs: teto de chaves atingido; amostra rejeitada (NAO entregue)"
+            );
+        }
+        self.reject_counted(arc, total)
+    }
+
+    /// Contadores de pressão do cache de outputs (T-914-08b).
+    pub fn output_cache_stats(&self) -> OutputCacheStats {
+        OutputCacheStats {
+            outputs_len: self.outputs.len(),
+            keys_rejected: std::array::from_fn(|i| {
+                self.output_key_rejections[i].load(Ordering::Relaxed)
+            }),
+        }
+    }
+
     /// Upsert monotônico de task: só substitui se `task` supera a versão atual.
     /// Retorna o resultado explícito ([`TaskUpsert`]) — `Accepted` garante que o
     /// Arc retornado é o conteúdo do cache (legível via `read_task`).
@@ -896,7 +942,7 @@ impl TopicCaches {
             push_chunk(&mut entry, &arc, chunk_bytes, &self.output_budget)
         } else {
             if !self.accepts_key(&self.outputs, &arc.task_id) {
-                return (self.reject(CacheKind::Outputs, arc), false);
+                return (self.reject_output_key(arc, chunk_bytes), false);
             }
             match self.outputs.entry(arc.task_id.clone()) {
                 // Outra thread inseriu a chave entre o `get_mut` e o `entry`.
@@ -1620,6 +1666,15 @@ pub(crate) fn spawn_stats_logger(caches: std::sync::Weak<TopicCaches>) {
                     .map(|(kind, n)| format!("{}={}", kind.as_str(), n))
                     .collect::<Vec<_>>()
                     .join(",");
+                // Recusas de bloco pelo teto de chaves dos outputs, por estado
+                // da tarefa (`terminal=0,ausente=1209,ativa=0`).
+                let outputs = caches.output_cache_stats();
+                let by_state = OutputKeyTaskState::ALL
+                    .into_iter()
+                    .zip(outputs.keys_rejected)
+                    .map(|(state, n)| format!("{}={}", state.as_str(), n))
+                    .collect::<Vec<_>>()
+                    .join(",");
                 tracing::info!(
                     target: "cache_stats",
                     tasks_len = stats.tasks_len,
@@ -1631,6 +1686,8 @@ pub(crate) fn spawn_stats_logger(caches: std::sync::Weak<TopicCaches>) {
                     output_bytes = caches.output_bytes(),
                     output_bytes_peak = caches.output_bytes_peak(),
                     rejections_by_kind = %kinds,
+                    outputs_len = outputs.outputs_len,
+                    output_key_rejections = %by_state,
                     rss_kb = resident_set_kb(),
                     "cache_stats"
                 );
@@ -1684,6 +1741,46 @@ pub struct TaskCacheStats {
     pub tasks_len: usize,
     pub tasks_rejected: u64,
     pub tasks_evicted: u64,
+}
+
+/// Estado da tarefa de uma chave de `TaskOutput` no cache de tasks, no instante
+/// da recusa pelo teto de chaves (fase 914, T-914-08b). Terminal: a tarefa
+/// concluiu e ainda está no cache de tasks. Ausente: já saiu dele (ou a amostra
+/// da tarefa ainda não chegou a este processo). Ativa: PENDING, ASSIGNED ou
+/// RUNNING — bloco dela perdido é saída perdida em streaming.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum OutputKeyTaskState {
+    Terminal,
+    Absent,
+    Active,
+}
+
+impl OutputKeyTaskState {
+    /// Os três estados, na ordem dos contadores.
+    pub const ALL: [OutputKeyTaskState; 3] = [
+        OutputKeyTaskState::Terminal,
+        OutputKeyTaskState::Absent,
+        OutputKeyTaskState::Active,
+    ];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            OutputKeyTaskState::Terminal => "terminal",
+            OutputKeyTaskState::Absent => "ausente",
+            OutputKeyTaskState::Active => "ativa",
+        }
+    }
+}
+
+/// Contadores de pressão do cache de outputs (ver
+/// [`TopicCaches::output_cache_stats`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct OutputCacheStats {
+    /// Chaves no cache de outputs (uma por tarefa com pelo menos um bloco).
+    pub outputs_len: usize,
+    /// Blocos de tarefa nova recusados pelo teto de chaves, na ordem de
+    /// [`OutputKeyTaskState::ALL`].
+    pub keys_rejected: [u64; 3],
 }
 
 /// `new` supera `cur`? Regra (espelha o `_tasks_cache` do dds_backend Python):
