@@ -882,17 +882,30 @@ impl TopicCaches {
     /// caía 30 s depois (medido na T01, `evidence/t01/`). Tarefa ativa nunca
     /// sai; com tudo ativo a recusa é tipada ([`RejectReason::CacheFullActive`]).
     ///
-    /// Aquisições do shard (review de 2026-12-18 — conferido no código,
-    /// não mudado): chave já presente, que é o caso de todo tick, custa
-    /// `contains_key` + `get_mut` e nenhuma alocação; a checagem do cap e o
-    /// `entry()` só acontecem para chave nova, uma vez por task. A varredura
-    /// do hot path é [`Self::all_tasks`]: 40 µs com o cache cheio (2 048
-    /// tasks), medido em release.
+    /// Aquisições do shard (review de 2026-12-18 — conferido no código):
+    /// chave já presente, que é o caso de todo tick, custa UM `get_mut` (um
+    /// hash e um lock de escrita do shard) e nenhuma alocação; a checagem do
+    /// cap e o `entry()` só acontecem para chave nova, uma vez por task. Até a
+    /// fase 914 havia um `contains_key` antes do `get_mut`: mais um hash e um
+    /// lock de leitura por amostra que, quando o inliner deixou de embuti-lo,
+    /// virou chamada fora de linha com guarda — 85 instruções por amostra,
+    /// medidas com `perf stat` (`evidence/t02/bench/`). A varredura do hot
+    /// path é [`Self::all_tasks`]: 40 µs com o cache cheio (2 048 tasks),
+    /// medido em release.
     pub fn upsert_task(&self, task: Task) -> TaskUpsert {
+        if let Some(mut e) = self.tasks.get_mut(&task.task_id) {
+            if supersedes(&task, e.value()) {
+                *e.value_mut() = Arc::new(task);
+            }
+            return TaskUpsert::Accepted(Arc::clone(e.value()));
+        }
+        // Só daqui em diante a chave é nova. Cap soft verificado ANTES do
+        // entry(): `len()` trava todos os shards e não pode ser chamado
+        // segurando o guard de um shard (deadlock) — o `get_mut` acima já
+        // devolveu o dele. Quem inserir a chave nesse intervalo cai no braço
+        // Occupied do `entry()`.
         let cap = self.limits.max_tasks;
-        // Cap soft verificado ANTES do entry(): `len()` trava todos os shards
-        // e não pode ser chamado segurando o guard de um shard (deadlock).
-        if !self.tasks.contains_key(&task.task_id) && self.tasks.len() >= cap && !self.make_room() {
+        if self.tasks.len() >= cap && !self.make_room() {
             let rejected_total = self.tasks_rejected.fetch_add(1, Ordering::Relaxed) + 1;
             self.rejections_by_kind[CacheKind::Tasks as usize].fetch_add(1, Ordering::Relaxed);
             // P2 (review de 2026-12-18): era um `warn!` por task
@@ -909,12 +922,6 @@ impl TopicCaches {
                 task: Arc::new(task),
                 reason: RejectReason::CacheFullActive,
             };
-        }
-        if let Some(mut e) = self.tasks.get_mut(&task.task_id) {
-            if supersedes(&task, e.value()) {
-                *e.value_mut() = Arc::new(task);
-            }
-            return TaskUpsert::Accepted(Arc::clone(e.value()));
         }
         match self.tasks.entry(task.task_id.clone()) {
             Entry::Occupied(mut e) => {
