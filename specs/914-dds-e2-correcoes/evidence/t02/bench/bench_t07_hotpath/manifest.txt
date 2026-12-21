@@ -1,0 +1,21 @@
+label=bench_t07_hotpath
+inicio_utc=2026-12-21T19:20:50.443Z
+descricao=cargo bench cache_hotpath (release) em ws-dev: --baseline ctrl_ba35eba
+dominio_dds=-
+vm_kernel=Linux 6.8.0-155-generic
+vm_cpu=Intel(R) Xeon(R) CPU E5-2680 v4 @ 2.40GHz nproc=8
+vm_mem_mb=15991 disco_livre=5.6G
+rustc_vm_default=rustc 1.97.1 (8bab26f4f 2026-07-14)
+cargo_vm_default=cargo 1.97.1 (c980f4866 2026-06-30)
+cmake=cmake version 3.28.3
+cc=cc (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0
+src=<R>/ws-dev
+git_head=56bf9a422f1002443ee2d8f174823d3a6b77c223
+git_branch=HEAD
+diff_sha256=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+diff_linhas=0
+lockfile_sha256=c3b085676edd6c3a94b3067f5ca11e0cd57bbf044a807c44bab8af207768102a
+rustc_na_arvore=rustc 1.95.0 (59807616e 2026-04-14)
+fim_utc=2026-12-21T19:22:04.930Z
+rc=0
+resultado=BENCH cache_hotpath rc=0

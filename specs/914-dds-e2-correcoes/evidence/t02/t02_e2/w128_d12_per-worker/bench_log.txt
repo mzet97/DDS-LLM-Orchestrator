@@ -1,0 +1,4 @@
+2026-12-21T19:09:22.818673Z  INFO dds_bench::app: dds-bench iniciando scenario=E2 name=Vazão sob Concorrência domain=231 duration_s=12.0 arm=nfcm workers=128 tasks_reader="per-worker"
+2026-12-21T19:09:22.826688Z  INFO dds_dataspace: DataSpace iniciado com 19 tópicos domain_id=231 ownership_strength=10
+2026-12-21T19:09:22.828447Z  INFO benchmarks::driver: closed-loop: iniciando fase de concorrência level=128 phase=1 of=1 phase_s=12.0
+submetidas=2581 ok=2581 erros=0 timeouts=0 amostras_status=1793541 em 22.1s concurrency=[128] → <HOME>/dds-e2-2026-12-21/runs/t02_e2/w128_d12_per-worker/e2_nfcm_s7_5946049e.jsonl

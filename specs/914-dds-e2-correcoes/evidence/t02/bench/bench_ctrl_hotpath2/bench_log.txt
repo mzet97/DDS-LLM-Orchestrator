@@ -1,0 +1,44 @@
+   Compiling dds-contract v0.1.0 (<R>/ws-dev/crates/dds-contract)
+   Compiling cyclonedds-rust-sys v1.2.2
+   Compiling dds-dataspace v0.1.0 (<R>/ws-dev/crates/dds-dataspace)
+    Finished `bench` profile [optimized] target(s) in 30.89s
+     Running benches/cache_hotpath.rs (<R>/target/bench/release/deps/cache_hotpath-4fee272c1b533543)
+Gnuplot not found, using plotters backend
+Benchmarking topic_caches_push_output/stream_chunks/64
+Benchmarking topic_caches_push_output/stream_chunks/64: Warming up for 3.0000 s
+Benchmarking topic_caches_push_output/stream_chunks/64: Collecting 100 samples in estimated 5.0305 s (141k iterations)
+Benchmarking topic_caches_push_output/stream_chunks/64: Analyzing
+topic_caches_push_output/stream_chunks/64
+                        time:   [34.882 µs 35.196 µs 35.569 µs]
+Found 4 outliers among 100 measurements (4.00%)
+  4 (4.00%) high mild
+Benchmarking topic_caches_push_output/stream_chunks/512
+Benchmarking topic_caches_push_output/stream_chunks/512: Warming up for 3.0000 s
+Benchmarking topic_caches_push_output/stream_chunks/512: Collecting 100 samples in estimated 6.4295 s (20k iterations)
+Benchmarking topic_caches_push_output/stream_chunks/512: Analyzing
+topic_caches_push_output/stream_chunks/512
+                        time:   [316.20 µs 318.84 µs 322.09 µs]
+Found 4 outliers among 100 measurements (4.00%)
+  3 (3.00%) high mild
+  1 (1.00%) high severe
+Benchmarking topic_caches_push_output/stream_chunks/2048
+Benchmarking topic_caches_push_output/stream_chunks/2048: Warming up for 3.0000 s
+
+Warning: Unable to complete 100 samples in 5.0s. You may wish to increase target time to 6.7s, enable flat sampling, or reduce sample count to 60.
+Benchmarking topic_caches_push_output/stream_chunks/2048: Collecting 100 samples in estimated 6.6510 s (5050 iterations)
+Benchmarking topic_caches_push_output/stream_chunks/2048: Analyzing
+topic_caches_push_output/stream_chunks/2048
+                        time:   [1.2927 ms 1.2994 ms 1.3067 ms]
+Found 6 outliers among 100 measurements (6.00%)
+  1 (1.00%) low severe
+  1 (1.00%) low mild
+  4 (4.00%) high mild
+
+Benchmarking topic_caches_upsert_and_read_task
+Benchmarking topic_caches_upsert_and_read_task: Warming up for 3.0000 s
+Benchmarking topic_caches_upsert_and_read_task: Collecting 100 samples in estimated 5.0009 s (18M iterations)
+Benchmarking topic_caches_upsert_and_read_task: Analyzing
+topic_caches_upsert_and_read_task
+                        time:   [272.89 ns 274.11 ns 275.24 ns]
+
+BENCH rc=0 em 77 s

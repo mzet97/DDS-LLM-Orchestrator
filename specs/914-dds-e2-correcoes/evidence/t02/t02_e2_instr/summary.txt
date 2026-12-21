@@ -1,0 +1,3 @@
+HEAD=de48ca5 difflinhas=0 env='DDS_CACHE_STATS_EVERY_MS=1000 AGENT_STATS_EVERY_MS=1000 BENCH_STATS_EVERY_MS=1000' dominio=231
+RUN w64_d12_shared: bench_rc=0 agent_rc=0 parede=15.093645567s | submetidas=2984 ok=2984 erros=0 timeouts=0 amostras_status=32675 em 14.7s concurrency=[64] → <HOME>/dds-e2-2026-12-21/runs/t02_e2_instr/w64_d12_shared/e2_nfcm_s7_75782f36.jsonl | agente encerrado finished=2984 panicked=0 aborted=0 waited_ms=1
+RUN w128_d12_shared: bench_rc=0 agent_rc=0 parede=16.657473547s | submetidas=4302 ok=4302 erros=0 timeouts=0 amostras_status=51291 em 16.3s concurrency=[128] → <HOME>/dds-e2-2026-12-21/runs/t02_e2_instr/w128_d12_shared/e2_nfcm_s7_3e1738a0.jsonl | agente encerrado finished=4302 panicked=0 aborted=0 waited_ms=1

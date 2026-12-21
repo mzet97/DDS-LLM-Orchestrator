@@ -1,0 +1,19 @@
+2026-12-21T17:51:01.843906Z  INFO dds_bench::app: dds-bench iniciando scenario=E2 name=Vazão sob Concorrência domain=231 duration_s=6.0 arm=nfcm workers=64 tasks_reader="shared"
+2026-12-21T17:51:01.854812Z  INFO dds_dataspace: DataSpace iniciado com 19 tópicos domain_id=231 ownership_strength=10
+2026-12-21T17:51:01.857081Z  INFO benchmarks::driver: closed-loop: iniciando fase de concorrência level=64 phase=1 of=1 phase_s=6.0
+2026-12-21T17:51:02.056346Z  INFO cache_stats: cache_stats tasks_len=64 tasks_rejected=0 tasks_evicted=0 cache_rejections=0 output_bytes_rejected=0 output_bytes=11648 output_bytes_peak=11648 rss_kb=12172
+2026-12-21T17:51:02.858149Z  INFO bench_stats: bench_stats elapsed_s=1.00111236 submitted=256 ok=192 errors=0 timeouts=0 status_samples=1900
+2026-12-21T17:51:03.063516Z  INFO cache_stats: cache_stats tasks_len=256 tasks_rejected=0 tasks_evicted=0 cache_rejections=0 output_bytes_rejected=0 output_bytes=110656 output_bytes_peak=110656 rss_kb=15964
+2026-12-21T17:51:03.857522Z  INFO bench_stats: bench_stats elapsed_s=2.000477692 submitted=448 ok=384 errors=0 timeouts=0 status_samples=3456
+2026-12-21T17:51:04.070010Z  INFO cache_stats: cache_stats tasks_len=512 tasks_rejected=0 tasks_evicted=0 cache_rejections=0 output_bytes_rejected=0 output_bytes=203840 output_bytes_peak=203840 rss_kb=20268
+2026-12-21T17:51:04.858119Z  INFO bench_stats: bench_stats elapsed_s=3.001076351 submitted=640 ok=576 errors=0 timeouts=0 status_samples=5184
+2026-12-21T17:51:05.075300Z  INFO cache_stats: cache_stats tasks_len=704 tasks_rejected=0 tasks_evicted=0 cache_rejections=0 output_bytes_rejected=0 output_bytes=293111 output_bytes_peak=293111 rss_kb=24268
+2026-12-21T17:51:05.857999Z  INFO bench_stats: bench_stats elapsed_s=4.000946343 submitted=832 ok=768 errors=0 timeouts=0 status_samples=6912
+2026-12-21T17:51:06.082061Z  INFO cache_stats: cache_stats tasks_len=896 tasks_rejected=0 tasks_evicted=0 cache_rejections=0 output_bytes_rejected=0 output_bytes=390663 output_bytes_peak=390663 rss_kb=28244
+2026-12-21T17:51:06.857836Z  INFO bench_stats: bench_stats elapsed_s=5.000796739 submitted=1088 ok=1024 errors=0 timeouts=0 status_samples=9226
+2026-12-21T17:51:07.087464Z  INFO cache_stats: cache_stats tasks_len=1088 tasks_rejected=0 tasks_evicted=0 cache_rejections=0 output_bytes_rejected=0 output_bytes=485212 output_bytes_peak=485212 rss_kb=31728
+2026-12-21T17:51:07.858473Z  INFO bench_stats: bench_stats elapsed_s=6.001431875 submitted=1280 ok=1216 errors=0 timeouts=0 status_samples=11264
+2026-12-21T17:51:08.093652Z  INFO cache_stats: cache_stats tasks_len=1321 tasks_rejected=0 tasks_evicted=0 cache_rejections=0 output_bytes_rejected=0 output_bytes=580307 output_bytes_peak=580307 rss_kb=35296
+2026-12-21T17:51:08.857670Z  INFO bench_stats: bench_stats elapsed_s=7.000629667 submitted=1472 ok=1408 errors=0 timeouts=0 status_samples=13440
+2026-12-21T17:51:09.100242Z  INFO cache_stats: cache_stats tasks_len=1536 tasks_rejected=0 tasks_evicted=0 cache_rejections=0 output_bytes_rejected=0 output_bytes=670670 output_bytes_peak=670670 rss_kb=38892
+submetidas=1536 ok=1536 erros=0 timeouts=0 amostras_status=14336 em 7.5s concurrency=[64] → <HOME>/dds-e2-2026-12-21/runs/t01_i3_ambos/w64_d6_shared/e2_nfcm_s7_78ccd8cb.jsonl

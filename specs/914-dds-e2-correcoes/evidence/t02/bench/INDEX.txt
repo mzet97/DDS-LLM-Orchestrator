@@ -1,0 +1,52 @@
+Execuções da fase 914 baixadas da VM (resumo; os arquivos de cada diretório são os originais da VM,
+com o diretório raiz da campanha trocado por <R> e os logs renomeados para *_log.txt, porque o repositório
+ignora *.log). Colunas: rótulo | VM | commit | estado da árvore
+(limpa = sem patch; +patch = sha256 do `git diff HEAD` aplicado) | início → fim (UTC) | resultado | rustc.
+Abaixo de cada execução vêm as linhas principais do log.
+
+bench_ctrl_hotpath2 | .62 | ba35eba | limpa | 2026-12-21T18:21:59.089Z → 2026-12-21T18:23:16.528Z | BENCH cache_hotpath rc=0 | rustc 1.95.0 (59807616e 2026-04-14)
+    topic_caches_push_output/stream_chunks/64
+    time:   [34.882 µs 35.196 µs 35.569 µs]
+    topic_caches_push_output/stream_chunks/512
+    time:   [316.20 µs 318.84 µs 322.09 µs]
+    topic_caches_push_output/stream_chunks/2048
+    time:   [1.2927 ms 1.2994 ms 1.3067 ms]
+    topic_caches_upsert_and_read_task
+    time:   [272.89 ns 274.11 ns 275.24 ns]
+    BENCH rc=0 em 77 s
+bench_t02_hotpath | .62 | d58e4e5 | limpa | 2026-12-21T18:35:46.014Z → 2026-12-21T18:37:04.785Z | BENCH cache_hotpath rc=0 | rustc 1.95.0 (59807616e 2026-04-14)
+    topic_caches_push_output/stream_chunks/64
+    time:   [34.880 µs 35.188 µs 35.494 µs]
+    change: [-2.4877% -1.3665% -0.3168%] (p = 0.01 < 0.05)
+    topic_caches_push_output/stream_chunks/512
+    time:   [306.09 µs 308.97 µs 311.93 µs]
+    change: [-2.8357% -1.6881% -0.4729%] (p = 0.00 < 0.05)
+    topic_caches_push_output/stream_chunks/2048
+    time:   [1.2666 ms 1.2743 ms 1.2823 ms]
+    change: [-1.6252% -0.8153% +0.0133%] (p = 0.05 > 0.05)
+    No change in performance detected.
+    topic_caches_upsert_and_read_task
+    time:   [266.35 ns 269.51 ns 273.10 ns]
+    change: [-1.6711% -0.6361% +0.3900%] (p = 0.22 > 0.05)
+    No change in performance detected.
+    BENCH rc=0 em 78 s
+bench_t07_hotpath | .62 | 56bf9a4 | limpa | 2026-12-21T19:20:50.443Z → 2026-12-21T19:22:04.930Z | BENCH cache_hotpath rc=0 | rustc 1.95.0 (59807616e 2026-04-14)
+    topic_caches_push_output/stream_chunks/64
+    time:   [30.547 µs 30.908 µs 31.264 µs]
+    change: [-15.989% -14.930% -13.979%] (p = 0.00 < 0.05)
+    Performance has improved.
+    topic_caches_push_output/stream_chunks/512
+    time:   [267.56 µs 269.35 µs 271.07 µs]
+    change: [-16.658% -15.892% -15.101%] (p = 0.00 < 0.05)
+    Performance has improved.
+    topic_caches_push_output/stream_chunks/2048
+    time:   [1.0907 ms 1.0979 ms 1.1048 ms]
+    change: [-16.603% -15.936% -15.285%] (p = 0.00 < 0.05)
+    Performance has improved.
+    topic_caches_upsert_and_read_task
+    time:   [265.84 ns 267.68 ns 269.59 ns]
+    change: [-2.9771% -2.2276% -1.4839%] (p = 0.00 < 0.05)
+    Performance has improved.
+    BENCH rc=0 em 74 s
+bins_t02b | .62 | de48ca5 | limpa | 2026-12-21T19:07:48.276Z → 2026-12-21T19:08:01.349Z | BUILD debug rc=0 | rustc 1.95.0 (59807616e 2026-04-14) cargo_na_arvore=cargo 1.95.0 (f2d3ce0bd 2026-03-21)
+    BUILD debug rc=0 em 13 s alvo=777M

@@ -1,0 +1,26 @@
+   Compiling dds-contract v0.1.0 (<R>/ws-dev/crates/dds-contract)
+   Compiling dds-dataspace v0.1.0 (<R>/ws-dev/crates/dds-dataspace)
+    Finished `test` profile [unoptimized] target(s) in 7.50s
+     Running unittests src/lib.rs (<R>/target/chk/debug/deps/dds_dataspace-0bc346c7b89a73fc)
+
+running 1 test
+test cache::budget_tests::reservas_concorrentes_nao_passam_do_teto ... FAILED
+
+failures:
+
+---- cache::budget_tests::reservas_concorrentes_nao_passam_do_teto stdout ----
+
+thread 'cache::budget_tests::reservas_concorrentes_nao_passam_do_teto' (52108) panicked at crates/dds-dataspace/src/cache.rs:2195:9:
+assertion `left == right` failed: só 10 das 16 reservas cabem no teto
+  left: 16
+ right: 10
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    cache::budget_tests::reservas_concorrentes_nao_passam_do_teto
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 32 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p dds-dataspace --lib`
+TEST rc=101 em 8 s

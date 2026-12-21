@@ -1,0 +1,3 @@
+== w64_d6_shared: 1536 registros = 1536 ok + 0 com falha
+   IDs distintos: 1536; amostras_status (contador do bench): veja summary.txt; IDs com falha distintos: 0
+   primeiros IDs com falha (tempos desde a 1ª linha do log do bench):

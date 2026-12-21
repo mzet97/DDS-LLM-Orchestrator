@@ -1,0 +1,22 @@
+label=grn_adm_liball
+inicio_utc=2026-12-21T18:08:45.175Z
+descricao=cargo test em ws-dev (+wip.patch se houver): -p dds-dataspace --features dds --lib
+dominio_dds=-
+vm_kernel=Linux 6.8.0-155-generic
+vm_cpu=QEMU Virtual CPU version 2.5+ nproc=8
+vm_mem_mb=15991 disco_livre=18G
+rustc_vm_default=rustc 1.96.0 (ac68faa20 2026-05-25)
+cargo_vm_default=cargo 1.96.0 (30a34c682 2026-05-25)
+cmake=cmake version 3.28.3
+cc=cc (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0
+src=<R>/ws-dev
+git_head=9a0ffc9087707e673f63fb71f8d4c80af15a9857
+git_branch=HEAD
+diff_sha256=3b1ca3091e820da00317cb7536b1e9bbb2309f14257f20f2919f0c5e0cfb2f94
+diff_linhas=1699
+lockfile_sha256=c3b085676edd6c3a94b3067f5ca11e0cd57bbf044a807c44bab8af207768102a
+diff_sha256=3b1ca3091e820da00317cb7536b1e9bbb2309f14257f20f2919f0c5e0cfb2f94 diff_linhas=1699
+rustc_na_arvore=rustc 1.95.0 (59807616e 2026-04-14)
+fim_utc=2026-12-21T18:08:53.241Z
+rc=101
+resultado=TEST rc=101

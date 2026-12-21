@@ -1,0 +1,89 @@
+# Scripts da campanha 914
+
+Cópias versionadas (sem endereços da LAN, sem credenciais, sem caminhos de usuário) dos ajudantes usados na campanha.
+Os originais ficam na máquina do autor; quando um deles muda, a cópia é regenerada.
+
+Regras que valem para todos:
+
+- todo tooling roda nas VMs do cluster; na máquina do autor só edição, git e a coordenação;
+- credenciais só pelas variáveis de ambiente `VM_USER` e `VM_PW` (transitórias; nada é gravado); os endereços vêm de
+  `VM_HOSTS` (ips separados por vírgula);
+- uma execução com participante DDS por vez na LAN, sempre lançada pelo coordenador;
+- `CYCLONEDDS_STATIC=1` e `CARGO_INCREMENTAL=0` em todo script de VM (`lib914.sh`), alvo de cargo por árvore/perfil.
+
+## `maquina/` — rodam na máquina do autor
+
+| Script | Para quê |
+|---|---|
+| `lan_coord.py` | coordenador único da fila de DDS: `status`; `run --vm 62 --label X --timeout N --dds --wait -- <script> <args>`; `log --vm 62 --label X`. A segunda execução `--dds` fica no lock até a primeira acabar e é recusada depois de 60 s. Histórico em `lan_queue.json`, ao lado do script |
+| `dev914.py` | edição no Windows, fmt/clippy na VM: `scripts` (envia `vm/*.sh`), `push` (`git diff HEAD` → `wip.patch`), `bundle` (commits → `ws-dev`), `unwip` (remove o `wip.patch`, para conferir o commit limpo), `fmt-pull`, `run` (fora da fila, só alvo sem DDS), `sh`, `fetch` |
+| `vm_fetch.py` | copia arquivos da VM (leitura; pula arquivos > 8 MB) |
+| `analyze_t01.py` | casa o JSONL do cliente com os logs do agente e do bench: desfechos, instante da primeira recusa, contadores finais, série por segundo (`--serie`) |
+| `recon_t01.py` | cadeia de eventos dos primeiros IDs com falha (envio, admissão, execução, leitura), IDs anonimizados |
+| `pack_evidence.py` | monta a pasta de evidência de uma execução: manifest, resumos, análises e somas SHA-256 de todos os brutos |
+| `pack_runs.py` | empacota execuções de gate (teste, clippy, fmt, bench, traço) já baixadas: `INDEX.txt` com commit, estado da árvore e resultado de cada uma, e somas SHA-256 |
+| `tabela_e2.py` | tabela por célula a partir das pastas de evidência: registros/ok/falhas, janela, vazão útil, CPU e RSS máximo de agente e cliente (`--md` para Markdown) |
+
+## `vm/` — rodam nas VMs, em `~/dds-e2-2026-12-21/scripts/`
+
+| Script | Para quê |
+|---|---|
+| `lib914.sh` | biblioteca comum: ambiente, manifest por execução (`manifest_begin/src/bin/end`), `spawn` com limpeza por PID |
+| `setup.sh` | cria o diretório da campanha, clona o workspace e a lib, cria o worktree `ws-dev` |
+| `launch.sh` | inicia um script em sessão própria (`setsid nohup`), com o rótulo em `LABEL914` |
+| `fetch914.sh` | põe `ws-dev` no commit enviado por bundle |
+| `bins.sh` | compila `agent`, `dds-bench`, `orchestrator` e `studio-noded` (feature `dds`) numa árvore e num alvo próprios |
+| `check914.sh` | aplica o `wip.patch` e roda `cargo fmt --check` + clippy; deixa os arquivos formatados para buscar |
+| `test914.sh` | aplica o `wip.patch` e roda `cargo test` com os argumentos dados |
+| `t01_run.sh` | pares agente × `dds-bench` (E2, domínio 231), com amostragem de CPU/RSS; aceita `AGENT_BIN`, `BENCH_BIN`, `AGENT_SRC`, `BENCH_SRC` para as variantes de capacidade |
+| `cap914.sh` | worktree descartável com a capacidade de tasks trocada |
+| `hold914.sh` | segura a fila por N segundos sem abrir DDS (teste do coordenador) |
+| `bench914.sh` | um benchmark Criterion em release num alvo próprio, só em árvore limpa: `bench914.sh <árvore> <alvo> <bench> -- --save-baseline <nome>` (controle) ou `-- --baseline <nome>` (candidato) |
+| `trace914.sh` | roda outro script da campanha com o rastreamento do CycloneDDS ligado (diagnóstico; o traço vai para `runs/<rótulo>/trace.log`): `trace914.sh <categorias\|-> <script> <args...>` |
+
+## Como reproduzir a T01 (`REPORT.md` §1)
+
+Na máquina do autor, com `VM_HOSTS`, `VM_USER` e `VM_PW` definidos e o workspace em `fix/review-2026-12-18`:
+
+```
+python dev914.py scripts
+# pela SSH, uma vez: bash ~/dds-e2-2026-12-21/scripts/setup.sh
+python dev914.py bundle                                   # ws-dev no commit desejado
+python lan_coord.py run --vm 62 --label b_ctrl --wait -- bins.sh ws-dev dbg-ctrl debug
+python lan_coord.py run --vm 62 --label t01_ctrl --timeout 1500 --dds --wait -- t01_run.sh ws-dev dbg-ctrl \
+  "w16:d12:shared w64:d12:shared w128:d12:shared w64:d12:per-worker w128:d12:per-worker w64:d6:shared w128:d6:shared"
+```
+
+A corrida instrumentada acrescenta `DDS_CACHE_STATS_EVERY_MS=1000 AGENT_STATS_EVERY_MS=1000 BENCH_STATS_EVERY_MS=1000`.
+A variante de capacidade: `cap914.sh 4096`, `bins.sh ws-cap4096 dbg-cap4096 debug` e, no `t01_run.sh`,
+`AGENT_BIN=…/target/dbg-cap4096/debug/agent AGENT_SRC=…/ws-cap4096` (e o par `BENCH_BIN`/`BENCH_SRC`).
+
+Depois de cada execução: `vm_fetch.py <vm> <dir local> /home/<usuário>/dds-e2-2026-12-21/runs/<rótulo>` e
+`pack_evidence.py <dir baixado>/<rótulo> <dir de evidência>`.
+
+Os brutos (logs, JSONL, `res.csv`) ficam na VM; a evidência versionada leva manifest, resumos, análises e as somas
+SHA-256 de todos os arquivos da execução. Nas cópias versionadas o usuário da VM sai como `<HOME>` e os endereços da
+LAN como `<LAN>` (o mesmo vale para os pacotes do `pack_runs.py`).
+
+## Como reproduzir a T02 (`REPORT.md` §2)
+
+Ciclo de uma mudança (edição no Windows, tooling na VM):
+
+```
+python dev914.py push                                             # git diff HEAD -> wip.patch
+python dev914.py run --vm 63 --label chk_X -- check914.sh         # fmt + clippy (com --features dds)
+python dev914.py fmt-pull --vm 63 --label chk_X                   # traz os arquivos formatados; push de novo se mudou
+python dev914.py run --vm 63 --label t_X -- test914.sh -p dds-dataspace --features dds --lib
+git commit ...  &&  python dev914.py bundle  &&  python dev914.py unwip   # valida em cima do commit limpo
+```
+
+Teste que abre DDS passa pela fila: `lan_coord.py run --vm 63 --label X --timeout N --dds --wait -- test914.sh -p
+dds-dataspace --features dds --test cache_admission_dds`. Um domínio por teste do mesmo binário (232 e 210), porque o
+`cargo test` os roda em paralelo; o maior domínio válido é o 232.
+
+O E2 antes/depois usa os mesmos comandos da T01 com `bins.sh ws-dev dbg-t02 debug` e os mesmos sete casos. A tabela por
+célula sai de `tabela_e2.py antes=<pasta> depois=<pasta> --md`.
+
+Controle de desempenho do caminho medido, em árvore limpa e antes de editá-lo:
+`lan_coord.py run --vm 62 --label b_ctrl --wait -- bench914.sh ws-dev bench cache_hotpath -- --save-baseline ctrl_<sha>`;
+o candidato usa `-- --baseline ctrl_<sha>`.

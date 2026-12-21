@@ -1,0 +1,118 @@
+   Compiling cfg-if v1.0.4
+   Compiling pin-project-lite v0.2.19
+   Compiling libc v0.2.189
+   Compiling memchr v2.8.3
+   Compiling syn v3.0.3
+   Compiling syn v2.0.119
+   Compiling crossbeam-utils v0.8.22
+   Compiling serde_core v1.0.230
+   Compiling smallvec v1.15.2
+   Compiling scopeguard v1.2.0
+   Compiling futures-core v0.3.34
+   Compiling lock_api v0.4.14
+   Compiling once_cell v1.21.4
+   Compiling futures-sink v0.3.34
+   Compiling futures-io v0.3.34
+   Compiling slab v0.4.12
+   Compiling futures-channel v0.3.34
+   Compiling futures-task v0.3.34
+   Compiling crossbeam-epoch v0.9.20
+   Compiling bytes v1.12.1
+   Compiling either v1.17.0
+   Compiling cyclonedds-rust-sys v1.2.2
+   Compiling crossbeam-deque v0.8.7
+   Compiling tracing-core v0.1.36
+   Compiling parking_lot_core v0.9.12
+   Compiling errno v0.3.14
+   Compiling parking_lot v0.12.5
+   Compiling signal-hook-registry v1.4.8
+   Compiling mio v1.2.2
+   Compiling socket2 v0.6.5
+   Compiling getrandom v0.3.4
+   Compiling ciborium-io v0.2.2
+   Compiling anstyle v1.0.14
+   Compiling plotters-backend v0.3.7
+   Compiling regex-syntax v0.8.11
+   Compiling clap_lex v1.1.0
+   Compiling rayon-core v1.13.0
+   Compiling plotters-svg v0.3.7
+   Compiling clap_builder v4.6.6
+   Compiling num-traits v0.2.19
+   Compiling itertools v0.10.5
+   Compiling serde_json v1.0.157
+   Compiling cast v0.3.0
+   Compiling hashbrown v0.14.5
+   Compiling same-file v1.0.6
+   Compiling regex-automata v0.4.18
+   Compiling criterion-plot v0.5.0
+   Compiling dashmap v6.2.1
+   Compiling clap v4.6.6
+   Compiling walkdir v2.5.0
+   Compiling plotters v0.3.7
+   Compiling rayon v1.12.0
+   Compiling is-terminal v0.4.17
+   Compiling crossbeam-channel v0.5.16
+   Compiling anes v0.1.6
+   Compiling oorandom v11.1.5
+   Compiling serde_derive v1.0.230
+   Compiling futures-macro v0.3.34
+   Compiling tokio-macros v2.7.2
+   Compiling thiserror-impl v2.0.20
+   Compiling cyclonedds-derive v3.1.2
+   Compiling tokio v1.54.2
+   Compiling futures-util v0.3.34
+   Compiling zerocopy-derive v0.8.56
+   Compiling thiserror-impl v1.0.69
+   Compiling async-stream-impl v0.3.6
+   Compiling thiserror v2.0.20
+   Compiling tracing-attributes v0.1.31
+   Compiling async-stream v0.3.6
+   Compiling regex v1.13.1
+   Compiling async-trait v0.1.92
+   Compiling thiserror v1.0.69
+   Compiling zerocopy v0.8.56
+   Compiling serde v1.0.230
+   Compiling tracing v0.1.44
+   Compiling tinytemplate v1.2.1
+   Compiling cyclonedds-build v3.1.2
+   Compiling futures-executor v0.3.34
+   Compiling futures v0.3.34
+   Compiling dds-contract v0.1.0 (<R>/ws-dev/crates/dds-contract)
+   Compiling cyclonedds v3.1.2
+   Compiling half v2.7.1
+   Compiling ahash v0.8.12
+   Compiling orch-common v0.1.0 (<R>/ws-dev/crates/orch-common)
+   Compiling ciborium-ll v0.2.2
+   Compiling ciborium v0.2.2
+   Compiling criterion v0.5.1
+   Compiling dds-dataspace v0.1.0 (<R>/ws-dev/crates/dds-dataspace)
+    Finished `test` profile [unoptimized] target(s) in 22.58s
+     Running tests/cache_admission.rs (<R>/target/chk/debug/deps/cache_admission-852d60635fed1d3c)
+
+running 3 tests
+test sob_pressao_sai_a_terminal_mais_antiga_mesmo_recente ... FAILED
+test so_com_ativas_a_chave_nova_e_recusada_e_contada ... ok
+test fluxo_continuo_de_5000_ids_nao_recusa_nada_e_fica_no_teto ... FAILED
+
+failures:
+
+---- sob_pressao_sai_a_terminal_mais_antiga_mesmo_recente stdout ----
+
+thread 'sob_pressao_sai_a_terminal_mais_antiga_mesmo_recente' (15216) panicked at crates/dds-dataspace/tests/cache_admission.rs:74:5:
+com terminal no cache a task nova tem de entrar: sob pressão sai a terminal mais antiga, não a task nova
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- fluxo_continuo_de_5000_ids_nao_recusa_nada_e_fica_no_teto stdout ----
+
+thread 'fluxo_continuo_de_5000_ids_nao_recusa_nada_e_fica_no_teto' (15214) panicked at crates/dds-dataspace/tests/cache_admission.rs:114:9:
+fluxo contínuo: a task 2040 foi recusada com o cache cheio de terminais recentes
+
+
+failures:
+    fluxo_continuo_de_5000_ids_nao_recusa_nada_e_fica_no_teto
+    sob_pressao_sai_a_terminal_mais_antiga_mesmo_recente
+
+test result: FAILED. 1 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+error: test failed, to rerun pass `-p dds-dataspace --test cache_admission`
+TEST rc=101 em 23 s

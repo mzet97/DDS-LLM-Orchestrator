@@ -1,0 +1,109 @@
+
+== w128_d12_per-worker: 2176 registros ok=2048 timeout=128
+   janela: bench de +0,00 s a +36.65 s
+   1ª recusa de cache — agente: +5.04 s
+   1ª recusa de cache — bench: +5.04 s
+   Δ entre as duas primeiras recusas: 1.7 ms
+   agente (instrumentado): tasks_len=2048 tasks_rejected=128 tasks_evicted=0 cache_rejections=0 output_bytes_rejected=0 rss_kb=122004 claim_queue_len=0 in_flight=0 slots_busy=0 completed_total=2048 failed_total=0 pool_submitted=10240 pool_completed=10240 pool_failed=0 output_write_retries=0 output_chunks_failed=0 output_ghost_final=0 output_ack_timeouts=0
+   bench (instrumentado): tasks_len=2048 tasks_rejected=16512 tasks_evicted=0 cache_rejections=0 output_bytes_rejected=0 rss_kb=178080 elapsed_s=36.001138354 submitted=2176 ok=2048 errors=0 timeouts=111 status_samples=2357957
+   tasks concluídas pelo agente (linhas de log): 2048
+   IDs com falha enviados ANTES da 1ª recusa: 0; IDs ok enviados DEPOIS dela: 0
+     id=3da7a4a31048 envio=+5.038s (depois da recusa) status=timeout concluída_no_agente=não
+     id=08fd094d7f7d envio=+5.039s (depois da recusa) status=timeout concluída_no_agente=não
+     id=938df0839939 envio=+5.041s (depois da recusa) status=timeout concluída_no_agente=não
+     id=38222e3f4e65 envio=+5.047s (depois da recusa) status=timeout concluída_no_agente=não
+     id=845f1613c916 envio=+5.055s (depois da recusa) status=timeout concluída_no_agente=não
+     id=9d3b5446a9a8 envio=+5.055s (depois da recusa) status=timeout concluída_no_agente=não
+     id=59643777c713 envio=+5.061s (depois da recusa) status=timeout concluída_no_agente=não
+     id=0c2c7687b9ce envio=+5.061s (depois da recusa) status=timeout concluída_no_agente=não
+     … mais 120 IDs com falha
+
+== w128_d12_shared: 2176 registros ok=2048 timeout=128
+   janela: bench de +0,00 s a +35.05 s
+   1ª recusa de cache — agente: +4.95 s
+   1ª recusa de cache — bench: +4.95 s
+   Δ entre as duas primeiras recusas: 0.2 ms
+   agente (instrumentado): tasks_len=2048 tasks_rejected=128 tasks_evicted=0 cache_rejections=0 output_bytes_rejected=0 rss_kb=121332 claim_queue_len=0 in_flight=0 slots_busy=0 completed_total=2048 failed_total=0 pool_submitted=10240 pool_completed=10240 pool_failed=0 output_write_retries=0 output_chunks_failed=0 output_ghost_final=0 output_ack_timeouts=0
+   bench (instrumentado): tasks_len=2048 tasks_rejected=256 tasks_evicted=0 cache_rejections=0 output_bytes_rejected=0 rss_kb=57864 elapsed_s=35.001304024 submitted=2176 ok=2048 errors=0 timeouts=43 status_samples=26624
+   tasks concluídas pelo agente (linhas de log): 2048
+   IDs com falha enviados ANTES da 1ª recusa: 0; IDs ok enviados DEPOIS dela: 0
+     id=de587d2756b3 envio=+4.953s (depois da recusa) status=timeout concluída_no_agente=não
+     id=2f1b103095bb envio=+4.955s (depois da recusa) status=timeout concluída_no_agente=não
+     id=1ab20ce1363f envio=+4.957s (depois da recusa) status=timeout concluída_no_agente=não
+     id=084238501fc5 envio=+4.964s (depois da recusa) status=timeout concluída_no_agente=não
+     id=5d17dc0ff8db envio=+4.964s (depois da recusa) status=timeout concluída_no_agente=não
+     id=d6d462f18192 envio=+4.964s (depois da recusa) status=timeout concluída_no_agente=não
+     id=bb28038ca96e envio=+4.967s (depois da recusa) status=timeout concluída_no_agente=não
+     id=0c839ababcc5 envio=+4.967s (depois da recusa) status=timeout concluída_no_agente=não
+     … mais 120 IDs com falha
+
+== w128_d6_shared: 2176 registros ok=2048 timeout=128
+   janela: bench de +0,00 s a +35.06 s
+   1ª recusa de cache — agente: +4.95 s
+   1ª recusa de cache — bench: +4.95 s
+   Δ entre as duas primeiras recusas: 0.2 ms
+   agente (instrumentado): tasks_len=2048 tasks_rejected=128 tasks_evicted=0 cache_rejections=0 output_bytes_rejected=0 rss_kb=120988 claim_queue_len=0 in_flight=0 slots_busy=0 completed_total=2048 failed_total=0 pool_submitted=10240 pool_completed=10240 pool_failed=0 output_write_retries=0 output_chunks_failed=0 output_ghost_final=0 output_ack_timeouts=0
+   bench (instrumentado): tasks_len=2048 tasks_rejected=256 tasks_evicted=0 cache_rejections=0 output_bytes_rejected=0 rss_kb=57928 elapsed_s=35.001565634 submitted=2176 ok=2048 errors=0 timeouts=55 status_samples=26624
+   tasks concluídas pelo agente (linhas de log): 2048
+   IDs com falha enviados ANTES da 1ª recusa: 0; IDs ok enviados DEPOIS dela: 0
+     id=bcee323752df envio=+4.947s (depois da recusa) status=timeout concluída_no_agente=não
+     id=faee9d8b6f57 envio=+4.951s (depois da recusa) status=timeout concluída_no_agente=não
+     id=acb00f0e9e5b envio=+4.954s (depois da recusa) status=timeout concluída_no_agente=não
+     id=9acd9db59e08 envio=+4.958s (depois da recusa) status=timeout concluída_no_agente=não
+     id=21df6b816210 envio=+4.969s (depois da recusa) status=timeout concluída_no_agente=não
+     id=7b1fa15197b5 envio=+4.969s (depois da recusa) status=timeout concluída_no_agente=não
+     id=2fd1772ffe06 envio=+4.976s (depois da recusa) status=timeout concluída_no_agente=não
+     id=cf58530f48c0 envio=+4.976s (depois da recusa) status=timeout concluída_no_agente=não
+     … mais 120 IDs com falha
+
+== w16_d12_shared: 752 registros ok=752
+   janela: bench de +0,00 s a +14.56 s
+   agente (instrumentado): tasks_len=752 tasks_rejected=0 tasks_evicted=0 cache_rejections=0 output_bytes_rejected=0 rss_kb=50740 claim_queue_len=0 in_flight=16 slots_busy=16 completed_total=736 failed_total=0 pool_submitted=3744 pool_completed=3744 pool_failed=0 output_write_retries=0 output_chunks_failed=0 output_ghost_final=0 output_ack_timeouts=0
+   bench (instrumentado): tasks_len=752 tasks_rejected=0 tasks_evicted=0 cache_rejections=0 output_bytes_rejected=0 rss_kb=27488 elapsed_s=14.001852982 submitted=736 ok=720 errors=0 timeouts=0 status_samples=7872
+   tasks concluídas pelo agente (linhas de log): 752
+   IDs com falha enviados ANTES da 1ª recusa: 0; IDs ok enviados DEPOIS dela: 0
+
+== w64_d12_per-worker: 2112 registros ok=2048 timeout=64
+   janela: bench de +0,00 s a +40.16 s
+   1ª recusa de cache — agente: +9.89 s
+   1ª recusa de cache — bench: +9.89 s
+   Δ entre as duas primeiras recusas: 0.6 ms
+   agente (instrumentado): tasks_len=2048 tasks_rejected=64 tasks_evicted=0 cache_rejections=0 output_bytes_rejected=0 rss_kb=120784 claim_queue_len=0 in_flight=0 slots_busy=0 completed_total=2048 failed_total=0 pool_submitted=10240 pool_completed=10240 pool_failed=0 output_write_retries=0 output_chunks_failed=0 output_ghost_final=0 output_ack_timeouts=0
+   bench (instrumentado): tasks_len=2048 tasks_rejected=4160 tasks_evicted=0 cache_rejections=0 output_bytes_rejected=0 rss_kb=112036 elapsed_s=40.000295267 submitted=2112 ok=2048 errors=0 timeouts=31 status_samples=1179571
+   tasks concluídas pelo agente (linhas de log): 2048
+   IDs com falha enviados ANTES da 1ª recusa: 0; IDs ok enviados DEPOIS dela: 0
+     id=31aef6cbf3ad envio=+9.888s (depois da recusa) status=timeout concluída_no_agente=não
+     id=7e40b0b6e15b envio=+9.904s (depois da recusa) status=timeout concluída_no_agente=não
+     id=25d7a6da6cab envio=+9.917s (depois da recusa) status=timeout concluída_no_agente=não
+     id=f1c5606acaa9 envio=+9.939s (depois da recusa) status=timeout concluída_no_agente=não
+     id=5dd081870560 envio=+9.940s (depois da recusa) status=timeout concluída_no_agente=não
+     id=81077ef71dc5 envio=+9.941s (depois da recusa) status=timeout concluída_no_agente=não
+     id=d590e59f2593 envio=+9.944s (depois da recusa) status=timeout concluída_no_agente=não
+     id=d0d030583e96 envio=+9.951s (depois da recusa) status=timeout concluída_no_agente=não
+     … mais 56 IDs com falha
+
+== w64_d12_shared: 2112 registros ok=2048 timeout=64
+   janela: bench de +0,00 s a +40.00 s
+   1ª recusa de cache — agente: +9.88 s
+   1ª recusa de cache — bench: +9.88 s
+   Δ entre as duas primeiras recusas: 0.1 ms
+   agente (instrumentado): tasks_len=2048 tasks_rejected=64 tasks_evicted=0 cache_rejections=0 output_bytes_rejected=0 rss_kb=119484 claim_queue_len=0 in_flight=0 slots_busy=0 completed_total=2048 failed_total=0 pool_submitted=10240 pool_completed=10240 pool_failed=0 output_write_retries=0 output_chunks_failed=0 output_ghost_final=0 output_ack_timeouts=0
+   bench (instrumentado): tasks_len=2048 tasks_rejected=128 tasks_evicted=0 cache_rejections=0 output_bytes_rejected=0 rss_kb=56616 elapsed_s=39.001140796 submitted=2112 ok=2048 errors=0 timeouts=0 status_samples=26624
+   tasks concluídas pelo agente (linhas de log): 2048
+   IDs com falha enviados ANTES da 1ª recusa: 0; IDs ok enviados DEPOIS dela: 0
+     id=8f0c5609d447 envio=+9.884s (depois da recusa) status=timeout concluída_no_agente=não
+     id=4e64eb77f2a0 envio=+9.887s (depois da recusa) status=timeout concluída_no_agente=não
+     id=fbfbaf5ae9c8 envio=+9.887s (depois da recusa) status=timeout concluída_no_agente=não
+     id=38e6113249bb envio=+9.902s (depois da recusa) status=timeout concluída_no_agente=não
+     id=59155ac74252 envio=+9.907s (depois da recusa) status=timeout concluída_no_agente=não
+     id=220b729c3c81 envio=+9.910s (depois da recusa) status=timeout concluída_no_agente=não
+     id=df6ad514ea3d envio=+9.914s (depois da recusa) status=timeout concluída_no_agente=não
+     id=7faa17d2ccf1 envio=+9.914s (depois da recusa) status=timeout concluída_no_agente=não
+     … mais 56 IDs com falha
+
+== w64_d6_shared: 1536 registros ok=1536
+   janela: bench de +0,00 s a +7.50 s
+   agente (instrumentado): tasks_len=1536 tasks_rejected=0 tasks_evicted=0 cache_rejections=0 output_bytes_rejected=0 rss_kb=71888 claim_queue_len=0 in_flight=0 slots_busy=0 completed_total=1536 failed_total=0 pool_submitted=7680 pool_completed=7680 pool_failed=0 output_write_retries=0 output_chunks_failed=0 output_ghost_final=0 output_ack_timeouts=0
+   bench (instrumentado): tasks_len=1536 tasks_rejected=0 tasks_evicted=0 cache_rejections=0 output_bytes_rejected=0 rss_kb=38616 elapsed_s=7.000900604 submitted=1472 ok=1408 errors=0 timeouts=0 status_samples=13440
+   tasks concluídas pelo agente (linhas de log): 1536
+   IDs com falha enviados ANTES da 1ª recusa: 0; IDs ok enviados DEPOIS dela: 0

@@ -1,0 +1,35 @@
+
+== w128_d12_per-worker: 2581 registros ok=2581
+   janela: bench de +0,00 s a +22.13 s
+   tasks concluídas pelo agente (linhas de log): 2581
+   IDs com falha enviados ANTES da 1ª recusa: 0; IDs ok enviados DEPOIS dela: 0
+
+== w128_d12_shared: 4309 registros ok=4309
+   janela: bench de +0,00 s a +16.09 s
+   tasks concluídas pelo agente (linhas de log): 4309
+   IDs com falha enviados ANTES da 1ª recusa: 0; IDs ok enviados DEPOIS dela: 0
+
+== w128_d6_shared: 2994 registros ok=2994
+   janela: bench de +0,00 s a +7.52 s
+   tasks concluídas pelo agente (linhas de log): 2994
+   IDs com falha enviados ANTES da 1ª recusa: 0; IDs ok enviados DEPOIS dela: 0
+
+== w16_d12_shared: 752 registros ok=752
+   janela: bench de +0,00 s a +14.57 s
+   tasks concluídas pelo agente (linhas de log): 752
+   IDs com falha enviados ANTES da 1ª recusa: 0; IDs ok enviados DEPOIS dela: 0
+
+== w64_d12_per-worker: 2228 registros ok=2228
+   janela: bench de +0,00 s a +15.52 s
+   tasks concluídas pelo agente (linhas de log): 2228
+   IDs com falha enviados ANTES da 1ª recusa: 0; IDs ok enviados DEPOIS dela: 0
+
+== w64_d12_shared: 2883 registros ok=2883
+   janela: bench de +0,00 s a +14.72 s
+   tasks concluídas pelo agente (linhas de log): 2883
+   IDs com falha enviados ANTES da 1ª recusa: 0; IDs ok enviados DEPOIS dela: 0
+
+== w64_d6_shared: 1536 registros ok=1536
+   janela: bench de +0,00 s a +7.49 s
+   tasks concluídas pelo agente (linhas de log): 1536
+   IDs com falha enviados ANTES da 1ª recusa: 0; IDs ok enviados DEPOIS dela: 0

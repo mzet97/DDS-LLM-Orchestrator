@@ -1,0 +1,14 @@
+   Compiling dds-contract v0.1.0 (<R>/ws-dev/crates/dds-contract)
+   Compiling dds-dataspace v0.1.0 (<R>/ws-dev/crates/dds-dataspace)
+    Finished `test` profile [unoptimized] target(s) in 9.04s
+     Running tests/cache_admission_dds.rs (<R>/target/chk/debug/deps/cache_admission_dds-c01fbf9874eb8bda)
+
+running 2 tests
+test stream_entrega_fluxo_continuo_de_5000_ids_sem_recusa ... [914] fluxo contínuo: 10000 amostras publicadas em 325.5ms (30720/s), 10000 entregues, 2952 evictadas; ordem de entrega: a primeira amostra de fluxo-0 veio na posição Some(0) e a de fluxo-4999 na Some(9998) (de 10000)
+[914] leitor tardio: 5000 amostras históricas, 2048 tasks no cache
+ok
+test tentativa_nova_de_terminal_sob_pressao_fica_ativa ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 21.82s
+
+TEST rc=0 em 31 s

@@ -1,0 +1,22 @@
+   Compiling dds-contract v0.1.0 (<R>/ws-dev/crates/dds-contract)
+   Compiling dds-dataspace v0.1.0 (<R>/ws-dev/crates/dds-dataspace)
+    Finished `test` profile [unoptimized] target(s) in 8.72s
+     Running tests/cache.rs (<R>/target/chk/debug/deps/cache-19c698a750c8001c)
+
+running 12 tests
+test outputs_dedup_por_seq_num ... ok
+test output_budget_per_key_rejects_typed_and_is_counted ... ok
+test output_budget_global_cap_and_peak ... ok
+test primeira_insercao_deterministica_ambas_as_ordens ... ok
+test upsert_bloqueia_regressao_de_status ... ok
+test studio_node_presence_vence_maior_last_seen_ns ... ok
+test studio_node_presence_respeita_cap_de_256_instancias ... ok
+test cache_saturado_rejeita_sem_entregar_e_recupera_apos_eviction ... ok
+test outputs_limitam_chunks_e_chaves_distintas ... ok
+test beyond_the_cap_the_oldest_chunks_are_evicted_and_the_stream_becomes_gappy ... ok
+test stress_concorrencia_sem_corrupcao ... ok
+test disputa_mesmo_id_sem_regressao ... ok
+
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.98s
+
+TEST rc=0 em 10 s

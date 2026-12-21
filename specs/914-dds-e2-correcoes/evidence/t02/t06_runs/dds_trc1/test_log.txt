@@ -1,0 +1,29 @@
+   Compiling dds-contract v0.1.0 (<R>/ws-dev/crates/dds-contract)
+   Compiling dds-dataspace v0.1.0 (<R>/ws-dev/crates/dds-dataspace)
+    Finished `test` profile [unoptimized] target(s) in 9.27s
+     Running tests/cache_admission_dds.rs (<R>/target/chk/debug/deps/cache_admission_dds-c01fbf9874eb8bda)
+
+running 2 tests
+1797879545.739658 [232] stream_ent: config: //CycloneDDS/Tracing: settings moved to //CycloneDDS/Domain/Tracing (file://<R>/runs/dds_trc1/trace.xml line 3)
+1797879545.740969 [232] stream_ent: using network interface ens18 (udp/<LAN>) selected arbitrarily from: ens18, docker0
+1797879545.746074 [233] tentativa_: config: //CycloneDDS/Tracing: settings moved to //CycloneDDS/Domain/Tracing (file://<R>/runs/dds_trc1/trace.xml line 3)
+1797879545.747410 [233] tentativa_: using network interface ens18 (udp/<LAN>) selected arbitrarily from: ens18, docker0
+1797879545.747586 [233] tentativa_: Failed to create discovery multicast socket for domain 233: resulting port number (65650) is out of range
+
+thread 'tentativa_nova_de_terminal_sob_pressao_fica_ativa' (50922) panicked at crates/dds-dataspace/tests/cache_admission_dds.rs:392:80:
+called `Result::unwrap()` on an `Err` value: Dds("DDS error code: -1")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test tentativa_nova_de_terminal_sob_pressao_fica_ativa ... FAILED
+[914] fluxo contínuo: 10000 amostras publicadas em 255.0ms (39209/s), 0 escritas repetidas, 10000 entregues (10000 distintas), 2952 evictadas; ordem de entrega: a primeira amostra de fluxo-0 veio na posição Some(0) e a de fluxo-4999 na Some(9998) (de 10000)
+[914] leitor tardio: 5000 amostras históricas, 2048 tasks no cache
+test stream_entrega_fluxo_continuo_de_5000_ids_sem_recusa ... ok
+
+failures:
+
+failures:
+    tentativa_nova_de_terminal_sob_pressao_fica_ativa
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 17.24s
+
+error: test failed, to rerun pass `-p dds-dataspace --test cache_admission_dds`
+TEST rc=101 em 26 s

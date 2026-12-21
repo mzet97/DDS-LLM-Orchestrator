@@ -1,0 +1,14 @@
+   Compiling dds-contract v0.1.0 (<R>/ws-dev/crates/dds-contract)
+   Compiling dds-dataspace v0.1.0 (<R>/ws-dev/crates/dds-dataspace)
+    Finished `test` profile [unoptimized] target(s) in 7.71s
+     Running unittests src/lib.rs (<R>/target/chk/debug/deps/dds_dataspace-0bc346c7b89a73fc)
+
+running 4 tests
+test cache::budget_tests::troca_liquida_obedece_os_dois_tetos ... ok
+test cache::budget_tests::reserva_que_nao_cabe_nao_muda_nada ... ok
+test cache::budget_tests::reservas_concorrentes_nao_passam_do_teto ... ok
+test cache::budget_tests::reservas_e_trocas_concorrentes_fecham_a_conta ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 33 filtered out; finished in 0.01s
+
+TEST rc=0 em 7 s

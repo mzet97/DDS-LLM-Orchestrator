@@ -1,0 +1,62 @@
+
+== w128_d12_per-worker: 2176 registros ok=2048 timeout=128
+   janela: bench de +0,00 s a +36.11 s
+   1ª recusa de cache — agente: +5.06 s
+   1ª recusa de cache — bench: +5.05 s
+   Δ entre as duas primeiras recusas: 2.9 ms
+   série (segundo; tasks_len/recusas/RSS MiB):
+   tasks concluídas pelo agente (linhas de log): 2048
+   IDs com falha enviados ANTES da 1ª recusa: 0; IDs ok enviados DEPOIS dela: 0
+     … mais 128 IDs com falha
+
+== w128_d12_shared: 2176 registros ok=2048 timeout=128
+   janela: bench de +0,00 s a +35.04 s
+   1ª recusa de cache — agente: +4.95 s
+   1ª recusa de cache — bench: +4.95 s
+   Δ entre as duas primeiras recusas: 0.1 ms
+   série (segundo; tasks_len/recusas/RSS MiB):
+   tasks concluídas pelo agente (linhas de log): 2048
+   IDs com falha enviados ANTES da 1ª recusa: 0; IDs ok enviados DEPOIS dela: 0
+     … mais 128 IDs com falha
+
+== w128_d6_shared: 2176 registros ok=2048 timeout=128
+   janela: bench de +0,00 s a +35.05 s
+   1ª recusa de cache — agente: +4.97 s
+   1ª recusa de cache — bench: +4.97 s
+   Δ entre as duas primeiras recusas: 1.5 ms
+   série (segundo; tasks_len/recusas/RSS MiB):
+   tasks concluídas pelo agente (linhas de log): 2048
+   IDs com falha enviados ANTES da 1ª recusa: 0; IDs ok enviados DEPOIS dela: 0
+     … mais 128 IDs com falha
+
+== w16_d12_shared: 752 registros ok=752
+   janela: bench de +0,00 s a +14.56 s
+   série (segundo; tasks_len/recusas/RSS MiB):
+   tasks concluídas pelo agente (linhas de log): 752
+   IDs com falha enviados ANTES da 1ª recusa: 0; IDs ok enviados DEPOIS dela: 0
+
+== w64_d12_per-worker: 2112 registros ok=2048 timeout=64
+   janela: bench de +0,00 s a +40.19 s
+   1ª recusa de cache — agente: +9.89 s
+   1ª recusa de cache — bench: +9.88 s
+   Δ entre as duas primeiras recusas: 3.3 ms
+   série (segundo; tasks_len/recusas/RSS MiB):
+   tasks concluídas pelo agente (linhas de log): 2048
+   IDs com falha enviados ANTES da 1ª recusa: 0; IDs ok enviados DEPOIS dela: 0
+     … mais 64 IDs com falha
+
+== w64_d12_shared: 2112 registros ok=2048 timeout=64
+   janela: bench de +0,00 s a +39.99 s
+   1ª recusa de cache — agente: +9.88 s
+   1ª recusa de cache — bench: +9.87 s
+   Δ entre as duas primeiras recusas: 0.4 ms
+   série (segundo; tasks_len/recusas/RSS MiB):
+   tasks concluídas pelo agente (linhas de log): 2048
+   IDs com falha enviados ANTES da 1ª recusa: 0; IDs ok enviados DEPOIS dela: 0
+     … mais 64 IDs com falha
+
+== w64_d6_shared: 1536 registros ok=1536
+   janela: bench de +0,00 s a +7.51 s
+   série (segundo; tasks_len/recusas/RSS MiB):
+   tasks concluídas pelo agente (linhas de log): 1536
+   IDs com falha enviados ANTES da 1ª recusa: 0; IDs ok enviados DEPOIS dela: 0

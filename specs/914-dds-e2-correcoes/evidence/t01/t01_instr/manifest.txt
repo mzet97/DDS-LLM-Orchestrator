@@ -1,0 +1,22 @@
+label=t01_instr
+inicio_utc=2026-12-21T17:41:30.817Z
+descricao=pares E2 em ws-dev casos=[w16:d12:shared w64:d12:shared w128:d12:shared w64:d12:per-worker w128:d12:per-worker w64:d6:shared w128:d6:shared] env=[DDS_CACHE_STATS_EVERY_MS=1000 AGENT_STATS_EVERY_MS=1000 BENCH_STATS_EVERY_MS=1000] agent=<HOME>/dds-e2-2026-12-21/target/dbg-instr/debug/agent bench=<HOME>/dds-e2-2026-12-21/target/dbg-instr/debug/dds-bench
+dominio_dds=231
+vm_kernel=Linux 6.8.0-155-generic
+vm_cpu=Intel(R) Xeon(R) CPU E5-2680 v4 @ 2.40GHz nproc=8
+vm_mem_mb=15991 disco_livre=7.6G
+rustc_vm_default=rustc 1.97.1 (8bab26f4f 2026-07-14)
+cargo_vm_default=cargo 1.97.1 (c980f4866 2026-06-30)
+cmake=cmake version 3.28.3
+cc=cc (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0
+src=<HOME>/dds-e2-2026-12-21/ws-dev
+git_head=9a0ffc9087707e673f63fb71f8d4c80af15a9857
+git_branch=HEAD
+diff_sha256=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+diff_linhas=0
+lockfile_sha256=c3b085676edd6c3a94b3067f5ca11e0cd57bbf044a807c44bab8af207768102a
+binario=<HOME>/dds-e2-2026-12-21/target/dbg-instr/debug/agent sha256=51fcdbb7e9942307c3f0ab98f8bdb1eed4ebbd6e2ee151d69636196651ce026e NEEDED_ddsc=0
+binario=<HOME>/dds-e2-2026-12-21/target/dbg-instr/debug/dds-bench sha256=0e612ca47a165e23ec4b4f7240060625028a5af9b541da8e9742065a89bd2667 NEEDED_ddsc=0
+fim_utc=2026-12-21T17:45:13.750Z
+rc=0
+resultado=7 pares

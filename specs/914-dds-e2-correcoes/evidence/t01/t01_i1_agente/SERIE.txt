@@ -1,0 +1,97 @@
+
+== w64_d12_shared: 2112 registros ok=2048 timeout=64
+   janela: bench de +0,00 s a +40.00 s
+   1ª recusa de cache — bench: +9.90 s
+   agente (instrumentado): tasks_len=2112 tasks_rejected=0 tasks_evicted=0 cache_rejections=0 output_bytes_rejected=0 rss_kb=121928 claim_queue_len=0 in_flight=0 slots_busy=0 completed_total=2112 failed_total=0 pool_submitted=10560 pool_completed=10560 pool_failed=0 output_write_retries=0 output_chunks_failed=0 output_ghost_final=0 output_ack_timeouts=0
+   bench (instrumentado): tasks_len=2048 tasks_rejected=1152 tasks_evicted=0 cache_rejections=320 output_bytes_rejected=0 rss_kb=57044 elapsed_s=39.001274775 submitted=2112 ok=2048 errors=0 timeouts=0 status_samples=26626
+   série (segundo; tasks_len/recusas/RSS MiB):
+     + -1.29s  agente         0/0/19  bench              ·
+     + -0.29s  agente         0/0/19  bench              ·
+     +  0.21s  agente              ·  bench        64/0/11
+     +  0.72s  agente       192/0/25  bench              ·
+     +  1.22s  agente              ·  bench       256/0/15
+     +  1.72s  agente       384/0/30  bench              ·
+     +  2.22s  agente              ·  bench       512/0/19
+     +  2.73s  agente       576/0/36  bench              ·
+     +  3.23s  agente              ·  bench       704/0/23
+     +  3.74s  agente       782/0/42  bench              ·
+     +  4.23s  agente              ·  bench       896/0/27
+     +  4.74s  agente      1024/0/49  bench              ·
+     +  5.24s  agente              ·  bench      1088/0/30
+     +  5.75s  agente      1216/0/55  bench              ·
+     +  6.25s  agente              ·  bench      1325/0/34
+     +  6.75s  agente      1408/0/63  bench              ·
+     +  7.25s  agente              ·  bench      1536/0/37
+     +  7.76s  agente      1611/0/71  bench              ·
+     +  8.26s  agente              ·  bench      1728/0/41
+     +  8.76s  agente      1856/0/79  bench              ·
+     +  9.26s  agente              ·  bench      1920/0/44
+     +  9.77s  agente      2048/0/88  bench              ·
+     + 10.07s  agente              ·  bench    2048/418/48
+     + 10.27s  agente              ·  bench    2048/727/48
+     + 10.47s  agente              ·  bench    2048/832/48
+     + 10.78s  agente      2112/0/94  bench              ·
+     + 11.48s  agente              ·  bench    2048/832/50
+     + 11.78s  agente      2112/0/99  bench              ·
+     + 12.28s  agente              ·  bench    2048/910/51
+     + 12.49s  agente              ·  bench    2048/960/51
+     + 12.79s  agente     2112/0/103  bench              ·
+     + 13.49s  agente              ·  bench    2048/960/52
+     + 13.80s  agente     2112/0/106  bench              ·
+     + 14.30s  agente              ·  bench   2048/1060/52
+     + 14.50s  agente              ·  bench   2048/1088/53
+     + 14.80s  agente     2112/0/109  bench              ·
+     + 15.50s  agente              ·  bench   2048/1088/53
+     + 15.81s  agente     2112/0/112  bench              ·
+     + 16.31s  agente              ·  bench   2048/1206/54
+     + 16.51s  agente              ·  bench   2048/1216/54
+     + 16.81s  agente     2112/0/114  bench              ·
+     + 17.51s  agente              ·  bench   2048/1216/54
+     + 17.82s  agente     2112/0/116  bench              ·
+     + 18.32s  agente              ·  bench   2048/1344/55
+     + 18.83s  agente     2112/0/117  bench              ·
+     + 19.32s  agente              ·  bench   2048/1344/55
+     + 19.83s  agente     2112/0/118  bench              ·
+     + 20.33s  agente              ·  bench   2048/1472/55
+     + 20.84s  agente     2112/0/119  bench              ·
+     + 21.33s  agente              ·  bench   2048/1472/55
+     + 21.84s  agente     2112/0/119  bench              ·
+     + 22.34s  agente              ·  bench   2048/1472/55
+     + 22.85s  agente     2112/0/119  bench              ·
+     + 23.35s  agente              ·  bench   2048/1472/55
+     + 23.85s  agente     2112/0/119  bench              ·
+     + 24.35s  agente              ·  bench   2048/1472/55
+     + 24.86s  agente     2112/0/119  bench              ·
+     + 25.36s  agente              ·  bench   2048/1472/55
+     + 25.87s  agente     2112/0/119  bench              ·
+     + 26.36s  agente              ·  bench   2048/1472/55
+     + 26.87s  agente     2112/0/119  bench              ·
+     + 27.37s  agente              ·  bench   2048/1472/55
+     + 27.88s  agente     2112/0/119  bench              ·
+     + 28.38s  agente              ·  bench   2048/1472/55
+     + 28.89s  agente     2112/0/119  bench              ·
+     + 29.39s  agente              ·  bench   2048/1472/55
+     + 29.89s  agente     2112/0/119  bench              ·
+     + 30.39s  agente              ·  bench   2048/1472/55
+     + 30.90s  agente     2112/0/119  bench              ·
+     + 31.40s  agente              ·  bench   2048/1472/55
+     + 31.91s  agente     2112/0/119  bench              ·
+     + 32.40s  agente              ·  bench   2048/1472/55
+     + 32.91s  agente     2112/0/119  bench              ·
+     + 33.41s  agente              ·  bench   2048/1472/55
+     + 33.92s  agente     2112/0/119  bench              ·
+     + 34.42s  agente              ·  bench   2048/1472/55
+     + 34.93s  agente     2112/0/119  bench              ·
+     + 35.43s  agente              ·  bench   2048/1472/55
+     + 35.93s  agente     2112/0/119  bench              ·
+     + 36.43s  agente              ·  bench   2048/1472/55
+     + 36.94s  agente     2112/0/119  bench              ·
+     + 37.44s  agente              ·  bench   2048/1472/55
+     + 37.94s  agente     2112/0/119  bench              ·
+     + 38.45s  agente              ·  bench   2048/1472/55
+     + 38.95s  agente     2112/0/119  bench              ·
+     + 39.45s  agente              ·  bench   2048/1472/55
+     + 39.96s  agente     2112/0/119  bench              ·
+   tasks concluídas pelo agente (linhas de log): 2112
+   IDs com falha enviados ANTES da 1ª recusa: 0; IDs ok enviados DEPOIS dela: 0
+     … mais 64 IDs com falha

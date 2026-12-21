@@ -1,0 +1,22 @@
+label=red_bud2
+inicio_utc=2026-12-21T19:02:28.435Z
+descricao=cargo test em ws-dev (+wip.patch se houver): -p dds-dataspace --features dds --lib budget_tests
+dominio_dds=-
+vm_kernel=Linux 6.8.0-155-generic
+vm_cpu=QEMU Virtual CPU version 2.5+ nproc=8
+vm_mem_mb=15991 disco_livre=17G
+rustc_vm_default=rustc 1.96.0 (ac68faa20 2026-05-25)
+cargo_vm_default=cargo 1.96.0 (30a34c682 2026-05-25)
+cmake=cmake version 3.28.3
+cc=cc (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0
+src=<R>/ws-dev
+git_head=1b7497b59bad267967963d6676caaba04ea786ee
+git_branch=HEAD
+diff_sha256=96a7764839c527c9a89ad714956ff7b1bae286a7081f6831cd185e9adc431e66
+diff_linhas=175
+lockfile_sha256=c3b085676edd6c3a94b3067f5ca11e0cd57bbf044a807c44bab8af207768102a
+diff_sha256=cd4c4b4e1e2cdc4687e4f97bd38672ccf936e5bb1eb829762d2ba9a9d258cabb diff_linhas=176
+rustc_na_arvore=rustc 1.95.0 (59807616e 2026-04-14)
+fim_utc=2026-12-21T19:02:36.271Z
+rc=101
+resultado=TEST rc=101

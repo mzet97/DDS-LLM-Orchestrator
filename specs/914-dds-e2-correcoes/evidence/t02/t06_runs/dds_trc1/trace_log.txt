@@ -1,0 +1,129 @@
+1797879545.746292 [233] tentativa_: config: Domain/General/MulticastRecvNetworkInterfaceAddresses/#text: preferred {}
+1797879545.746328 [233] tentativa_: config: Domain/General/AddrsetCosts/uc/#text: 2 {}
+1797879545.746334 [233] tentativa_: config: Domain/General/AddrsetCosts/mc/#text: 3 {}
+1797879545.746339 [233] tentativa_: config: Domain/General/AddrsetCosts/ssm/#text: 2 {}
+1797879545.746344 [233] tentativa_: config: Domain/General/AddrsetCosts/delivered/#text: -1 {}
+1797879545.746350 [233] tentativa_: config: Domain/General/AddrsetCosts/discarded/#text: 1 {}
+1797879545.746371 [233] tentativa_: config: Domain/General/AddrsetCosts/redundant_psmx/#text: 0 {}
+1797879545.746405 [233] tentativa_: config: Domain/General/ExternalNetworkAddress/#text: auto {}
+1797879545.746418 [233] tentativa_: config: Domain/General/ExternalNetworkMask/#text: 0.0.0.0 {}
+1797879545.746425 [233] tentativa_: config: Domain/General/AllowMulticast/#text: default {}
+1797879545.746433 [233] tentativa_: config: Domain/General/MulticastTimeToLive/#text: 32 {}
+1797879545.746439 [233] tentativa_: config: Domain/General/DontRoute/#text: false {}
+1797879545.746446 [233] tentativa_: config: Domain/General/Transport/#text: udp {}
+1797879545.746450 [233] tentativa_: config: Domain/General/EnableMulticastLoopback/#text: true {}
+1797879545.746456 [233] tentativa_: config: Domain/General/MaxMessageSize/#text: 14720 B {}
+1797879545.746461 [233] tentativa_: config: Domain/General/MaxRexmitMessageSize/#text: 1456 B {}
+1797879545.746466 [233] tentativa_: config: Domain/General/FragmentSize/#text: 1344 B {}
+1797879545.746470 [233] tentativa_: config: Domain/General/RedundantNetworking/#text: false {}
+1797879545.746475 [233] tentativa_: config: Domain/General/EntityAutoNaming/#text: empty {}
+1797879545.746481 [233] tentativa_: config: Domain/General/EntityAutoNaming[@seed]: 2390891700 1800658234 837948449 2192849741 3689017439 1083234133 2818946859 2036282107 {}
+1797879545.746487 [233] tentativa_: config: Domain/Sizing/ReceiveBufferSize/#text: 1 MiB {}
+1797879545.746492 [233] tentativa_: config: Domain/Sizing/ReceiveBufferChunkSize/#text: 128 KiB {}
+1797879545.746497 [233] tentativa_: config: Domain/Compatibility/StandardsConformance/#text: lax {}
+1797879545.746502 [233] tentativa_: config: Domain/Compatibility/ExplicitlyPublishQosSetToDefault/#text: false {}
+1797879545.746507 [233] tentativa_: config: Domain/Compatibility/ManySocketsMode/#text: single {}
+1797879545.746511 [233] tentativa_: config: Domain/Compatibility/AssumeRtiHasPmdEndpoints/#text: false {}
+1797879545.746516 [233] tentativa_: config: Domain/Compatibility/ProtocolVersion/#text: 2.5 {}
+1797879545.746521 [233] tentativa_: config: Domain/Compatibility/AllowInvalidTryConstruct/#text: false {}
+1797879545.746526 [233] tentativa_: config: Domain/Compatibility/IgnoreTypeInformation/#text:  {}
+1797879545.746531 [233] tentativa_: config: Domain/Discovery/Tag/#text:  {}
+1797879545.746536 [233] tentativa_: config: Domain/Discovery/ExternalDomainId/#text: 233 {}
+1797879545.746541 [233] tentativa_: config: Domain/Discovery/DSGracePeriod/#text: 30 s {}
+1797879545.746546 [233] tentativa_: config: Domain/Discovery/Peers[@AddLocalhost]: default {}
+1797879545.746551 [233] tentativa_: config: Domain/Discovery/ParticipantIndex/#text: -3 {}
+1797879545.746555 [233] tentativa_: config: Domain/Discovery/MaxAutoParticipantIndex/#text: 99 {}
+1797879545.746560 [233] tentativa_: config: Domain/Discovery/SPDPMulticastAddress/#text: 239.255.0.1 {}
+1797879545.746565 [233] tentativa_: config: Domain/Discovery/SPDPInterval/#text: default {}
+1797879545.746569 [233] tentativa_: config: Domain/Discovery/DefaultMulticastAddress/#text: auto {}
+1797879545.746574 [233] tentativa_: config: Domain/Discovery/InitialLocatorPruneDelay/#text: 30 s {}
+1797879545.746579 [233] tentativa_: config: Domain/Discovery/DiscoveredLocatorPruneDelay/#text: 1 min {}
+1797879545.746584 [233] tentativa_: config: Domain/Discovery/Ports/Base/#text: 7400 {}
+1797879545.746589 [233] tentativa_: config: Domain/Discovery/Ports/DomainGain/#text: 250 {}
+1797879545.746594 [233] tentativa_: config: Domain/Discovery/Ports/ParticipantGain/#text: 2 {}
+1797879545.746607 [233] tentativa_: config: Domain/Discovery/Ports/MulticastMetaOffset/#text: 0 {}
+1797879545.746612 [233] tentativa_: config: Domain/Discovery/Ports/UnicastMetaOffset/#text: 10 {}
+1797879545.746617 [233] tentativa_: config: Domain/Discovery/Ports/MulticastDataOffset/#text: 1 {}
+1797879545.746622 [233] tentativa_: config: Domain/Discovery/Ports/UnicastDataOffset/#text: 11 {}
+1797879545.746627 [233] tentativa_: config: Domain/Discovery/EnableTopicDiscoveryEndpoints/#text: false {}
+1797879545.746632 [233] tentativa_: config: Domain/Discovery/LeaseDuration/#text: 10 s {}
+1797879545.746640 [233] tentativa_: config: Domain/Tracing/Category/#text: fatal,error,warning,info,config {0}
+1797879545.746646 [233] tentativa_: config: Domain/Tracing/OutputFile/#text: <R>/runs/dds_trc1/trace.log {0}
+1797879545.746650 [233] tentativa_: config: Domain/Tracing/AppendToFile/#text: false {}
+1797879545.746655 [233] tentativa_: config: Domain/Tracing/PacketCaptureFile/#text:  {}
+1797879545.746660 [233] tentativa_: config: Domain/Internal/DeliveryQueueMaxSamples/#text: 256 {}
+1797879545.746665 [233] tentativa_: config: Domain/Internal/PrimaryReorderMaxSamples/#text: 128 {}
+1797879545.746670 [233] tentativa_: config: Domain/Internal/SecondaryReorderMaxSamples/#text: 128 {}
+1797879545.746674 [233] tentativa_: config: Domain/Internal/DefragUnreliableMaxSamples/#text: 4 {}
+1797879545.746679 [233] tentativa_: config: Domain/Internal/DefragReliableMaxSamples/#text: 16 {}
+1797879545.746684 [233] tentativa_: config: Domain/Internal/BuiltinEndpointSet/#text: writers {}
+1797879545.746689 [233] tentativa_: config: Domain/Internal/MeasureHbToAckLatency/#text: false {}
+1797879545.746694 [233] tentativa_: config: Domain/Internal/SynchronousDeliveryPriorityThreshold/#text: 0 {}
+1797879545.746699 [233] tentativa_: config: Domain/Internal/SynchronousDeliveryLatencyBound/#text: inf {}
+1797879545.746703 [233] tentativa_: config: Domain/Internal/MaxParticipants/#text: 0 {}
+1797879545.746708 [233] tentativa_: config: Domain/Internal/AccelerateRexmitBlockSize/#text: 0 {}
+1797879545.746713 [233] tentativa_: config: Domain/Internal/RetransmitMerging/#text: never {}
+1797879545.746718 [233] tentativa_: config: Domain/Internal/RetransmitMergingPeriod/#text: 5 ms {}
+1797879545.746723 [233] tentativa_: config: Domain/Internal/HeartbeatInterval/#text: 100 ms {}
+1797879545.746728 [233] tentativa_: config: Domain/Internal/HeartbeatInterval[@min]: 5 ms {}
+1797879545.746733 [233] tentativa_: config: Domain/Internal/HeartbeatInterval[@minsched]: 20 ms {}
+1797879545.746738 [233] tentativa_: config: Domain/Internal/HeartbeatInterval[@max]: 8 s {}
+1797879545.746743 [233] tentativa_: config: Domain/Internal/MaxQueuedRexmitBytes/#text: 512 KiB {}
+1797879545.746748 [233] tentativa_: config: Domain/Internal/MaxQueuedRexmitMessages/#text: 200 {}
+1797879545.746753 [233] tentativa_: config: Domain/Internal/WriterLingerDuration/#text: 1 s {}
+1797879545.746758 [233] tentativa_: config: Domain/Internal/SocketReceiveBufferSize[@min]: default {}
+1797879545.746763 [233] tentativa_: config: Domain/Internal/SocketReceiveBufferSize[@max]: default {}
+1797879545.746768 [233] tentativa_: config: Domain/Internal/SocketSendBufferSize[@min]: 64 KiB {}
+1797879545.746772 [233] tentativa_: config: Domain/Internal/SocketSendBufferSize[@max]: default {}
+1797879545.746777 [233] tentativa_: config: Domain/Internal/NackDelay/#text: 100 ms {}
+1797879545.746782 [233] tentativa_: config: Domain/Internal/AckDelay/#text: 10 ms {}
+1797879545.746787 [233] tentativa_: config: Domain/Internal/AutoReschedNackDelay/#text: 3 s {}
+1797879545.746792 [233] tentativa_: config: Domain/Internal/PreEmptiveAckDelay/#text: 10 ms {}
+1797879545.746797 [233] tentativa_: config: Domain/Internal/SquashParticipants/#text: false {}
+1797879545.746802 [233] tentativa_: config: Domain/Internal/SPDPResponseMaxDelay/#text: 0 s {}
+1797879545.746806 [233] tentativa_: config: Domain/Internal/LateAckMode/#text: false {}
+1797879545.746811 [233] tentativa_: config: Domain/Internal/RetryOnRejectBestEffort/#text: false {}
+1797879545.746820 [233] tentativa_: config: Domain/Internal/GenerateKeyhash/#text: false {}
+1797879545.746825 [233] tentativa_: config: Domain/Internal/MaxSampleSize/#text: 2147483647 B {}
+1797879545.746830 [233] tentativa_: config: Domain/Internal/LivelinessMonitoring/#text: false {}
+1797879545.746834 [233] tentativa_: config: Domain/Internal/LivelinessMonitoring[@StackTraces]: true {}
+1797879545.746839 [233] tentativa_: config: Domain/Internal/LivelinessMonitoring[@Interval]: 1 s {}
+1797879545.746844 [233] tentativa_: config: Domain/Internal/MonitorPort/#text: -1 {}
+1797879545.746849 [233] tentativa_: config: Domain/Internal/PrioritizeRetransmit/#text: true {}
+1797879545.746854 [233] tentativa_: config: Domain/Internal/UseMulticastIfMreqn/#text: 0 {}
+1797879545.746859 [233] tentativa_: config: Domain/Internal/RediscoveryBlacklistDuration/#text: 0 s {}
+1797879545.746864 [233] tentativa_: config: Domain/Internal/RediscoveryBlacklistDuration[@enforce]: false {}
+1797879545.746869 [233] tentativa_: config: Domain/Internal/MultipleReceiveThreads/#text: default {}
+1797879545.746874 [233] tentativa_: config: Domain/Internal/MultipleReceiveThreads[@maxretries]: 4294967295 {}
+1797879545.746879 [233] tentativa_: config: Domain/Internal/Test/XmitLossiness/#text: 0 {}
+1797879545.746884 [233] tentativa_: config: Domain/Internal/Watermarks/WhcLow/#text: 1 KiB {}
+1797879545.746889 [233] tentativa_: config: Domain/Internal/Watermarks/WhcHigh/#text: 500 KiB {}
+1797879545.746894 [233] tentativa_: config: Domain/Internal/Watermarks/WhcHighInit/#text: 30 KiB {}
+1797879545.746899 [233] tentativa_: config: Domain/Internal/Watermarks/WhcAdaptive/#text: true {}
+1797879545.746904 [233] tentativa_: config: Domain/Internal/BurstSize/MaxRexmit/#text: 1 MiB {}
+1797879545.746909 [233] tentativa_: config: Domain/Internal/BurstSize/MaxInitTransmit/#text: 4294967295 {}
+1797879545.746914 [233] tentativa_: config: Domain/Internal/BurstSize/MaxFragsRexmitSample/#text: 1 {}
+1797879545.746919 [233] tentativa_: config: Domain/Internal/ExtendedPacketInfo/#text: true {}
+1797879545.746924 [233] tentativa_: config: Domain/Internal/EnableExpensiveChecks/#text:  [ignored] {}
+1797879545.746929 [233] tentativa_: config: Domain[@Id]: 233 {}
+1797879545.746941 [233] tentativa_: started at 1797879545.06746937 -- 2026-12-21 18:59:05+00:00
+1797879545.746945 [233] tentativa_: Version: CycloneDDS 11.0.0  
+1797879545.746950 [233] tentativa_: udp initialized
+1797879545.747372 [233] tentativa_: interfaces: lo udp/127.0.0.1(q1) ens18 udp/<LAN>(q9) docker0 udp/<LAN>(q9)
+1797879545.747410 [233] tentativa_: using network interface ens18 (udp/<LAN>) selected arbitrarily from: ens18, docker0
+1797879545.747419 [233] tentativa_: ens18: presumed robust multicast support, use for everything
+1797879545.747425 [233] tentativa_: selected interfaces: ens18 (index 2 priority 0 mc {spdp,asm,ssm})
+1797879545.747428 [233] tentativa_: addrset costs:
+1797879545.747433 [233] tentativa_:   ens18: uc 2 mc 3 ssm 2 delivered -1 discarded 1 redundant_psmx 0
+1797879545.747442 [233] tentativa_: ownip: udp/<LAN>
+1797879545.747447 [233] tentativa_: extmask: invalid/0 (not applicable)
+1797879545.747451 [233] tentativa_: SPDP MC: udp/239.255.0.1
+1797879545.747455 [233] tentativa_: default MC: udp/239.255.0.1
+1797879545.747458 [233] tentativa_: SSM support included
+1797879545.747572 [233] tentativa_: rtps_init: uc ports: disc 45786 data 45786
+1797879545.747578 [233] tentativa_: rtps_init: domainid 233 participantid -2
+1797879545.747582 [233] tentativa_: Unicast Ports: discovery 45786 data 45786
+1797879545.747586 [233] tentativa_: Failed to create discovery multicast socket for domain 233: resulting port number (65650) is out of range
+1797879545.747619 [233] tentativa_: udp finalized
+                                                                                       1797879562.965811 [232] tokio-rt-w: udp finalized
+1797879562.966081 [232] tokio-rt-w: Finis.

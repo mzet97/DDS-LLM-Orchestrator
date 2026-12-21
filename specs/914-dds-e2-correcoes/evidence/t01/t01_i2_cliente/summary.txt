@@ -1,0 +1,2 @@
+HEAD=9a0ffc9 difflinhas=0 env='BENCH_BIN=<HOME>/dds-e2-2026-12-21/target/dbg-cap4096/debug/dds-bench BENCH_SRC=<HOME>/dds-e2-2026-12-21/ws-cap4096 DDS_CACHE_STATS_EVERY_MS=1000 AGENT_STATS_EVERY_MS=1000 BENCH_STATS_EVERY_MS=1000' dominio=231
+RUN w64_d12_shared: bench_rc=0 agent_rc=0 parede=40.442917138s | submetidas=2112 ok=2048 erros=0 timeouts=64 amostras_status=26752 em 40.0s concurrency=[64] → <HOME>/dds-e2-2026-12-21/runs/t01_i2_cliente/w64_d12_shared/e2_nfcm_s7_f2efa36d.jsonl | agente encerrado finished=2048 panicked=0 aborted=0 waited_ms=1
