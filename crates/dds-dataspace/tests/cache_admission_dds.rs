@@ -14,8 +14,9 @@
 //! ordem entre instâncias não é garantida pelo transporte, então o teste não
 //! parte dela.
 //!
-//! Domínios 232 e 233 (reservados aos testes de integração novos da campanha
-//! 914; só uma execução com DDS por vez na LAN). Um domínio por teste: `cargo
+//! Domínios 232 (reservado aos testes de integração novos da campanha 914) e
+//! 210 (livre no workspace e na lib); só uma execução com DDS por vez na LAN.
+//! Um domínio por teste: `cargo
 //! test` roda os testes de um binário em paralelo e dois testes no mesmo
 //! domínio se enxergam — na primeira rodada da crate inteira as amostras de um
 //! entraram no leitor do outro. Rode com:
@@ -33,8 +34,10 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// Fluxo contínuo e leitor tardio.
 const DOMAIN_FLUXO: u32 = 232;
-/// Tentativa nova de terminal sob pressão.
-const DOMAIN_ALVO: u32 = 233;
+/// Tentativa nova de terminal sob pressão. O maior domínio válido no mapeamento
+/// de portas padrão do RTPS é o 232 (`7400 + 250 × 232 = 65 400`; o 233 pediria
+/// a porta 65 650 e o participante não chega a ser criado) — por isso não é 233.
+const DOMAIN_ALVO: u32 = 210;
 /// `MAX_TASKS_IN_CACHE` (cache.rs), espelhado como nos outros testes.
 const CAP: usize = 2048;
 const PENDING: i32 = 0;
