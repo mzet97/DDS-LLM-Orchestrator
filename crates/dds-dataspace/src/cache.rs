@@ -641,6 +641,9 @@ pub struct TopicCaches {
     /// por estado da tarefa no cache de tasks (T-914-08b), na ordem de
     /// [`OutputKeyTaskState::ALL`]. O total já está em `rejections`.
     output_key_rejections: [AtomicU64; 3],
+    /// Chaves que saíram do cache de outputs para abrir vaga (T-914-08b), pelo
+    /// estado da tarefa no instante em que saiu. De tarefa ativa é sempre 0.
+    output_keys_evicted: [AtomicU64; 3],
 }
 
 /// A rejeição N é logada na primeira vez e depois a cada tantas: um `warn!`
@@ -819,7 +822,44 @@ impl TopicCaches {
             keys_rejected: std::array::from_fn(|i| {
                 self.output_key_rejections[i].load(Ordering::Relaxed)
             }),
+            keys_evicted: std::array::from_fn(|i| {
+                self.output_keys_evicted[i].load(Ordering::Relaxed)
+            }),
         }
+    }
+
+    /// Abre uma vaga no cache de outputs para uma chave nova, com ele no teto
+    /// de chaves (T-914-08b). `false` só quando não há chave tirável: todas as do
+    /// cache são de tarefa ativa. Os evictores ficam na mesma fila dos de tasks
+    /// e reaproveitam a vaga que outro abriu.
+    fn make_room_outputs(&self) -> bool {
+        let _evictors = self.lock_evictors();
+        if self.outputs.len() < self.limits.max_tasks {
+            return true;
+        }
+        self.evict_one_output_key_locked()
+    }
+
+    /// Tira UMA chave do cache de outputs, já com os evictores em fila (ver
+    /// [`next_output_victim_in`]). `false` quando a candidata mudou de estado em
+    /// todas as tentativas — ou não havia candidata.
+    fn evict_one_output_key_locked(&self) -> bool {
+        for _ in 0..EVICT_RETRIES {
+            let Some(victim) = next_output_victim_in(&self.outputs, &self.tasks) else {
+                return false;
+            };
+            if !remove_output_victim_in(&self.outputs, &self.tasks, &victim) {
+                continue;
+            }
+            let (id, state) = match &victim {
+                OutputVictim::Absent(id) => (id, OutputKeyTaskState::Absent),
+                OutputVictim::Terminal(key) => (&key.task_id, OutputKeyTaskState::Terminal),
+            };
+            self.output_budget.remove_key(id);
+            self.output_keys_evicted[state as usize].fetch_add(1, Ordering::Relaxed);
+            return true;
+        }
+        false
     }
 
     /// Upsert monotônico de task: só substitui se `task` supera a versão atual.
@@ -920,9 +960,25 @@ impl TopicCaches {
     /// Append de output com dedup por `(task_id, seq_num)` (reentrega DDS não duplica).
     /// Limita a `MAX_CHUNKS_PER_KEY` entradas por task para evitar OOM.
     ///
-    /// Retorna `(Arc, accepted)` — `accepted == false` quando o cap do cache
-    /// rejeitou a amostra (não legível via `outputs_of`; T-820-06).
+    /// Retorna `(Arc, accepted)` — `accepted == false` quando o cache rejeitou
+    /// a amostra (não legível via `outputs_of`; T-820-06). O motivo tipado está
+    /// em [`Self::push_output_typed`].
     pub fn push_output(&self, output: TaskOutput) -> (ArcTaskOutput, bool) {
+        match self.push_output_typed(output) {
+            OutputPush::Accepted(arc) => (arc, true),
+            OutputPush::Rejected { output, .. } => (output, false),
+        }
+    }
+
+    /// Como [`Self::push_output`], devolvendo o motivo de uma recusa
+    /// ([`OutputRejectReason`]).
+    ///
+    /// Chave nova com o cache de outputs no teto de chaves (T-914-08b): sai
+    /// primeiro uma chave de tarefa que já não está no cache de tasks, depois a
+    /// da tarefa terminal mais antiga. Bloco de tarefa ativa nunca sai para dar
+    /// lugar a outro; só com chaves de tarefas ativas o bloco novo é recusado
+    /// (`KeysFullActive`), contado por estado da tarefa.
+    pub fn push_output_typed(&self, output: TaskOutput) -> OutputPush {
         let arc = Arc::new(output);
         let chunk_bytes = output_chunk_bytes(&arc);
         // P1-9 (review 2026-12-18), em duas partes.
@@ -941,8 +997,13 @@ impl TopicCaches {
         let accepted = if let Some(mut entry) = self.outputs.get_mut(&arc.task_id) {
             push_chunk(&mut entry, &arc, chunk_bytes, &self.output_budget)
         } else {
-            if !self.accepts_key(&self.outputs, &arc.task_id) {
-                return (self.reject_output_key(arc, chunk_bytes), false);
+            // No teto de chaves, abre vaga antes de recusar (T-914-08b). O cap
+            // continua "soft" como o de tasks: checado antes do `entry()`.
+            if !self.accepts_key(&self.outputs, &arc.task_id) && !self.make_room_outputs() {
+                return OutputPush::Rejected {
+                    output: self.reject_output_key(arc, chunk_bytes),
+                    reason: OutputRejectReason::KeysFullActive,
+                };
             }
             match self.outputs.entry(arc.task_id.clone()) {
                 // Outra thread inseriu a chave entre o `get_mut` e o `entry`.
@@ -966,9 +1027,12 @@ impl TopicCaches {
         if !accepted {
             // Os guards de shard já foram soltos (fim do braço): a rejeição mexe
             // em outros mapas.
-            return (self.reject_output_bytes(arc, chunk_bytes), false);
+            return OutputPush::Rejected {
+                output: self.reject_output_bytes(arc, chunk_bytes),
+                reason: OutputRejectReason::BytesBudget,
+            };
         }
-        (arc, true)
+        OutputPush::Accepted(arc)
     }
 
     /// Substitui o orçamento de bytes dos outputs (testes com tetos pequenos).
@@ -1667,14 +1731,17 @@ pub(crate) fn spawn_stats_logger(caches: std::sync::Weak<TopicCaches>) {
                     .collect::<Vec<_>>()
                     .join(",");
                 // Recusas de bloco pelo teto de chaves dos outputs, por estado
-                // da tarefa (`terminal=0,ausente=1209,ativa=0`).
+                // da tarefa (`terminal=0,ausente=1209,ativa=0`), e as chaves
+                // que saíram para abrir vaga, pelo mesmo estado.
                 let outputs = caches.output_cache_stats();
-                let by_state = OutputKeyTaskState::ALL
-                    .into_iter()
-                    .zip(outputs.keys_rejected)
-                    .map(|(state, n)| format!("{}={}", state.as_str(), n))
-                    .collect::<Vec<_>>()
-                    .join(",");
+                let por_estado = |valores: [u64; 3]| {
+                    OutputKeyTaskState::ALL
+                        .into_iter()
+                        .zip(valores)
+                        .map(|(state, n)| format!("{}={}", state.as_str(), n))
+                        .collect::<Vec<_>>()
+                        .join(",")
+                };
                 tracing::info!(
                     target: "cache_stats",
                     tasks_len = stats.tasks_len,
@@ -1687,7 +1754,8 @@ pub(crate) fn spawn_stats_logger(caches: std::sync::Weak<TopicCaches>) {
                     output_bytes_peak = caches.output_bytes_peak(),
                     rejections_by_kind = %kinds,
                     outputs_len = outputs.outputs_len,
-                    output_key_rejections = %by_state,
+                    output_key_rejections = %por_estado(outputs.keys_rejected),
+                    output_keys_evicted = %por_estado(outputs.keys_evicted),
                     rss_kb = resident_set_kb(),
                     "cache_stats"
                 );
@@ -1781,6 +1849,124 @@ pub struct OutputCacheStats {
     /// Blocos de tarefa nova recusados pelo teto de chaves, na ordem de
     /// [`OutputKeyTaskState::ALL`].
     pub keys_rejected: [u64; 3],
+    /// Chaves que saíram do cache para abrir vaga, pelo estado da tarefa no
+    /// instante em que saíram. De tarefa ativa é sempre 0.
+    pub keys_evicted: [u64; 3],
+}
+
+/// Por que um bloco de tarefa nova não entrou no cache de outputs (T-914-08b).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OutputRejectReason {
+    /// Teto de bytes: por tarefa ou total (`OutputBudget`).
+    BytesBudget,
+    /// Teto de chaves sem chave tirável: todas as do cache são de tarefa ativa.
+    /// Bloco de tarefa ativa nunca sai para dar lugar a outro.
+    KeysFullActive,
+}
+
+impl OutputRejectReason {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            OutputRejectReason::BytesBudget => "BytesBudget",
+            OutputRejectReason::KeysFullActive => "KeysFullActive",
+        }
+    }
+}
+
+/// Resultado explícito de [`TopicCaches::push_output_typed`].
+pub enum OutputPush {
+    /// O bloco está no cache (inserido ou substituído): é legível via
+    /// `outputs_of` e o chamador pode entregá-lo.
+    Accepted(ArcTaskOutput),
+    /// O bloco NÃO está no cache. O chamador não deve entregá-lo.
+    Rejected {
+        output: ArcTaskOutput,
+        reason: OutputRejectReason,
+    },
+}
+
+/// Chave do cache de outputs que pode sair para abrir uma vaga (T-914-08b): de
+/// uma tarefa que já não está no cache de tasks, ou de uma tarefa terminal. De
+/// tarefa ativa, nunca.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum OutputVictim {
+    Absent(String),
+    Terminal(TerminalKey),
+}
+
+/// Primeira candidata a sair de um cache de outputs cheio: uma chave cuja
+/// tarefa não está no cache de tasks — resíduo de tarefa que já saiu dele, que
+/// nasce quando um bloco atrasado chega depois da evicção e que antes não saía
+/// nunca; não havendo, a da tarefa terminal de conclusão mais antiga
+/// (`completed_at_ns`, depois `retry_count`). Só olha. Vale para o `FastMap` do
+/// cache real e para o `DashMap` do mock: a política fica num lugar só.
+pub(crate) fn next_output_victim_in<O, SA, ST>(
+    outputs: &DashMap<String, O, SA>,
+    tasks: &DashMap<String, ArcTask, ST>,
+) -> Option<OutputVictim>
+where
+    SA: std::hash::BuildHasher + Clone,
+    ST: std::hash::BuildHasher + Clone,
+{
+    // As chaves são copiadas antes de olhar as tasks: nenhum guard de
+    // `outputs` fica vivo enquanto um shard de `tasks` é travado. A ordem entre
+    // chaves ausentes não importa — nenhuma delas tem dono neste processo.
+    let chaves: Vec<String> = outputs.iter().map(|e| e.key().clone()).collect();
+    let mut ausente: Option<String> = None;
+    let mut terminal: Option<TerminalKey> = None;
+    for id in chaves {
+        match tasks.get(&id) {
+            None => {
+                if ausente.is_none() {
+                    ausente = Some(id);
+                }
+            }
+            Some(t) if orch_common::TaskStatus::is_terminal_i32(t.status) => {
+                let rank = (t.completed_at_ns, t.retry_count);
+                if terminal
+                    .as_ref()
+                    .is_none_or(|b| rank < (b.completed_at_ns, b.retry_count))
+                {
+                    terminal = Some(TerminalKey::of(&t));
+                }
+            }
+            Some(_) => {}
+        }
+    }
+    ausente
+        .map(OutputVictim::Absent)
+        .or_else(|| terminal.map(OutputVictim::Terminal))
+}
+
+/// Tira a `victim` do cache de outputs só se ela continua tirável. A conferência
+/// roda dentro do `remove_if`, sob o guard do shard de `outputs`: a tarefa que
+/// voltou ao cache de tasks (amostra nova, tentativa nova) entre a escolha e a
+/// remoção não perde os blocos. Ordem de travas `outputs` → `tasks`; nenhum
+/// caminho do cache trava na ordem contrária. Devolve se saiu.
+pub(crate) fn remove_output_victim_in<O, SA, ST>(
+    outputs: &DashMap<String, O, SA>,
+    tasks: &DashMap<String, ArcTask, ST>,
+    victim: &OutputVictim,
+) -> bool
+where
+    SA: std::hash::BuildHasher + Clone,
+    ST: std::hash::BuildHasher + Clone,
+{
+    match victim {
+        OutputVictim::Absent(id) => outputs
+            .remove_if(id, |_, _| !tasks.contains_key(id))
+            .is_some(),
+        OutputVictim::Terminal(key) => {
+            let expected = key.clone();
+            outputs
+                .remove_if(&key.task_id, |_, _| {
+                    matches!(tasks.get(&key.task_id), Some(t)
+                        if orch_common::TaskStatus::is_terminal_i32(t.status)
+                            && TerminalKey::of(&t) == expected)
+                })
+                .is_some()
+        }
+    }
 }
 
 /// `new` supera `cur`? Regra (espelha o `_tasks_cache` do dds_backend Python):
@@ -2324,6 +2510,220 @@ mod admission_tests {
         );
         assert_eq!(CacheLimits::default().max_tasks, MAX_TASKS_IN_CACHE);
         assert_eq!(TopicCaches::new().max_tasks(), MAX_TASKS_IN_CACHE);
+    }
+
+    /// Admissão do cache de outputs sob pressão (T-914-08b). O que só se testa
+    /// por dentro: a ordem das candidatas, a reconferência na remoção e a
+    /// contagem por estado da tarefa. O fluxo com DDS de verdade está em
+    /// `tests/output_cache_flow.rs`.
+    mod outputs {
+        use super::super::{
+            next_output_victim_in, remove_output_victim_in, OutputPush, OutputRejectReason,
+            OutputVictim,
+        };
+        use super::*;
+
+        fn bloco(task_id: &str) -> TaskOutput {
+            TaskOutput {
+                task_id: task_id.into(),
+                seq_num: 0,
+                content: "b".into(),
+                is_final: true,
+                finish_reason: 0,
+                agent_id: "a".into(),
+                token_count: 1,
+                emitted_at_ns: 1,
+            }
+        }
+
+        fn aceito(caches: &TopicCaches, id: &str) -> bool {
+            caches.push_output(bloco(id)).1
+        }
+
+        fn recusa(caches: &TopicCaches, id: &str) -> OutputRejectReason {
+            match caches.push_output_typed(bloco(id)) {
+                OutputPush::Rejected { reason, .. } => reason,
+                OutputPush::Accepted(_) => panic!("{id} foi aceito; esperava recusa"),
+            }
+        }
+
+        /// (recusas por estado da tarefa, chaves que saíram por estado), na
+        /// ordem terminal, ausente, ativa.
+        fn contadores(caches: &TopicCaches) -> ([u64; 3], [u64; 3]) {
+            let s = caches.output_cache_stats();
+            (s.keys_rejected, s.keys_evicted)
+        }
+
+        /// O cache de outputs no teto e chega o primeiro bloco de uma tarefa
+        /// ativa: entra, e sai a saída da tarefa terminal completada há mais
+        /// tempo. Antes toda chave nova era recusada — era bloco de tarefa
+        /// ativa perdido.
+        #[test]
+        fn chave_nova_entra_no_teto_e_sai_a_terminal_mais_antiga() {
+            let caches = small(3);
+            let now = clock();
+            for (id, status, done) in [
+                ("ativa", RUNNING, 0),
+                ("velha", DONE, now - 50),
+                ("recente", DONE, now - 10),
+            ] {
+                assert!(caches.upsert_task(task(id, status, done, 0)).is_accepted());
+                assert!(aceito(&caches, id), "primeiro bloco de {id}");
+            }
+            assert_eq!(caches.output_cache_stats().outputs_len, 3);
+
+            // A tarefa ativa nova entra direto no mapa de tasks: pelo teto de
+            // tasks (o mesmo 3) ela tiraria a "velha" inteira, e a vaga no
+            // cache de outputs nasceria sem a política dele.
+            caches.tasks.insert(
+                "nova".into(),
+                std::sync::Arc::new(task("nova", RUNNING, 0, 0)),
+            );
+            assert!(
+                aceito(&caches, "nova"),
+                "bloco de tarefa ativa recusado com terminal para sair"
+            );
+
+            assert!(
+                caches.outputs_of("velha").is_empty(),
+                "sai a saída da terminal mais antiga"
+            );
+            for id in ["ativa", "recente", "nova"] {
+                assert_eq!(caches.outputs_of(id).len(), 1, "{id} fica");
+            }
+            assert_eq!(
+                caches.output_bytes_of("velha"),
+                0,
+                "os bytes da chave que saiu saem do orçamento"
+            );
+            assert_eq!(contadores(&caches), ([0; 3], [1, 0, 0]));
+        }
+
+        /// Resíduo de tarefa que já saiu do cache de tasks (bloco atrasado que
+        /// chega depois da evicção) sai antes da saída de qualquer terminal que
+        /// ainda está no cache.
+        #[test]
+        fn residuo_de_tarefa_que_saiu_do_cache_sai_antes_das_terminais() {
+            let caches = small(3);
+            let now = clock();
+            assert!(caches
+                .upsert_task(task("recente", DONE, now - 10, 0))
+                .is_accepted());
+            assert!(aceito(&caches, "recente"));
+            assert!(aceito(&caches, "orfa-1"));
+            assert!(aceito(&caches, "orfa-2"));
+            assert_eq!(caches.output_cache_stats().outputs_len, 3);
+
+            assert!(caches
+                .upsert_task(task("nova", RUNNING, 0, 0))
+                .is_accepted());
+            assert!(aceito(&caches, "nova"));
+
+            assert_eq!(
+                caches.outputs_of("recente").len(),
+                1,
+                "terminal que está no cache não sai enquanto há resíduo"
+            );
+            let orfas = caches.outputs_of("orfa-1").len() + caches.outputs_of("orfa-2").len();
+            assert_eq!(orfas, 1, "sai um dos resíduos, e só um");
+            assert_eq!(caches.outputs_of("nova").len(), 1);
+            assert_eq!(contadores(&caches), ([0; 3], [0, 1, 0]));
+        }
+
+        /// Só com saída de tarefa ativa no cache, o bloco novo é recusado com
+        /// motivo tipado e nada sai. (Os tetos de tasks e de outputs são o
+        /// mesmo, então a quarta tarefa ativa entra direto no mapa de tasks.)
+        #[test]
+        fn so_com_ativas_recusa_tipada_e_bloco_de_tarefa_ativa_nao_sai() {
+            let caches = small(3);
+            for id in ["a", "b", "c"] {
+                assert!(caches.upsert_task(task(id, RUNNING, 0, 0)).is_accepted());
+                assert!(aceito(&caches, id));
+            }
+            caches
+                .tasks
+                .insert("d".into(), std::sync::Arc::new(task("d", RUNNING, 0, 0)));
+
+            assert_eq!(recusa(&caches, "d"), OutputRejectReason::KeysFullActive);
+            for id in ["a", "b", "c"] {
+                assert_eq!(caches.outputs_of(id).len(), 1, "{id} fica");
+            }
+            assert!(caches.outputs_of("d").is_empty());
+            assert_eq!(contadores(&caches), ([0, 0, 1], [0; 3]));
+            assert_eq!(caches.rejections_of(CacheKind::Outputs), 1);
+            assert_eq!(caches.cache_rejections(), 1);
+            // `push_output` continua devolvendo o par.
+            assert!(!caches.push_output(bloco("d")).1);
+            assert_eq!(caches.rejections_of(CacheKind::Outputs), 2);
+        }
+
+        /// A recusa pelo teto de chaves é contada pelo estado da tarefa no
+        /// cache de tasks: é o que separa bloco de tarefa ativa perdido de
+        /// bloco atrasado de tarefa que já saiu.
+        #[test]
+        fn recusa_por_teto_de_chaves_e_contada_por_estado_da_tarefa() {
+            let caches = small(1);
+            let now = clock();
+            assert!(caches
+                .upsert_task(task("ativa", RUNNING, 0, 0))
+                .is_accepted());
+            assert!(aceito(&caches, "ativa"));
+            // As demais entram direto no mapa: o teto de tasks é o mesmo.
+            for (id, status, done) in [("term", DONE, now), ("pend", PENDING, 0)] {
+                caches
+                    .tasks
+                    .insert(id.into(), std::sync::Arc::new(task(id, status, done, 0)));
+            }
+            for id in ["term", "orfa", "pend"] {
+                assert_eq!(recusa(&caches, id), OutputRejectReason::KeysFullActive);
+            }
+            assert_eq!(
+                caches.output_cache_stats().keys_rejected,
+                [1, 1, 1],
+                "terminal, ausente e ativa, uma de cada"
+            );
+            assert_eq!(caches.rejections_of(CacheKind::Outputs), 3);
+        }
+
+        /// Entre a escolha e a remoção a candidata deixa de ser tirável — a
+        /// tarefa ausente volta ao cache, a terminal ganha tentativa nova: a
+        /// remoção é barrada e os blocos ficam.
+        #[test]
+        fn candidata_que_mudou_antes_da_remocao_nao_perde_os_blocos() {
+            let caches = small(4);
+            let now = clock();
+            assert!(caches
+                .upsert_task(task("velha", DONE, now - 50, 0))
+                .is_accepted());
+            assert!(aceito(&caches, "velha"));
+            assert!(aceito(&caches, "orfa"));
+
+            let victim = next_output_victim_in(&caches.outputs, &caches.tasks);
+            assert_eq!(victim, Some(OutputVictim::Absent("orfa".into())));
+            assert!(caches
+                .upsert_task(task("orfa", RUNNING, 0, 0))
+                .is_accepted());
+            assert!(!remove_output_victim_in(
+                &caches.outputs,
+                &caches.tasks,
+                &victim.unwrap()
+            ));
+            assert_eq!(caches.outputs_of("orfa").len(), 1);
+
+            let victim = next_output_victim_in(&caches.outputs, &caches.tasks);
+            assert!(matches!(victim, Some(OutputVictim::Terminal(_))));
+            assert!(caches
+                .upsert_task(task("velha", PENDING, 0, 1))
+                .is_accepted());
+            assert!(!remove_output_victim_in(
+                &caches.outputs,
+                &caches.tasks,
+                victim.as_ref().unwrap()
+            ));
+            assert_eq!(caches.outputs_of("velha").len(), 1);
+            // Sem candidata tirável: só sobrou ativa (e a "velha" reativada).
+            assert_eq!(next_output_victim_in(&caches.outputs, &caches.tasks), None);
+        }
     }
 }
 

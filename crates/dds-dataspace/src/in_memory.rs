@@ -326,6 +326,35 @@ impl InMemoryDataSpace {
         }
         false
     }
+
+    /// Espelho de `cache::TopicCaches::make_room_outputs` (T-914-08b): abre
+    /// vaga no cache de outputs com os evictores em fila — sai primeiro a chave
+    /// de tarefa que já não está no mapa de tasks, depois a da terminal mais
+    /// antiga. De tarefa ativa, nunca: aí o bloco novo é recusado.
+    fn make_room_outputs(&self) -> bool {
+        let _evictors = self
+            .evict_lock
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if self.outputs.len() < self.limits.max_tasks {
+            return true;
+        }
+        for _ in 0..cache::EVICT_RETRIES {
+            let Some(victim) = cache::next_output_victim_in(&self.outputs, &self.tasks) else {
+                return false;
+            };
+            if !cache::remove_output_victim_in(&self.outputs, &self.tasks, &victim) {
+                continue;
+            }
+            let id = match &victim {
+                cache::OutputVictim::Absent(id) => id,
+                cache::OutputVictim::Terminal(key) => &key.task_id,
+            };
+            self.output_budget.remove_key(id);
+            return true;
+        }
+        false
+    }
 }
 
 /// Macro para gerar implementações de subscribe repetitivas
@@ -447,7 +476,10 @@ impl DataSpaceApi for InMemoryDataSpace {
         let aceito = if let Some(mut entry) = self.outputs.get_mut(&arc.task_id) {
             cache::push_chunk(&mut entry, &arc, chunk_bytes, &self.output_budget)
         } else {
-            if !accepts_key(&self.outputs, &arc.task_id, self.limits.max_tasks) {
+            // No teto de chaves, abre vaga antes de recusar (T-914-08b).
+            if !accepts_key(&self.outputs, &arc.task_id, self.limits.max_tasks)
+                && !self.make_room_outputs()
+            {
                 false
             } else {
                 match self.outputs.entry(arc.task_id.clone()) {
@@ -1127,5 +1159,76 @@ mod tests {
         // Estado final conferido amostra a amostra; os números fecham à mão:
         assert_eq!(real.output_bytes_of("t1"), 95);
         assert_eq!(real.output_bytes_of("t2"), 45);
+    }
+
+    /// T-914-08b: no teto de chaves do cache de outputs, o mock e o cache real
+    /// decidem igual. O bloco atrasado de uma tarefa que já saiu do mapa de
+    /// tasks nasce de novo como resíduo e é ele que sai para a saída de tarefa
+    /// nova entrar — não a saída das terminais que ainda estão no cache.
+    #[tokio::test]
+    async fn outputs_do_mock_espelham_o_cache_real_no_teto_de_chaves() {
+        use crate::api::DataSpaceApi;
+
+        const CAP: usize = 3;
+        let mut real = cache::TopicCaches::new();
+        real.set_limits(cache::CacheLimits { max_tasks: CAP });
+        let mock = InMemoryDataSpace::new().with_limits(cache::CacheLimits { max_tasks: CAP });
+        let now = now_ns();
+
+        // Três tarefas terminais, cada uma com a saída: os dois caches no teto.
+        for i in 1..=CAP as u64 {
+            let id = format!("t{i}");
+            let mut done = task_with_status(&id, 3);
+            done.completed_at_ns = now + i;
+            assert!(real.upsert_task(done.clone()).is_accepted());
+            mock.write_task(done).await.unwrap();
+            assert!(real.push_output(chunk(&id, 0, i, "x")).1);
+            mock.write_task_output(chunk(&id, 0, i, "x")).await.unwrap();
+        }
+        // A quarta tarefa tira a mais antiga (t1) do mapa de tasks — e a saída dela.
+        let mut done = task_with_status("t4", 3);
+        done.completed_at_ns = now + 4;
+        assert!(real.upsert_task(done.clone()).is_accepted());
+        mock.write_task(done).await.unwrap();
+        assert!(real.read_task("t1").is_none());
+        assert!(mock.read_task("t1").await.unwrap().is_none());
+
+        // Bloco atrasado de t1: nasce de novo como resíduo e o cache de outputs
+        // volta ao teto.
+        assert!(real.push_output(chunk("t1", 1, 5, "x")).1);
+        mock.write_task_output(chunk("t1", 1, 5, "x"))
+            .await
+            .unwrap();
+
+        // A saída da tarefa nova entra: sai o resíduo.
+        assert!(
+            real.push_output(chunk("t4", 0, 6, "x")).1,
+            "bloco de tarefa nova recusado com resíduo para sair (cache real)"
+        );
+        mock.write_task_output(chunk("t4", 0, 6, "x"))
+            .await
+            .unwrap();
+        assert_eq!(
+            mock.read_task_outputs("t4").await.unwrap().len(),
+            1,
+            "bloco de tarefa nova recusado com resíduo para sair (mock)"
+        );
+
+        assert_eq!(real.output_cache_stats().outputs_len, CAP);
+        assert_eq!(mock.outputs.len(), CAP);
+        for id in ["t1", "t2", "t3", "t4"] {
+            assert_eq!(
+                real.outputs_of(id).len(),
+                mock.read_task_outputs(id).await.unwrap().len(),
+                "saídas de {id}"
+            );
+        }
+        assert_eq!(real.outputs_of("t1").len(), 0, "saiu o resíduo de t1");
+        for id in ["t2", "t3", "t4"] {
+            assert_eq!(real.outputs_of(id).len(), 1, "{id} fica");
+        }
+        assert_eq!(real.output_bytes_of("t1"), 0);
+        assert_eq!(mock.output_bytes_of("t1"), 0);
+        assert_eq!(real.output_bytes(), mock.output_bytes(), "total de bytes");
     }
 }
