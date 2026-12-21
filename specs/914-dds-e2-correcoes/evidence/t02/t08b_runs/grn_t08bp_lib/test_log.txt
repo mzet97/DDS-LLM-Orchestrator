@@ -1,0 +1,51 @@
+   Compiling dds-contract v0.1.0 (<R>/ws-dev/crates/dds-contract)
+   Compiling dds-dataspace v0.1.0 (<R>/ws-dev/crates/dds-dataspace)
+    Finished `test` profile [unoptimized] target(s) in 5.39s
+     Running unittests src/lib.rs (<R>/target/chk/debug/deps/dds_dataspace-10fba0696e35f2b0)
+
+running 41 tests
+test cache::admission_tests::capacidade_da_variavel_de_ambiente ... ok
+test cache::admission_tests::contador_por_topico_atribui_cada_recusa_ao_cache_certo ... ok
+test cache::admission_tests::dados_derivados_da_task_evictada_saem_junto ... ok
+test cache::admission_tests::candidata_obsoleta_nao_remove_e_a_passada_seguinte_ve_o_estado_atual ... ok
+test cache::admission_tests::outputs::candidata_que_mudou_antes_da_remocao_nao_perde_os_blocos ... ok
+test cache::admission_tests::outputs::recusa_por_teto_de_chaves_e_contada_por_estado_da_tarefa ... ok
+test cache::admission_tests::outputs::chave_nova_entra_no_teto_e_sai_a_terminal_mais_antiga ... ok
+test cache::admission_tests::outputs::residuo_de_tarefa_que_saiu_do_cache_sai_antes_das_terminais ... ok
+test cache::admission_tests::outputs::so_com_ativas_recusa_tipada_e_bloco_de_tarefa_ativa_nao_sai ... ok
+test cache::admission_tests::retirada_de_30s_vale_enquanto_ha_espaco ... ok
+test cache::admission_tests::so_com_ativas_recusa_tipada_e_conta_por_topico ... ok
+test cache::budget_tests::reserva_que_nao_cabe_nao_muda_nada ... ok
+test cache::admission_tests::tentativa_nova_durante_a_remocao_nao_e_apagada ... ok
+test cache::tests::medicao_insercao_em_chave_saturada ... ignored, medicao de tempo; rodar com --ignored --nocapture
+test cache::budget_tests::troca_liquida_obedece_os_dois_tetos ... ok
+test cache::tests::log_de_rejeicao_registra_a_primeira_e_depois_a_cada_256 ... ok
+test in_memory::tests::outputs_do_mock_espelham_o_cache_real_no_teto_de_chaves ... ok
+test cache::budget_tests::reservas_e_trocas_concorrentes_fecham_a_conta ... ok
+test cache::budget_tests::reservas_concorrentes_nao_passam_do_teto ... ok
+test cache::tests::rejeicao_acima_do_cap_de_chaves_conta_e_nao_entrega ... ok
+test cache::tests::cache_de_deltas_no_cap_mantem_os_mais_recentes_em_ordem ... ok
+test in_memory::tests::write_task_is_last_write_wins_without_ownership_arbitration ... ok
+test in_memory::tests::write_task_rejeita_regressao_de_status ... ok
+test in_memory::tests::write_task_sob_pressao_sai_a_terminal_mais_antiga_recente ... ok
+test shutdown::tests::clones_share_state ... ok
+test shutdown::tests::default_and_new_start_unset ... ok
+test shutdown::tests::set_is_idempotent_and_visible_across_threads ... ok
+test tests::fnv1a64_vetores_de_referencia ... ok
+test workflow_space::tests::limits_defaults_match_contract_table ... ok
+test workflow_space_v2::tests::approval_and_result_are_keyed_by_plan_revision ... ok
+test workflow_space_v2::tests::capacity_full_never_truncates ... ok
+test workflow_space_v2::tests::invalid_schema_version_is_typed ... ok
+test workflow_space_v2::tests::same_key_different_identity_is_conflict ... ok
+test workflow_space_v2::tests::write_read_and_idempotent_replay ... ok
+test in_memory::tests::write_task_respeita_cap_com_eviction_de_terminais ... ok
+test in_memory::tests::write_task_output_dedup_e_cap ... ok
+test cache::admission_tests::evictores_concorrentes_nao_recusam_enquanto_ha_terminais ... ok
+test in_memory::tests::write_task_fluxo_continuo_nao_recusa_e_fica_no_teto ... ok
+test in_memory::tests::outputs_do_mock_espelham_o_cache_real_com_tetos_de_bytes ... ok
+test in_memory::tests::write_task_so_com_ativas_recusa_conta_e_nao_transmite ... ok
+test cache::admission_tests::task_ativa_aceita_nunca_desaparece_sob_pressao_concorrente ... ok
+
+test result: ok. 40 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.47s
+
+TEST rc=0 em 6 s

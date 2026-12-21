@@ -1,0 +1,11 @@
+   Compiling dds-contract v0.1.0 (<R>/ws-dev/crates/dds-contract)
+   Compiling dds-dataspace v0.1.0 (<R>/ws-dev/crates/dds-dataspace)
+    Finished `bench` profile [optimized] target(s) in 32.96s
+     Running benches/cache_hotpath.rs (<R>/target/bench/release/deps/cache_hotpath-4fee272c1b533543)
+Gnuplot not found, using plotters backend
+error: unexpected argument found
+error: bench failed, to rerun pass `-p dds-dataspace --bench cache_hotpath`
+
+Caused by:
+  process didn't exit successfully: `<R>/target/bench/release/deps/cache_hotpath-4fee272c1b533543 -- --baseline ctrl_ba35eba --bench` (exit status: 2)
+BENCH rc=2 em 33 s

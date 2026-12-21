@@ -1,0 +1,123 @@
+Execuções da fase 914 baixadas da VM (resumo; os arquivos de cada diretório são os originais da VM,
+com o diretório raiz da campanha trocado por <R> e os logs renomeados para *_log.txt, porque o repositório
+ignora *.log). Colunas: rótulo | VM | commit | estado da árvore
+(limpa = sem patch; +patch = sha256 do `git diff HEAD` aplicado) | início → fim (UTC) | resultado | rustc.
+Abaixo de cada execução vêm as linhas principais do log.
+
+b_c08_chk | .63 | 8373a12 | limpa | 2026-12-21T19:59:23.628Z → 2026-12-21T19:59:43.655Z | BUILD debug rc=0 | rustc 1.95.0 (59807616e 2026-04-14) cargo_na_arvore=cargo 1.95.0 (f2d3ce0bd 2026-03-21)
+    BUILD debug rc=0 em 20 s alvo=1.9G
+c08_dds_all | .63 | 8373a12 | limpa | 2026-12-21T19:56:24.580Z → 2026-12-21T19:57:54.890Z | TEST rc=101 | rustc 1.95.0 (59807616e 2026-04-14)
+    test result: ok. 82 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.22s
+    test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+    test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+    test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
+    test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 8.83s
+    test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.10s
+    test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.28s
+    test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.15s
+    test result: ok. 1 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 2.59s
+    test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.29s
+    test o4b_stuck_task_gets_a_terminal_instead_of_hanging ... FAILED
+    test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 50.88s
+    error: test failed, to rerun pass `-p agent --test o4b_observer`
+    TEST rc=101 em 90 s
+c08_dds_all2 | .63 | 8373a12 | limpa | 2026-12-21T19:59:51.231Z → 2026-12-21T20:03:29.702Z | TEST rc=101 | rustc 1.95.0 (59807616e 2026-04-14)
+    test result: ok. 82 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.23s
+    test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+    test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+    test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
+    test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 8.80s
+    test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.10s
+    test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.28s
+    test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.16s
+    test result: ok. 1 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 2.59s
+    test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.29s
+    test o4b_stuck_task_gets_a_terminal_instead_of_hanging ... FAILED
+    test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 122.91s
+    error: test failed, to rerun pass `-p agent --test o4b_observer`
+    test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 43.21s
+    test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.72s
+    test panico_na_tentativa_de_claim_e_observado ... FAILED
+    test tentativa_em_curso_e_abortada_no_fim_da_carencia ... FAILED
+    test claim_esperando_vaga_nao_segura_o_desligamento ... FAILED
+    test result: FAILED. 1 passed; 3 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.57s
+    error: test failed, to rerun pass `-p agent --test shutdown`
+    test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.27s
+    test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+    error: 2 targets failed:
+    TEST rc=101 em 218 s
+c08_dds_seq | .63 | 8373a12 | limpa | 2026-12-21T20:04:53.018Z → 2026-12-21T20:08:39.600Z | TEST rc=0 | rustc 1.95.0 (59807616e 2026-04-14)
+    test result: ok. 82 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.60s
+    test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+    test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+    test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.13s
+    test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 8.81s
+    test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.11s
+    test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.29s
+    test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.16s
+    test result: ok. 1 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 2.60s
+    test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.29s
+    test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 117.59s
+    test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 43.22s
+    test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.71s
+    test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 22.14s
+    test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.26s
+    test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+    TEST rc=0 em 226 s
+c08_nodds_all | .63 | 8373a12 | limpa | 2026-12-21T19:56:06.920Z → 2026-12-21T19:56:16.131Z | TEST rc=0 | rustc 1.95.0 (59807616e 2026-04-14)
+    test result: ok. 80 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.21s
+    test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+    test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+    test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+    test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+    test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+    test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+    test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.16s
+    test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+    test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+    test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+    test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+    test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+    test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+    test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+    test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+    TEST rc=0 em 9 s
+chk_c08_dds | .63 | 8373a12 | limpa | 2026-12-21T19:55:02.735Z → 2026-12-21T19:55:43.835Z | fmt_rc=0 clippy_rc=0 | rustc 1.95.0 (59807616e 2026-04-14)
+    FMT rc=0; CLIPPY rc=0; 41 s
+chk_c08_nodds | .63 | 8373a12 | limpa | 2026-12-21T19:55:50.173Z → 2026-12-21T19:55:59.992Z | fmt_rc=0 clippy_rc=0 | rustc 1.95.0 (59807616e 2026-04-14)
+    FMT rc=0; CLIPPY rc=0; 9 s
+chk_llm1 | .63 | 56bf9a4 | +patch 2d554773ed53 (79 linhas) | 2026-12-21T19:50:49.885Z → 2026-12-21T19:51:05.001Z | fmt_rc=1 clippy_rc=0 | rustc 1.95.0 (59807616e 2026-04-14)
+    FMT rc=1; CLIPPY rc=0; 14 s
+chk_llm1n | .63 | 56bf9a4 | +patch 027a1fb58a9b (342 linhas) | 2026-12-21T19:51:11.537Z → 2026-12-21T19:51:24.313Z | fmt_rc=1 clippy_rc=0 | rustc 1.95.0 (59807616e 2026-04-14)
+    FMT rc=1; CLIPPY rc=0; 13 s
+chk_llm2 | .63 | 56bf9a4 | +patch 027a1fb58a9b (342 linhas) | 2026-12-21T19:51:44.731Z → 2026-12-21T19:51:57.563Z | fmt_rc=0 clippy_rc=0 | rustc 1.95.0 (59807616e 2026-04-14)
+    FMT rc=0; CLIPPY rc=0; 13 s
+chk_llm2n | .63 | 56bf9a4 | +patch 027a1fb58a9b (342 linhas) | 2026-12-21T19:52:01.873Z → 2026-12-21T19:52:11.577Z | fmt_rc=0 clippy_rc=0 | rustc 1.95.0 (59807616e 2026-04-14)
+    FMT rc=0; CLIPPY rc=0; 9 s
+grn_llm1 | .63 | 56bf9a4 | +patch 027a1fb58a9b (342 linhas) | 2026-12-21T19:52:18.788Z → 2026-12-21T19:52:27.461Z | TEST rc=0 | rustc 1.95.0 (59807616e 2026-04-14)
+    test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 65 filtered out; finished in 0.21s
+    TEST rc=0 em 8 s
+grn_llm2 | .63 | 56bf9a4 | +patch 027a1fb58a9b (342 linhas) | 2026-12-21T19:53:20.853Z → 2026-12-21T19:53:30.119Z | TEST rc=0 | rustc 1.95.0 (59807616e 2026-04-14)
+    test result: ok. 80 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.22s
+    test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+    test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+    test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+    test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+    test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+    test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+    test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.16s
+    test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+    test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+    test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+    test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+    test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+    test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+    test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+    test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+    TEST rc=0 em 9 s
+red_llm1 | .63 | 56bf9a4 | limpa | 2026-12-21T19:48:30.438Z → 2026-12-21T19:48:47.534Z | TEST rc=101 | rustc 1.95.0 (59807616e 2026-04-14)
+    test engine_cloud::tests::take_telemetry_removes_the_whole_family_and_keeps_the_neighbors ... FAILED
+    test engine_cloud::tests::telemetry_map_has_a_ceiling ... FAILED
+    test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured; 75 filtered out; finished in 0.01s
+    error: test failed, to rerun pass `-p agent --lib`
+    TEST rc=101 em 17 s

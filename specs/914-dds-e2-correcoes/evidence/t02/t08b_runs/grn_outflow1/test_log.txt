@@ -1,0 +1,12 @@
+   Compiling dds-contract v0.1.0 (<R>/ws-dev/crates/dds-contract)
+   Compiling dds-dataspace v0.1.0 (<R>/ws-dev/crates/dds-dataspace)
+    Finished `test` profile [unoptimized] target(s) in 10.14s
+     Running tests/output_cache_flow.rs (<R>/target/chk/debug/deps/output_cache_flow-a1b4b4a9cf7be4f4)
+
+running 1 test
+test blocos_de_fluxo_continuo_sao_entregues_com_o_cache_pequeno ... [914] fluxo de saídas: 5000 tarefas publicadas em 230.1ms; 5000 blocos entregues de 5000; outputs_len=64 (teto 64); recusas por estado da tarefa: terminal=0, ausente=0, ativa=0; tasks_len=64
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.63s
+
+TEST rc=0 em 13 s

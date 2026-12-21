@@ -1,0 +1,28 @@
+   Compiling dds-contract v0.1.0 (<R>/ws-dev/crates/dds-contract)
+   Compiling dds-dataspace v0.1.0 (<R>/ws-dev/crates/dds-dataspace)
+    Finished `test` profile [unoptimized] target(s) in 9.13s
+     Running tests/output_cache_flow.rs (<R>/target/chk/debug/deps/output_cache_flow-a1b4b4a9cf7be4f4)
+
+running 1 test
+test blocos_de_fluxo_continuo_sao_entregues_com_o_cache_pequeno has been running for over 60 seconds
+test blocos_de_fluxo_continuo_sao_entregues_com_o_cache_pequeno ... FAILED
+
+failures:
+
+---- blocos_de_fluxo_continuo_sao_entregues_com_o_cache_pequeno stdout ----
+[914] fluxo de saídas: 5000 tarefas publicadas em 220.7ms; 1552 blocos entregues de 5000; outputs_len=6 (teto 64); recusas por estado da tarefa: terminal=0, ausente=3448, ativa=0; tasks_len=64
+
+thread 'blocos_de_fluxo_continuo_sao_entregues_com_o_cache_pequeno' (87837) panicked at crates/dds-dataspace/tests/output_cache_flow.rs:162:5:
+assertion `left == right` failed: bloco de tarefa não entregue ao assinante
+  left: 1552
+ right: 5000
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    blocos_de_fluxo_continuo_sao_entregues_com_o_cache_pequeno
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 122.32s
+
+error: test failed, to rerun pass `-p dds-dataspace --test output_cache_flow`
+TEST rc=101 em 131 s

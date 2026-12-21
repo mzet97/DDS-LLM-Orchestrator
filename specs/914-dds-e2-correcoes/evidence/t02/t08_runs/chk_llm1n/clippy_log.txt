@@ -1,0 +1,18 @@
+    Checking futures-util v0.3.34
+    Checking bitflags v2.13.1
+    Checking hyper v1.11.0
+   Compiling dds-contract v0.1.0 (<R>/ws-dev/crates/dds-contract)
+    Checking tokio-util v0.7.19
+    Checking rusqlite v0.41.1
+    Checking tower v0.5.3
+    Checking hyper-util v0.1.20
+    Checking futures-executor v0.3.34
+    Checking futures v0.3.34
+    Checking dds-dataspace v0.1.0 (<R>/ws-dev/crates/dds-dataspace)
+    Checking tower-http v0.6.11
+    Checking hyper-rustls v0.27.9
+    Checking reqwest v0.12.28
+    Checking workflow-engine v0.1.0 (<R>/ws-dev/crates/workflow-engine)
+    Checking openrouter v0.1.0 (<R>/ws-dev/crates/openrouter)
+    Checking agent v0.1.0 (<R>/ws-dev/crates/agent)
+    Finished `dev` profile [unoptimized] target(s) in 8.77s

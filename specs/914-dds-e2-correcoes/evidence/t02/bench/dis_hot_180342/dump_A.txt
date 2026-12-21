@@ -1,0 +1,1370 @@
+dds_dataspace::cache::TopicCaches::upsert_task @ 0x1aad00 (mod 64 = 0)
++000000  00/00  push   %rbp
++000001  01/01  push   %r15
++000003  03/03  push   %r14
++000005  05/05  push   %r13
++000007  07/07  push   %r12
++000009  09/09  push   %rbx
++00000a  10/10  sub    $0x278,%rsp
++000011  17/17  mov    %rdi,%r15
++000014  20/20  mov    0x480(%rdi),%rax
++00001b  27/27  mov    %rax,0x70(%rsp)
++000020  32/00  mov    0x8(%rsi),%rax
++000024  36/04  mov    %rsi,0x48(%rsp)
++000029  41/09  mov    0x10(%rsi),%r14
++00002d  45/13  mov    %rax,0x28(%rsp)
++000032  50/18  mov    %rax,%rsi
++000035  53/21  mov    %r14,%rdx
++000038  56/24  call   1b8120 <dashmap::DashMap<K,V,S>::hash_u64>
++00003d  61/29  mov    %rax,%rbp
++000040  00/00  shl    $0x7,%rax
++000044  04/04  movzbl 0x10(%r15),%ecx
++000049  09/09  shr    %cl,%rax
++00004c  12/12  mov    (%r15),%rcx
++00004f  15/15  shl    $0x7,%rax
++000053  19/19  lea    (%rcx,%rax,1),%r12
++000057  23/23  mov    (%rcx,%rax,1),%rax
++00005b  27/27  cmp    $0xfffffffffffffff7,%rax
++00005f  31/31  jbe    1aad6e <dds_dataspace::cache::TopicCaches::upsert_task+0x6e>
++000061  33/01  mov    $0x1,%bl
++000063  35/03  mov    %r12,%rdi
++000066  38/06  call   *0xd9724(%rip)        # 284490 <_DYNAMIC+0xf70>
++00006c  44/12  jmp    1aad7a <dds_dataspace::cache::TopicCaches::upsert_task+0x7a>
++00006e  46/14  lea    0x4(%rax),%rcx
++000072  50/18  lock cmpxchg %rcx,(%r12)
++000078  56/24  jne    1aad61 <dds_dataspace::cache::TopicCaches::upsert_task+0x61>
++00007a  58/26  mov    %r15,0x50(%rsp)
++00007f  63/31  mov    %rbp,%rax
++000082  02/02  shr    $0x39,%rax
++000086  06/06  mov    0x8(%r12),%rbx
++00008b  11/11  mov    %r12,0x8(%rsp)
++000090  16/16  mov    0x10(%r12),%r15
++000095  21/21  movd   %eax,%xmm0
++000099  25/25  punpcklbw %xmm0,%xmm0
++00009d  29/29  pshuflw $0x0,%xmm0,%xmm0
++0000a2  34/02  pshufd $0x44,%xmm0,%xmm0
++0000a7  39/07  movdqa %xmm0,0x80(%rsp)
++0000b0  48/16  xor    %r13d,%r13d
++0000b3  51/19  mov    %r14,0x10(%rsp)
++0000b8  56/24  and    %r15,%rbp
++0000bb  59/27  movdqu (%rbx,%rbp,1),%xmm0
++0000c0  00/00  movdqa %xmm0,0x30(%rsp)
++0000c6  06/06  pcmpeqb 0x80(%rsp),%xmm0
++0000cf  15/15  pmovmskb %xmm0,%r12d
++0000d4  20/20  test   %r12d,%r12d
++0000d7  23/23  jne    1aae10 <dds_dataspace::cache::TopicCaches::upsert_task+0x110>
++0000d9  25/25  pcmpeqd %xmm0,%xmm0
++0000dd  29/29  movdqa 0x30(%rsp),%xmm1
++0000e3  35/03  pcmpeqb %xmm0,%xmm1
++0000e7  39/07  pmovmskb %xmm1,%eax
++0000eb  43/11  test   %eax,%eax
++0000ed  45/13  jne    1ab07b <dds_dataspace::cache::TopicCaches::upsert_task+0x37b>
++0000f3  51/19  add    %r13,%rbp
++0000f6  54/22  add    $0x10,%rbp
++0000fa  58/26  add    $0x10,%r13
++0000fe  62/30  jmp    1aadb8 <dds_dataspace::cache::TopicCaches::upsert_task+0xb8>
++000100  00/00  lea    -0x1(%r12),%eax
++000105  05/05  and    %r12d,%eax
++000108  08/08  mov    %eax,%r12d
++00010b  11/11  test   %ax,%ax
++00010e  14/14  je     1aadd9 <dds_dataspace::cache::TopicCaches::upsert_task+0xd9>
++000110  16/16  tzcnt  %r12d,%ecx
++000115  21/21  add    %rbp,%rcx
++000118  24/24  and    %r15,%rcx
++00011b  27/27  shl    $0x5,%rcx
++00011f  31/31  mov    %rbx,%rax
++000122  34/02  sub    %rcx,%rax
++000125  37/05  cmp    -0x10(%rax),%r14
++000129  41/09  jne    1aae00 <dds_dataspace::cache::TopicCaches::upsert_task+0x100>
++00012b  43/11  mov    -0x18(%rax),%rsi
++00012f  47/15  mov    0x28(%rsp),%rdi
++000134  52/20  mov    %r14,%rdx
++000137  55/23  call   *0xd8bd3(%rip)        # 283a10 <bcmp@GLIBC_2.2.5>
++00013d  61/29  test   %eax,%eax
++00013f  63/31  jne    1aae00 <dds_dataspace::cache::TopicCaches::upsert_task+0x100>
++000141  01/01  mov    $0xfffffffffffffffc,%rax
++000148  08/08  mov    0x8(%rsp),%rdi
++00014d  13/13  lock xadd %rax,(%rdi)
++000152  18/18  cmp    $0x6,%rax
++000156  22/22  mov    0x50(%rsp),%r13
++00015b  27/27  je     1ac19b <dds_dataspace::cache::TopicCaches::upsert_task+0x149b>
++000161  33/01  mov    %r13,%rdi
++000164  36/04  mov    0x28(%rsp),%rsi
++000169  41/09  mov    %r14,%rdx
++00016c  44/12  call   1b8120 <dashmap::DashMap<K,V,S>::hash_u64>
++000171  49/17  mov    %rax,%rbp
++000174  52/20  mov    %rax,%rdx
++000177  55/23  shl    $0x7,%rdx
++00017b  59/27  movzbl 0x10(%r13),%ecx
++000180  00/00  shr    %cl,%rdx
++000183  03/03  mov    0x0(%r13),%rcx
++000187  07/07  shl    $0x7,%rdx
++00018b  11/11  lea    (%rcx,%rdx,1),%r14
++00018f  15/15  mov    $0xfffffffffffffffc,%rsi
++000196  22/22  xor    %eax,%eax
++000198  24/24  lock cmpxchg %rsi,(%rcx,%rdx,1)
++00019e  30/30  jne    1ac18b <dds_dataspace::cache::TopicCaches::upsert_task+0x148b>
++0001a4  36/04  mov    %rbp,%rax
++0001a7  39/07  shr    $0x39,%rax
++0001ab  43/11  mov    0x8(%r14),%rbx
++0001af  47/15  mov    %r14,0x8(%rsp)
++0001b4  52/20  mov    0x10(%r14),%r13
++0001b8  56/24  movd   %eax,%xmm0
++0001bc  60/28  punpcklbw %xmm0,%xmm0
++0001c0  00/00  pshuflw $0x0,%xmm0,%xmm0
++0001c5  05/05  pshufd $0x44,%xmm0,%xmm0
++0001ca  10/10  movdqa %xmm0,0x80(%rsp)
++0001d3  19/19  xor    %r12d,%r12d
++0001d6  22/22  and    %r13,%rbp
++0001d9  25/25  movdqu (%rbx,%rbp,1),%xmm0
++0001de  30/30  movdqa %xmm0,0x30(%rsp)
++0001e4  36/04  pcmpeqb 0x80(%rsp),%xmm0
++0001ed  45/13  pmovmskb %xmm0,%r14d
++0001f2  50/18  test   %r14d,%r14d
++0001f5  53/21  jne    1aaf2f <dds_dataspace::cache::TopicCaches::upsert_task+0x22f>
++0001f7  55/23  pcmpeqd %xmm0,%xmm0
++0001fb  59/27  movdqa 0x30(%rsp),%xmm1
++000201  01/01  pcmpeqb %xmm0,%xmm1
++000205  05/05  pmovmskb %xmm1,%eax
++000209  09/09  test   %eax,%eax
++00020b  11/11  jne    1ab116 <dds_dataspace::cache::TopicCaches::upsert_task+0x416>
++000211  17/17  add    %r12,%rbp
++000214  20/20  add    $0x10,%rbp
++000218  24/24  add    $0x10,%r12
++00021c  28/28  jmp    1aaed6 <dds_dataspace::cache::TopicCaches::upsert_task+0x1d6>
++00021e  30/30  xchg   %ax,%ax
++000220  32/00  lea    -0x1(%r14),%eax
++000224  36/04  and    %r14d,%eax
++000227  39/07  mov    %eax,%r14d
++00022a  42/10  test   %ax,%ax
++00022d  45/13  je     1aaef7 <dds_dataspace::cache::TopicCaches::upsert_task+0x1f7>
++00022f  47/15  tzcnt  %r14d,%eax
++000234  52/20  add    %rbp,%rax
++000237  55/23  and    %r13,%rax
++00023a  58/26  shl    $0x5,%rax
++00023e  62/30  mov    %rbx,%r15
++000241  01/01  sub    %rax,%r15
++000244  04/04  mov    0x10(%rsp),%rdx
++000249  09/09  cmp    -0x10(%r15),%rdx
++00024d  13/13  jne    1aaf20 <dds_dataspace::cache::TopicCaches::upsert_task+0x220>
++00024f  15/15  mov    -0x18(%r15),%rsi
++000253  19/19  mov    0x28(%rsp),%rdi
++000258  24/24  call   *0xd8ab2(%rip)        # 283a10 <bcmp@GLIBC_2.2.5>
++00025e  30/30  test   %eax,%eax
++000260  32/00  jne    1aaf20 <dds_dataspace::cache::TopicCaches::upsert_task+0x220>
++000262  34/02  mov    -0x8(%r15),%r12
++000266  38/06  add    $0xfffffffffffffff8,%r15
++00026a  42/10  mov    0x124(%r12),%eax
++000272  50/18  mov    0x48(%rsp),%rsi
++000277  55/23  cmp    %eax,0x114(%rsi)
++00027d  61/29  jbe    1ab003 <dds_dataspace::cache::TopicCaches::upsert_task+0x303>
++000283  03/03  lea    0x150(%rsp),%rbx
++00028b  11/11  mov    $0x120,%edx
++000290  16/16  mov    %rbx,%rdi
++000293  19/19  call   *0xd87af(%rip)        # 283748 <memcpy@GLIBC_2.14>
++000299  25/25  movq   $0x1,0x140(%rsp)
++0002a5  37/05  movq   $0x1,0x148(%rsp)
++0002b1  49/17  mov    $0x130,%edi
++0002b6  54/22  call   *0xd876c(%rip)        # 283728 <malloc@GLIBC_2.2.5>
++0002bc  60/28  test   %rax,%rax
++0002bf  63/31  je     1ac1b3 <dds_dataspace::cache::TopicCaches::upsert_task+0x14b3>
++0002c5  05/05  mov    %rax,%r14
++0002c8  08/08  lea    0x140(%rsp),%rsi
++0002d0  16/16  mov    $0x130,%edx
++0002d5  21/21  mov    %rax,%rdi
++0002d8  24/24  call   *0xd876a(%rip)        # 283748 <memcpy@GLIBC_2.14>
++0002de  30/30  lock decq (%r12)
++0002e3  35/03  jne    1aafee <dds_dataspace::cache::TopicCaches::upsert_task+0x2ee>
++0002e5  37/05  mov    %r15,%rdi
++0002e8  40/08  call   *0xd8b2a(%rip)        # 283b18 <_DYNAMIC+0x5f8>
++0002ee  46/14  mov    %r14,(%r15)
++0002f1  49/17  xor    %ebx,%ebx
++0002f3  51/19  mov    0x8(%rsp),%rdi
++0002f8  56/24  lock incq (%r14)
++0002fc  60/28  jg     1ab03c <dds_dataspace::cache::TopicCaches::upsert_task+0x33c>
++0002fe  62/30  jmp    1ac33c <dds_dataspace::cache::TopicCaches::upsert_task+0x163c>
++000303  03/03  mov    $0x1,%bl
++000305  05/05  jb     1ab02a <dds_dataspace::cache::TopicCaches::upsert_task+0x32a>
++000307  07/07  cmpq   $0x0,0x50(%r12)
++00030d  13/13  je     1ab016 <dds_dataspace::cache::TopicCaches::upsert_task+0x316>
++00030f  15/15  cmpq   $0x0,0x40(%rsi)
++000314  20/20  je     1ab02a <dds_dataspace::cache::TopicCaches::upsert_task+0x32a>
++000316  22/22  mov    0x10c(%rsi),%eax
++00031c  28/28  cmp    0x11c(%r12),%eax
++000324  36/04  jge    1aaf83 <dds_dataspace::cache::TopicCaches::upsert_task+0x283>
++00032a  42/10  mov    %r12,%r14
++00032d  45/13  mov    0x8(%rsp),%rdi
++000332  50/18  lock incq (%r14)
++000336  54/22  jle    1ac33c <dds_dataspace::cache::TopicCaches::upsert_task+0x163c>
++00033c  60/28  mov    (%r15),%rbp
++00033f  63/31  xor    %ecx,%ecx
++000341  01/01  mov    $0xfffffffffffffffc,%rax
++000348  08/08  lock cmpxchg %rcx,(%rdi)
++00034d  13/13  jne    1ac1a8 <dds_dataspace::cache::TopicCaches::upsert_task+0x14a8>
++000353  19/19  test   %bl,%bl
++000355  21/21  je     1ab061 <dds_dataspace::cache::TopicCaches::upsert_task+0x361>
++000357  23/23  mov    0x48(%rsp),%rdi
++00035c  28/28  call   1b5d00 <core::ptr::drop_in_place<dds_contract::generated::dds_llm_orchestrator::Task>>
++000361  33/01  xor    %ebx,%ebx
++000363  35/03  mov    %rbx,%rax
++000366  38/06  mov    %rbp,%rdx
++000369  41/09  add    $0x278,%rsp
++000370  48/16  pop    %rbx
++000371  49/17  pop    %r12
++000373  51/19  pop    %r13
++000375  53/21  pop    %r14
++000377  55/23  pop    %r15
++000379  57/25  pop    %rbp
++00037a  58/26  ret
++00037b  59/27  mov    $0xfffffffffffffffc,%rax
++000382  02/02  mov    0x8(%rsp),%rdi
++000387  07/07  lock xadd %rax,(%rdi)
++00038c  12/12  cmp    $0x6,%rax
++000390  16/16  mov    0x50(%rsp),%r14
++000395  21/21  je     1ac1c8 <dds_dataspace::cache::TopicCaches::upsert_task+0x14c8>
++00039b  27/27  mov    0x8(%r14),%r12
++00039f  31/31  test   %r12,%r12
++0003a2  34/02  je     1ab16d <dds_dataspace::cache::TopicCaches::upsert_task+0x46d>
++0003a8  40/08  mov    (%r14),%rbx
++0003ab  43/11  xor    %r15d,%r15d
++0003ae  46/14  mov    0xd93db(%rip),%r13        # 284490 <_DYNAMIC+0xf70>
++0003b5  53/21  mov    0xd93e4(%rip),%rbp        # 2844a0 <_DYNAMIC+0xf80>
++0003bc  60/28  nopl   0x0(%rax)
++0003c0  00/00  mov    (%rbx),%rax
++0003c3  03/03  cmp    $0xfffffffffffffff7,%rax
++0003c7  07/07  jbe    1ab0e0 <dds_dataspace::cache::TopicCaches::upsert_task+0x3e0>
++0003c9  09/09  mov    %rbx,%rdi
++0003cc  12/12  call   *%r13
++0003cf  15/15  jmp    1ab0eb <dds_dataspace::cache::TopicCaches::upsert_task+0x3eb>
++0003d1  17/17  data16 data16 data16 data16 data16 cs nopw 0x0(%rax,%rax,1)
++0003e0  32/00  lea    0x4(%rax),%rcx
++0003e4  36/04  lock cmpxchg %rcx,(%rbx)
++0003e9  41/09  jne    1ab0c9 <dds_dataspace::cache::TopicCaches::upsert_task+0x3c9>
++0003eb  43/11  mov    0x20(%rbx),%r14
++0003ef  47/15  mov    $0xfffffffffffffffc,%rax
++0003f6  54/22  lock xadd %rax,(%rbx)
++0003fb  59/27  cmp    $0x6,%rax
++0003ff  63/31  je     1ab10f <dds_dataspace::cache::TopicCaches::upsert_task+0x40f>
++000401  01/01  add    %r14,%r15
++000404  04/04  sub    $0xffffffffffffff80,%rbx
++000408  08/08  dec    %r12
++00040b  11/11  jne    1ab0c0 <dds_dataspace::cache::TopicCaches::upsert_task+0x3c0>
++00040d  13/13  jmp    1ab170 <dds_dataspace::cache::TopicCaches::upsert_task+0x470>
++00040f  15/15  mov    %rbx,%rdi
++000412  18/18  call   *%rbp
++000414  20/20  jmp    1ab101 <dds_dataspace::cache::TopicCaches::upsert_task+0x401>
++000416  22/22  xor    %ecx,%ecx
++000418  24/24  mov    $0xfffffffffffffffc,%rax
++00041f  31/31  mov    0x8(%rsp),%rdi
++000424  36/04  lock cmpxchg %rcx,(%rdi)
++000429  41/09  mov    0x10(%rsp),%r14
++00042e  46/14  mov    0x50(%rsp),%r15
++000433  51/19  jne    1ac1d5 <dds_dataspace::cache::TopicCaches::upsert_task+0x14d5>
++000439  57/25  test   %r14,%r14
++00043c  60/28  je     1ab25d <dds_dataspace::cache::TopicCaches::upsert_task+0x55d>
++000442  02/02  mov    %r14,%rdi
++000445  05/05  call   *0xd85dd(%rip)        # 283728 <malloc@GLIBC_2.2.5>
++00044b  11/11  test   %rax,%rax
++00044e  14/14  je     1ac31c <dds_dataspace::cache::TopicCaches::upsert_task+0x161c>
++000454  20/20  mov    %rax,%rbx
++000457  23/23  mov    %rax,%rdi
++00045a  26/26  mov    0x28(%rsp),%rsi
++00045f  31/31  mov    %r14,%rdx
++000462  34/02  call   *0xd85e0(%rip)        # 283748 <memcpy@GLIBC_2.14>
++000468  40/08  jmp    1ab262 <dds_dataspace::cache::TopicCaches::upsert_task+0x562>
++00046d  45/13  xor    %r15d,%r15d
++000470  48/16  cmp    0x70(%rsp),%r15
++000475  53/21  mov    0x10(%rsp),%r14
++00047a  58/26  mov    0x50(%rsp),%r13
++00047f  63/31  jb     1aae61 <dds_dataspace::cache::TopicCaches::upsert_task+0x161>
++000485  05/05  lea    0x490(%r13),%r14
++00048c  12/12  mov    $0x1,%ecx
++000491  17/17  xor    %eax,%eax
++000493  19/19  lock cmpxchg %ecx,0x490(%r13)
++00049c  28/28  jne    1ac231 <dds_dataspace::cache::TopicCaches::upsert_task+0x1531>
++0004a2  34/02  movabs $0x8000000000000000,%rcx
++0004ac  44/12  mov    0xd8795(%rip),%rax        # 283948 <_DYNAMIC+0x428>
++0004b3  51/19  mov    (%rax),%rax
++0004b6  54/22  dec    %rcx
++0004b9  57/25  mov    %rcx,0x108(%rsp)
++0004c1  01/01  test   %rcx,%rax
++0004c4  04/04  jne    1ac23f <dds_dataspace::cache::TopicCaches::upsert_task+0x153f>
++0004ca  10/10  movl   $0x0,0x1c(%rsp)
++0004d2  18/18  mov    %r14,0xd8(%rsp)
++0004da  26/26  movzbl 0x494(%r13),%eax
++0004e2  34/02  mov    0x480(%r13),%r15
++0004e9  41/09  mov    %r13,%rax
++0004ec  44/12  mov    0x8(%r13),%r13
++0004f0  48/16  test   %r13,%r13
++0004f3  51/19  je     1ab339 <dds_dataspace::cache::TopicCaches::upsert_task+0x639>
++0004f9  57/25  mov    (%rax),%rbx
++0004fc  60/28  xor    %r12d,%r12d
++0004ff  63/31  mov    0xd928a(%rip),%rbp        # 284490 <_DYNAMIC+0xf70>
++000506  06/06  cs nopw 0x0(%rax,%rax,1)
++000510  16/16  mov    (%rbx),%rax
++000513  19/19  cmp    $0xfffffffffffffff7,%rax
++000517  23/23  jbe    1ab220 <dds_dataspace::cache::TopicCaches::upsert_task+0x520>
++000519  25/25  mov    %rbx,%rdi
++00051c  28/28  call   *%rbp
++00051e  30/30  jmp    1ab22b <dds_dataspace::cache::TopicCaches::upsert_task+0x52b>
++000520  32/00  lea    0x4(%rax),%rcx
++000524  36/04  lock cmpxchg %rcx,(%rbx)
++000529  41/09  jne    1ab219 <dds_dataspace::cache::TopicCaches::upsert_task+0x519>
++00052b  43/11  mov    0x20(%rbx),%r14
++00052f  47/15  mov    $0xfffffffffffffffc,%rax
++000536  54/22  lock xadd %rax,(%rbx)
++00053b  59/27  cmp    $0x6,%rax
++00053f  63/31  je     1ab252 <dds_dataspace::cache::TopicCaches::upsert_task+0x552>
++000541  01/01  add    %r14,%r12
++000544  04/04  sub    $0xffffffffffffff80,%rbx
++000548  08/08  dec    %r13
++00054b  11/11  jne    1ab210 <dds_dataspace::cache::TopicCaches::upsert_task+0x510>
++00054d  13/13  jmp    1ab33c <dds_dataspace::cache::TopicCaches::upsert_task+0x63c>
++000552  18/18  mov    %rbx,%rdi
++000555  21/21  call   *0xd9245(%rip)        # 2844a0 <_DYNAMIC+0xf80>
++00055b  27/27  jmp    1ab241 <dds_dataspace::cache::TopicCaches::upsert_task+0x541>
++00055d  29/29  mov    $0x1,%ebx
++000562  34/02  mov    %r15,0x140(%rsp)
++00056a  42/10  mov    0x18(%r15),%rdi
++00056e  46/14  mov    0x28(%r15),%r9
++000572  50/18  mov    0x30(%r15),%rsi
++000576  54/22  mov    0x20(%r15),%rcx
++00057a  58/26  add    %r14,%rcx
++00057d  61/29  movabs $0x5851f42d4c957f2d,%r8
++000587  07/07  imul   %r8,%rcx
++00058b  11/11  cmp    $0x8,%r14
++00058f  15/15  mov    %rbx,0x28(%rsp)
++000594  20/20  jbe    1ab2f0 <dds_dataspace::cache::TopicCaches::upsert_task+0x5f0>
++000596  22/22  cmp    $0x10,%r14
++00059a  26/26  jbe    1ab30c <dds_dataspace::cache::TopicCaches::upsert_task+0x60c>
++00059c  28/28  mov    -0x10(%rbx,%r14,1),%rdx
++0005a1  33/01  xor    %r9,%rdx
++0005a4  36/04  mov    -0x8(%rbx,%r14,1),%rax
++0005a9  41/09  xor    %rsi,%rax
++0005ac  44/12  mul    %rdx
++0005af  47/15  add    %rdi,%rcx
++0005b2  50/18  xor    %rdx,%rcx
++0005b5  53/21  xor    %rax,%rcx
++0005b8  56/24  rol    $0x17,%rcx
++0005bc  60/28  nopl   0x0(%rax)
++0005c0  00/00  mov    (%rbx),%r11
++0005c3  03/03  mov    0x8(%rbx),%rax
++0005c7  07/07  add    $0x10,%rbx
++0005cb  11/11  add    $0xfffffffffffffff0,%r14
++0005cf  15/15  xor    %r9,%r11
++0005d2  18/18  xor    %rsi,%rax
++0005d5  21/21  mul    %r11
++0005d8  24/24  add    %rdi,%rcx
++0005db  27/27  xor    %rdx,%rcx
++0005de  30/30  xor    %rax,%rcx
++0005e1  33/01  rol    $0x17,%rcx
++0005e5  37/05  cmp    $0x10,%r14
++0005e9  41/09  ja     1ab2c0 <dds_dataspace::cache::TopicCaches::upsert_task+0x5c0>
++0005eb  43/11  jmp    1ab442 <dds_dataspace::cache::TopicCaches::upsert_task+0x742>
++0005f0  48/16  cmp    $0x1,%r14
++0005f4  52/20  jbe    1ab328 <dds_dataspace::cache::TopicCaches::upsert_task+0x628>
++0005f6  54/22  cmp    $0x3,%r14
++0005fa  58/26  jbe    1ab41d <dds_dataspace::cache::TopicCaches::upsert_task+0x71d>
++000600  00/00  mov    (%rbx),%edx
++000602  02/02  mov    -0x4(%rbx,%r14,1),%eax
++000607  07/07  jmp    1ab42c <dds_dataspace::cache::TopicCaches::upsert_task+0x72c>
++00060c  12/12  xor    (%rbx),%r9
++00060f  15/15  xor    -0x8(%rbx,%r14,1),%rsi
++000614  20/20  mov    %rsi,%rax
++000617  23/23  mul    %r9
++00061a  26/26  add    %rdi,%rcx
++00061d  29/29  xor    %rdx,%rcx
++000620  32/00  xor    %rax,%rcx
++000623  35/03  jmp    1ab43e <dds_dataspace::cache::TopicCaches::upsert_task+0x73e>
++000628  40/08  jne    1ab428 <dds_dataspace::cache::TopicCaches::upsert_task+0x728>
++00062e  46/14  movzbl (%rbx),%edx
++000631  49/17  mov    %rdx,%rax
++000634  52/20  jmp    1ab42c <dds_dataspace::cache::TopicCaches::upsert_task+0x72c>
++000639  57/25  xor    %r12d,%r12d
++00063c  60/28  cmp    %r15,%r12
++00063f  63/31  jae    1ab39b <dds_dataspace::cache::TopicCaches::upsert_task+0x69b>
++000641  01/01  cmpb   $0x0,0x1c(%rsp)
++000646  06/06  mov    0x10(%rsp),%r14
++00064b  11/11  mov    0x50(%rsp),%r13
++000650  16/16  jne    1ab36a <dds_dataspace::cache::TopicCaches::upsert_task+0x66a>
++000652  18/18  mov    0xd85ef(%rip),%rax        # 283948 <_DYNAMIC+0x428>
++000659  25/25  mov    (%rax),%rax
++00065c  28/28  test   %rax,0x108(%rsp)
++000664  36/04  jne    1ac27e <dds_dataspace::cache::TopicCaches::upsert_task+0x157e>
++00066a  42/10  xor    %eax,%eax
++00066c  44/12  mov    0xd8(%rsp),%rsi
++000674  52/20  xchg   %eax,(%rsi)
++000676  54/22  cmp    $0x2,%eax
++000679  57/25  jne    1aae61 <dds_dataspace::cache::TopicCaches::upsert_task+0x161>
++00067f  63/31  mov    $0xca,%edi
++000684  04/04  mov    $0x81,%edx
++000689  09/09  mov    $0x1,%ecx
++00068e  14/14  xor    %eax,%eax
++000690  16/16  call   *0xd87b2(%rip)        # 283b48 <syscall@GLIBC_2.2.5>
++000696  22/22  jmp    1aae61 <dds_dataspace::cache::TopicCaches::upsert_task+0x161>
++00069b  27/27  mov    $0x1e,%esi
++0006a0  32/00  mov    0x50(%rsp),%rbx
++0006a5  37/05  mov    %rbx,%rdi
++0006a8  40/08  xor    %edx,%edx
++0006aa  42/10  call   *0xd9148(%rip)        # 2844f8 <_DYNAMIC+0xfd8>
++0006b0  48/16  mov    0x8(%rbx),%r13
++0006b4  52/20  test   %r13,%r13
++0006b7  55/23  je     1ab76d <dds_dataspace::cache::TopicCaches::upsert_task+0xa6d>
++0006bd  61/29  mov    (%rbx),%rbx
++0006c0  00/00  xor    %r12d,%r12d
++0006c3  03/03  mov    0xd90c6(%rip),%rbp        # 284490 <_DYNAMIC+0xf70>
++0006ca  10/10  nopw   0x0(%rax,%rax,1)
++0006d0  16/16  mov    (%rbx),%rax
++0006d3  19/19  cmp    $0xfffffffffffffff7,%rax
++0006d7  23/23  jbe    1ab3e0 <dds_dataspace::cache::TopicCaches::upsert_task+0x6e0>
++0006d9  25/25  mov    %rbx,%rdi
++0006dc  28/28  call   *%rbp
++0006de  30/30  jmp    1ab3eb <dds_dataspace::cache::TopicCaches::upsert_task+0x6eb>
++0006e0  32/00  lea    0x4(%rax),%rcx
++0006e4  36/04  lock cmpxchg %rcx,(%rbx)
++0006e9  41/09  jne    1ab3d9 <dds_dataspace::cache::TopicCaches::upsert_task+0x6d9>
++0006eb  43/11  mov    0x20(%rbx),%r14
++0006ef  47/15  mov    $0xfffffffffffffffc,%rax
++0006f6  54/22  lock xadd %rax,(%rbx)
++0006fb  59/27  cmp    $0x6,%rax
++0006ff  63/31  je     1ab412 <dds_dataspace::cache::TopicCaches::upsert_task+0x712>
++000701  01/01  add    %r14,%r12
++000704  04/04  sub    $0xffffffffffffff80,%rbx
++000708  08/08  dec    %r13
++00070b  11/11  jne    1ab3d0 <dds_dataspace::cache::TopicCaches::upsert_task+0x6d0>
++00070d  13/13  jmp    1ab770 <dds_dataspace::cache::TopicCaches::upsert_task+0xa70>
++000712  18/18  mov    %rbx,%rdi
++000715  21/21  call   *0xd9085(%rip)        # 2844a0 <_DYNAMIC+0xf80>
++00071b  27/27  jmp    1ab401 <dds_dataspace::cache::TopicCaches::upsert_task+0x701>
++00071d  29/29  movzwl (%rbx),%edx
++000720  32/00  movzbl -0x1(%rbx,%r14,1),%eax
++000726  38/06  jmp    1ab42c <dds_dataspace::cache::TopicCaches::upsert_task+0x72c>
++000728  40/08  xor    %edx,%edx
++00072a  42/10  xor    %eax,%eax
++00072c  44/12  xor    %r9,%rdx
++00072f  47/15  xor    %rsi,%rax
++000732  50/18  mul    %rdx
++000735  53/21  xor    %rax,%rdx
++000738  56/24  add    %rdi,%rcx
++00073b  59/27  xor    %rdx,%rcx
++00073e  62/30  rol    $0x17,%rcx
++000742  02/02  xor    $0xff,%rcx
++000749  09/09  mov    %rcx,%rax
++00074c  12/12  mul    %r8
++00074f  15/15  mov    %rax,%rcx
++000752  18/18  xor    %rdx,%rcx
++000755  21/21  mov    %rcx,%rax
++000758  24/24  mul    %rdi
++00075b  27/27  mov    %rdx,%r13
++00075e  30/30  xor    %rax,%r13
++000761  33/01  rol    %cl,%r13
++000764  36/04  mov    %r13,%rdx
++000767  39/07  shl    $0x7,%rdx
++00076b  43/11  movzbl 0x10(%r15),%ecx
++000770  48/16  shr    %cl,%rdx
++000773  51/19  mov    (%r15),%rcx
++000776  54/22  shl    $0x7,%rdx
++00077a  58/26  lea    (%rcx,%rdx,1),%r14
++00077e  62/30  mov    $0xfffffffffffffffc,%rsi
++000785  05/05  xor    %eax,%eax
++000787  07/07  lock cmpxchg %rsi,(%rcx,%rdx,1)
++00078d  13/13  jne    1ac1e2 <dds_dataspace::cache::TopicCaches::upsert_task+0x14e2>
++000793  19/19  cmpq   $0x0,0x18(%r14)
++000798  24/24  je     1ac1f0 <dds_dataspace::cache::TopicCaches::upsert_task+0x14f0>
++00079e  30/30  mov    0x8(%r14),%rbx
++0007a2  34/02  mov    %r14,0x70(%rsp)
++0007a7  39/07  mov    0x10(%r14),%r12
++0007ab  43/11  mov    %r13,%rax
++0007ae  46/14  shr    $0x39,%rax
++0007b2  50/18  mov    %rax,0xe8(%rsp)
++0007ba  58/26  movd   %eax,%xmm0
++0007be  62/30  punpcklbw %xmm0,%xmm0
++0007c2  02/02  pshuflw $0x0,%xmm0,%xmm0
++0007c7  07/07  pshufd $0x44,%xmm0,%xmm0
++0007cc  12/12  movdqa %xmm0,0x50(%rsp)
++0007d2  18/18  movq   $0x0,0x8(%rsp)
++0007db  27/27  mov    %r13,0x110(%rsp)
++0007e3  35/03  xor    %esi,%esi
++0007e5  37/05  mov    0x10(%rsp),%r15
++0007ea  42/10  mov    %rsi,0x80(%rsp)
++0007f2  50/18  and    %r12,%r13
++0007f5  53/21  movdqu (%rbx,%r13,1),%xmm0
++0007fb  59/27  movdqa %xmm0,0x30(%rsp)
++000801  01/01  pcmpeqb 0x50(%rsp),%xmm0
++000807  07/07  pmovmskb %xmm0,%r14d
++00080c  12/12  test   %r14d,%r14d
++00080f  15/15  jne    1ab53f <dds_dataspace::cache::TopicCaches::upsert_task+0x83f>
++000811  17/17  mov    $0x1,%eax
++000816  22/22  cmpq   $0x1,0x8(%rsp)
++00081c  28/28  jne    1ab572 <dds_dataspace::cache::TopicCaches::upsert_task+0x872>
++00081e  30/30  mov    0x10(%rsp),%rdx
++000823  35/03  jmp    1ab5a0 <dds_dataspace::cache::TopicCaches::upsert_task+0x8a0>
++000825  37/05  data16 cs nopw 0x0(%rax,%rax,1)
++000830  48/16  lea    -0x1(%r14),%eax
++000834  52/20  and    %r14d,%eax
++000837  55/23  mov    %eax,%r14d
++00083a  58/26  test   %ax,%ax
++00083d  61/29  je     1ab511 <dds_dataspace::cache::TopicCaches::upsert_task+0x811>
++00083f  63/31  tzcnt  %r14d,%eax
++000844  04/04  add    %r13,%rax
++000847  07/07  and    %r12,%rax
++00084a  10/10  shl    $0x5,%rax
++00084e  14/14  mov    %rbx,%rbp
++000851  17/17  sub    %rax,%rbp
++000854  20/20  cmp    %r15,-0x10(%rbp)
++000858  24/24  jne    1ab530 <dds_dataspace::cache::TopicCaches::upsert_task+0x830>
++00085a  26/26  mov    -0x18(%rbp),%rdi
++00085e  30/30  mov    0x28(%rsp),%rsi
++000863  35/03  mov    %r15,%rdx
++000866  38/06  call   *0xd84a4(%rip)        # 283a10 <bcmp@GLIBC_2.2.5>
++00086c  44/12  test   %eax,%eax
++00086e  46/14  jne    1ab530 <dds_dataspace::cache::TopicCaches::upsert_task+0x830>
++000870  48/16  jmp    1ab5d7 <dds_dataspace::cache::TopicCaches::upsert_task+0x8d7>
++000872  50/18  movdqa 0x30(%rsp),%xmm0
++000878  56/24  pmovmskb %xmm0,%ecx
++00087c  60/28  test   %ecx,%ecx
++00087e  62/30  mov    0x10(%rsp),%rdx
++000883  03/03  je     1ab596 <dds_dataspace::cache::TopicCaches::upsert_task+0x896>
++000885  05/05  tzcnt  %ecx,%ecx
++000889  09/09  add    %r13,%rcx
++00088c  12/12  and    %r12,%rcx
++00088f  15/15  mov    %rcx,0x20(%rsp)
++000894  20/20  jmp    1ab5a0 <dds_dataspace::cache::TopicCaches::upsert_task+0x8a0>
++000896  22/22  xor    %eax,%eax
++000898  24/24  nopl   0x0(%rax,%rax,1)
++0008a0  32/00  mov    0x80(%rsp),%rsi
++0008a8  40/08  pcmpeqd %xmm0,%xmm0
++0008ac  44/12  movdqa 0x30(%rsp),%xmm1
++0008b2  50/18  pcmpeqb %xmm0,%xmm1
++0008b6  54/22  pmovmskb %xmm1,%ecx
++0008ba  58/26  test   %ecx,%ecx
++0008bc  60/28  jne    1ab724 <dds_dataspace::cache::TopicCaches::upsert_task+0xa24>
++0008c2  02/02  add    %rsi,%r13
++0008c5  05/05  add    $0x10,%r13
++0008c9  09/09  add    $0x10,%rsi
++0008cd  13/13  mov    %rax,0x8(%rsp)
++0008d2  18/18  jmp    1ab4ea <dds_dataspace::cache::TopicCaches::upsert_task+0x7ea>
++0008d7  23/23  mov    0x70(%rsp),%rcx
++0008dc  28/28  mov    %r15,%r12
++0008df  31/31  mov    0x48(%rsp),%r14
++0008e4  36/04  mov    0x28(%rsp),%rax
++0008e9  41/09  mov    %r15,%r13
++0008ec  44/12  mov    %r15,0xa0(%rsp)
++0008f4  52/20  mov    %rax,0xa8(%rsp)
++0008fc  60/28  mov    %r12,0xb0(%rsp)
++000904  04/04  mov    %rcx,0xb8(%rsp)
++00090c  12/12  mov    %rbp,0xc0(%rsp)
++000914  20/20  mov    -0x8(%rbp),%r15
++000918  24/24  mov    0x124(%r15),%eax
++00091f  31/31  cmp    %eax,0x114(%r14)
++000926  38/06  jbe    1ab6b1 <dds_dataspace::cache::TopicCaches::upsert_task+0x9b1>
++00092c  44/12  lea    0x150(%rsp),%rbx
++000934  52/20  mov    $0x120,%edx
++000939  57/25  mov    %rbx,%rdi
++00093c  60/28  mov    %r14,%rsi
++00093f  63/31  call   *0xd8103(%rip)        # 283748 <memcpy@GLIBC_2.14>
++000945  05/05  movq   $0x1,0x140(%rsp)
++000951  17/17  movq   $0x1,0x148(%rsp)
++00095d  29/29  mov    $0x130,%edi
++000962  34/02  call   *0xd80c0(%rip)        # 283728 <malloc@GLIBC_2.2.5>
++000968  40/08  test   %rax,%rax
++00096b  43/11  je     1ac21c <dds_dataspace::cache::TopicCaches::upsert_task+0x151c>
++000971  49/17  mov    %rax,%r12
++000974  52/20  add    $0xfffffffffffffff8,%rbp
++000978  56/24  lea    0x140(%rsp),%rsi
++000980  00/00  mov    $0x130,%edx
++000985  05/05  mov    %rax,%rdi
++000988  08/08  call   *0xd80ba(%rip)        # 283748 <memcpy@GLIBC_2.14>
++00098e  14/14  lock decq (%r15)
++000992  18/18  jne    1ab69d <dds_dataspace::cache::TopicCaches::upsert_task+0x99d>
++000994  20/20  mov    %rbp,%rdi
++000997  23/23  call   *0xd847b(%rip)        # 283b18 <_DYNAMIC+0x5f8>
++00099d  29/29  mov    %r12,0x0(%rbp)
++0009a1  33/01  mov    0xc0(%rsp),%rbp
++0009a9  41/09  mov    -0x8(%rbp),%r15
++0009ad  45/13  xor    %ebx,%ebx
++0009af  47/15  jmp    1ab6d7 <dds_dataspace::cache::TopicCaches::upsert_task+0x9d7>
++0009b1  49/17  mov    $0x1,%bl
++0009b3  51/19  jb     1ab6d7 <dds_dataspace::cache::TopicCaches::upsert_task+0x9d7>
++0009b5  53/21  cmpq   $0x0,0x50(%r15)
++0009ba  58/26  je     1ab6c3 <dds_dataspace::cache::TopicCaches::upsert_task+0x9c3>
++0009bc  60/28  cmpq   $0x0,0x40(%r14)
++0009c1  01/01  je     1ab6d7 <dds_dataspace::cache::TopicCaches::upsert_task+0x9d7>
++0009c3  03/03  mov    0x10c(%r14),%eax
++0009ca  10/10  cmp    0x11c(%r15),%eax
++0009d1  17/17  jge    1ab62c <dds_dataspace::cache::TopicCaches::upsert_task+0x92c>
++0009d7  23/23  lock incq (%r15)
++0009db  27/27  jle    1ac33c <dds_dataspace::cache::TopicCaches::upsert_task+0x163c>
++0009e1  33/01  mov    -0x8(%rbp),%rbp
++0009e5  37/05  mov    0xb8(%rsp),%rdi
++0009ed  45/13  xor    %ecx,%ecx
++0009ef  47/15  mov    $0xfffffffffffffffc,%rax
++0009f6  54/22  lock cmpxchg %rcx,(%rdi)
++0009fb  59/27  jne    1ac211 <dds_dataspace::cache::TopicCaches::upsert_task+0x1511>
++000a01  01/01  test   %r13,%r13
++000a04  04/04  je     1ab714 <dds_dataspace::cache::TopicCaches::upsert_task+0xa14>
++000a06  06/06  mov    0xa8(%rsp),%rdi
++000a0e  14/14  call   *0xd8024(%rip)        # 283738 <free@GLIBC_2.2.5>
++000a14  20/20  test   %bl,%bl
++000a16  22/22  je     1ab061 <dds_dataspace::cache::TopicCaches::upsert_task+0x361>
++000a1c  28/28  mov    %r14,%rdi
++000a1f  31/31  jmp    1ab05c <dds_dataspace::cache::TopicCaches::upsert_task+0x35c>
++000a24  36/04  mov    0x20(%rsp),%rbp
++000a29  41/09  cmpb   $0x0,(%rbx,%rbp,1)
++000a2d  45/13  js     1ab73b <dds_dataspace::cache::TopicCaches::upsert_task+0xa3b>
++000a2f  47/15  movdqa (%rbx),%xmm0
++000a33  51/19  pmovmskb %xmm0,%eax
++000a37  55/23  tzcnt  %eax,%ebp
++000a3b  59/27  mov    %rdx,%rax
++000a3e  62/30  neg    %rax
++000a41  01/01  mov    0x48(%rsp),%r14
++000a46  06/06  mov    0x70(%rsp),%r12
++000a4b  11/11  mov    0x110(%rsp),%rcx
++000a53  19/19  jno    1abdb2 <dds_dataspace::cache::TopicCaches::upsert_task+0x10b2>
++000a59  25/25  mov    0x28(%rsp),%r15
++000a5e  30/30  movabs $0x8000000000000000,%rax
++000a68  40/08  jmp    1ab5e9 <dds_dataspace::cache::TopicCaches::upsert_task+0x8e9>
++000a6d  45/13  xor    %r12d,%r12d
++000a70  48/16  mov    $0x1,%bl
++000a72  50/18  cmp    %r15,%r12
++000a75  53/21  jae    1ab786 <dds_dataspace::cache::TopicCaches::upsert_task+0xa86>
++000a77  55/23  mov    0x10(%rsp),%r14
++000a7c  60/28  mov    0x50(%rsp),%r13
++000a81  01/01  jmp    1abf3f <dds_dataspace::cache::TopicCaches::upsert_task+0x123f>
++000a86  06/06  lea    0xf0(%rsp),%rbp
++000a8e  14/14  xor    %ecx,%ecx
++000a90  16/16  mov    0x10(%rsp),%r14
++000a95  21/21  mov    0x50(%rsp),%r13
++000a9a  26/26  jmp    1ab7ae <dds_dataspace::cache::TopicCaches::upsert_task+0xaae>
++000a9c  28/28  mov    0xe8(%rsp),%rcx
++000aa4  36/04  cmp    $0x40,%rcx
++000aa8  40/08  je     1abdab <dds_dataspace::cache::TopicCaches::upsert_task+0x10ab>
++000aae  46/14  inc    %rcx
++000ab1  49/17  mov    %rcx,0xe8(%rsp)
++000ab9  57/25  mov    %r13,0x140(%rsp)
++000ac1  01/01  lea    0x148(%rsp),%rax
++000ac9  09/09  pxor   %xmm0,%xmm0
++000acd  13/13  movdqu %xmm0,(%rax)
++000ad1  17/17  movabs $0x8000000000000000,%rax
++000adb  27/27  mov    %rax,0x20(%rsp)
++000ae0  32/00  mov    %rbp,%rdi
++000ae3  35/03  lea    0x140(%rsp),%rsi
++000aeb  43/11  call   1b8b10 <<dashmap::iter::Iter<K,V,S,M> as core::iter::traits::iterator::Iterator>::next>
++000af0  48/16  cmpq   $0x0,0xf0(%rsp)
++000af9  57/25  je     1ab940 <dds_dataspace::cache::TopicCaches::upsert_task+0xc40>
++000aff  63/31  mov    0x100(%rsp),%rax
++000b07  07/07  mov    %rax,0xb0(%rsp)
++000b0f  15/15  movdqu 0xf0(%rsp),%xmm0
++000b18  24/24  movdqa %xmm0,0xa0(%rsp)
++000b21  33/01  mov    (%rax),%r12
++000b24  36/04  mov    0x11c(%r12),%eax
++000b2c  44/12  add    $0xfffffffd,%eax
++000b2f  47/15  cmp    $0x2,%eax
++000b32  50/18  jb     1ab852 <dds_dataspace::cache::TopicCaches::upsert_task+0xb52>
++000b34  52/20  mov    0xa0(%rsp),%rax
++000b3c  60/28  lock decq (%rax)
++000b40  00/00  jne    1ab7e0 <dds_dataspace::cache::TopicCaches::upsert_task+0xae0>
++000b42  02/02  lea    0xa0(%rsp),%rdi
++000b4a  10/10  call   *0xd8c68(%rip)        # 2844b8 <_DYNAMIC+0xf98>
++000b50  16/16  jmp    1ab7e0 <dds_dataspace::cache::TopicCaches::upsert_task+0xae0>
++000b52  18/18  movabs $0x8000000000000000,%rax
++000b5c  28/28  cmp    %rax,0x20(%rsp)
++000b61  33/01  je     1ab898 <dds_dataspace::cache::TopicCaches::upsert_task+0xb98>
++000b63  35/03  xor    %eax,%eax
++000b65  37/05  mov    0x9c(%rsp),%ecx
++000b6c  44/12  cmp    %ecx,0x124(%r12)
++000b74  52/20  setb   %al
++000b77  55/23  xor    %ecx,%ecx
++000b79  57/25  mov    0xe0(%rsp),%rdx
++000b81  01/01  cmp    %rdx,0xd0(%r12)
++000b89  09/09  setb   %cl
++000b8c  12/12  cmove  %eax,%ecx
++000b8f  15/15  cmp    $0x1,%cl
++000b92  18/18  jne    1ab91b <dds_dataspace::cache::TopicCaches::upsert_task+0xc1b>
++000b98  24/24  mov    %rbx,0x8(%rsp)
++000b9d  29/29  mov    0x20(%r12),%r15
++000ba2  34/02  test   %r15,%r15
++000ba5  37/05  je     1ab8da <dds_dataspace::cache::TopicCaches::upsert_task+0xbda>
++000ba7  39/07  mov    0x18(%r12),%rbp
++000bac  44/12  mov    %r15,%rdi
++000baf  47/15  call   *0xd7e73(%rip)        # 283728 <malloc@GLIBC_2.2.5>
++000bb5  53/21  test   %rax,%rax
++000bb8  56/24  je     1ac30c <dds_dataspace::cache::TopicCaches::upsert_task+0x160c>
++000bbe  62/30  mov    %rax,%rbx
++000bc1  01/01  mov    %rax,%rdi
++000bc4  04/04  mov    %rbp,%rsi
++000bc7  07/07  mov    %r15,%rdx
++000bca  10/10  call   *0xd7e78(%rip)        # 283748 <memcpy@GLIBC_2.14>
++000bd0  16/16  lea    0xf0(%rsp),%rbp
++000bd8  24/24  jmp    1ab8df <dds_dataspace::cache::TopicCaches::upsert_task+0xbdf>
++000bda  26/26  mov    $0x1,%ebx
++000bdf  31/31  mov    0xd0(%r12),%rax
++000be7  39/07  mov    %rax,0xe0(%rsp)
++000bef  47/15  mov    0x124(%r12),%eax
++000bf7  55/23  mov    %eax,0x9c(%rsp)
++000bfe  62/30  mov    0x20(%rsp),%rax
++000c03  03/03  shl    $1,%rax
++000c06  06/06  test   %rax,%rax
++000c09  09/09  je     1ab916 <dds_dataspace::cache::TopicCaches::upsert_task+0xc16>
++000c0b  11/11  mov    0x8(%rsp),%rdi
++000c10  16/16  call   *0xd7e22(%rip)        # 283738 <free@GLIBC_2.2.5>
++000c16  22/22  mov    %r15,0x20(%rsp)
++000c1b  27/27  mov    0xa0(%rsp),%rax
++000c23  35/03  lock decq (%rax)
++000c27  39/07  jne    1ab7e0 <dds_dataspace::cache::TopicCaches::upsert_task+0xae0>
++000c2d  45/13  lea    0xa0(%rsp),%rdi
++000c35  53/21  call   *0xd8b7d(%rip)        # 2844b8 <_DYNAMIC+0xf98>
++000c3b  59/27  jmp    1ab7e0 <dds_dataspace::cache::TopicCaches::upsert_task+0xae0>
++000c40  00/00  mov    0x150(%rsp),%rax
++000c48  08/08  test   %rax,%rax
++000c4b  11/11  mov    %rbx,0x8(%rsp)
++000c50  16/16  je     1ab966 <dds_dataspace::cache::TopicCaches::upsert_task+0xc66>
++000c52  18/18  lock decq (%rax)
++000c56  22/22  jne    1ab966 <dds_dataspace::cache::TopicCaches::upsert_task+0xc66>
++000c58  24/24  lea    0x150(%rsp),%rdi
++000c60  32/00  call   *0xd8b52(%rip)        # 2844b8 <_DYNAMIC+0xf98>
++000c66  38/06  movabs $0x8000000000000000,%rax
++000c70  48/16  cmp    %rax,0x20(%rsp)
++000c75  53/21  je     1abdab <dds_dataspace::cache::TopicCaches::upsert_task+0x10ab>
++000c7b  59/27  test   %r15,%r15
++000c7e  62/30  je     1ab9a8 <dds_dataspace::cache::TopicCaches::upsert_task+0xca8>
++000c80  00/00  mov    %r15,%rdi
++000c83  03/03  call   *0xd7d9f(%rip)        # 283728 <malloc@GLIBC_2.2.5>
++000c89  09/09  test   %rax,%rax
++000c8c  12/12  je     1ac2fc <dds_dataspace::cache::TopicCaches::upsert_task+0x15fc>
++000c92  18/18  mov    %rax,0x60(%rsp)
++000c97  23/23  mov    %rax,%rdi
++000c9a  26/26  mov    %rbx,%rsi
++000c9d  29/29  mov    %r15,%rdx
++000ca0  32/00  call   *0xd7da2(%rip)        # 283748 <memcpy@GLIBC_2.14>
++000ca6  38/06  jmp    1ab9b2 <dds_dataspace::cache::TopicCaches::upsert_task+0xcb2>
++000ca8  40/08  mov    $0x1,%eax
++000cad  45/13  mov    %rax,0x60(%rsp)
++000cb2  50/18  mov    %r13,%rdi
++000cb5  53/21  mov    %rbx,%rsi
++000cb8  56/24  mov    %r15,0x30(%rsp)
++000cbd  61/29  mov    %r15,%rdx
++000cc0  00/00  call   1b8120 <dashmap::DashMap<K,V,S>::hash_u64>
++000cc5  05/05  mov    %rax,%rbx
++000cc8  08/08  mov    %rax,%rdx
++000ccb  11/11  shl    $0x7,%rdx
++000ccf  15/15  movzbl 0x10(%r13),%ecx
++000cd4  20/20  shr    %cl,%rdx
++000cd7  23/23  mov    0x0(%r13),%rcx
++000cdb  27/27  shl    $0x7,%rdx
++000cdf  31/31  lea    (%rcx,%rdx,1),%r15
++000ce3  35/03  xor    %eax,%eax
++000ce5  37/05  mov    $0xfffffffffffffffc,%rsi
++000cec  44/12  lock cmpxchg %rsi,(%rcx,%rdx,1)
++000cf2  50/18  jne    1abd87 <dds_dataspace::cache::TopicCaches::upsert_task+0x1087>
++000cf8  56/24  mov    %rbx,%rax
++000cfb  59/27  shr    $0x39,%rax
++000cff  63/31  mov    0x8(%r15),%rsi
++000d03  03/03  mov    %r15,0x68(%rsp)
++000d08  08/08  mov    0x10(%r15),%r13
++000d0c  12/12  movd   %eax,%xmm0
++000d10  16/16  punpcklbw %xmm0,%xmm0
++000d14  20/20  pshuflw $0x0,%xmm0,%xmm0
++000d19  25/25  pshufd $0x44,%xmm0,%xmm0
++000d1e  30/30  movdqa %xmm0,0x110(%rsp)
++000d27  39/07  xor    %ebp,%ebp
++000d29  41/09  and    %r13,%rbx
++000d2c  44/12  movdqu (%rsi,%rbx,1),%xmm0
++000d31  49/17  movdqa %xmm0,0x70(%rsp)
++000d37  55/23  pcmpeqb 0x110(%rsp),%xmm0
++000d40  00/00  pmovmskb %xmm0,%r12d
++000d45  05/05  test   %r12d,%r12d
++000d48  08/08  jne    1aba90 <dds_dataspace::cache::TopicCaches::upsert_task+0xd90>
++000d4a  10/10  pcmpeqd %xmm0,%xmm0
++000d4e  14/14  movdqa 0x70(%rsp),%xmm1
++000d54  20/20  pcmpeqb %xmm0,%xmm1
++000d58  24/24  pmovmskb %xmm1,%eax
++000d5c  28/28  test   %eax,%eax
++000d5e  30/30  jne    1abd2b <dds_dataspace::cache::TopicCaches::upsert_task+0x102b>
++000d64  36/04  add    %rbp,%rbx
++000d67  39/07  add    $0x10,%rbx
++000d6b  43/11  add    $0x10,%rbp
++000d6f  47/15  jmp    1aba29 <dds_dataspace::cache::TopicCaches::upsert_task+0xd29>
++000d71  49/17  data16 data16 data16 data16 data16 cs nopw 0x0(%rax,%rax,1)
++000d80  00/00  lea    -0x1(%r12),%eax
++000d85  05/05  and    %r12d,%eax
++000d88  08/08  mov    %eax,%r12d
++000d8b  11/11  test   %ax,%ax
++000d8e  14/14  je     1aba4a <dds_dataspace::cache::TopicCaches::upsert_task+0xd4a>
++000d90  16/16  tzcnt  %r12d,%eax
++000d95  21/21  add    %rbx,%rax
++000d98  24/24  and    %r13,%rax
++000d9b  27/27  shl    $0x5,%rax
++000d9f  31/31  mov    %rsi,%r8
++000da2  34/02  sub    %rax,%r8
++000da5  37/05  mov    0x30(%rsp),%rax
++000daa  42/10  cmp    -0x10(%r8),%rax
++000dae  46/14  jne    1aba80 <dds_dataspace::cache::TopicCaches::upsert_task+0xd80>
++000db0  48/16  mov    %r14,%r15
++000db3  51/19  mov    %rbx,%r14
++000db6  54/22  mov    %rsi,%rbx
++000db9  57/25  mov    -0x18(%r8),%rsi
++000dbd  61/29  mov    0x8(%rsp),%rdi
++000dc2  02/02  mov    %r8,0x80(%rsp)
++000dca  10/10  mov    0x30(%rsp),%rdx
++000dcf  15/15  call   *0xd7f3b(%rip)        # 283a10 <bcmp@GLIBC_2.2.5>
++000dd5  21/21  mov    %rbx,%rsi
++000dd8  24/24  mov    %r14,%rbx
++000ddb  27/27  mov    %r15,%r14
++000dde  30/30  mov    0x80(%rsp),%rdi
++000de6  38/06  test   %eax,%eax
++000de8  40/08  jne    1aba80 <dds_dataspace::cache::TopicCaches::upsert_task+0xd80>
++000dea  42/10  mov    -0x8(%rdi),%r14
++000dee  46/14  mov    0x11c(%r14),%eax
++000df5  53/21  add    $0xfffffffd,%eax
++000df8  56/24  cmp    $0x1,%eax
++000dfb  59/27  ja     1abbb2 <dds_dataspace::cache::TopicCaches::upsert_task+0xeb2>
++000e01  01/01  mov    0x20(%r14),%r15
++000e05  05/05  test   %r15,%r15
++000e08  08/08  mov    0x50(%rsp),%r13
++000e0d  13/13  je     1abcee <dds_dataspace::cache::TopicCaches::upsert_task+0xfee>
++000e13  19/19  mov    0x18(%r14),%rbx
++000e17  23/23  mov    %r15,%rdi
++000e1a  26/26  call   *0xd7c08(%rip)        # 283728 <malloc@GLIBC_2.2.5>
++000e20  32/00  test   %rax,%rax
++000e23  35/03  lea    0xf0(%rsp),%rbp
++000e2b  43/11  mov    0xe0(%rsp),%r12
++000e33  51/19  je     1ac32e <dds_dataspace::cache::TopicCaches::upsert_task+0x162e>
++000e39  57/25  mov    %rax,0x70(%rsp)
++000e3e  62/30  mov    %rax,%rdi
++000e41  01/01  mov    %rbx,%rsi
++000e44  04/04  mov    %r15,%rdx
++000e47  07/07  call   *0xd7bfb(%rip)        # 283748 <memcpy@GLIBC_2.14>
++000e4d  13/13  xor    %ebx,%ebx
++000e4f  15/15  cmp    %r12,0xd0(%r14)
++000e56  22/22  jne    1abd17 <dds_dataspace::cache::TopicCaches::upsert_task+0x1017>
++000e5c  28/28  mov    0x9c(%rsp),%eax
++000e63  35/03  cmp    %eax,0x124(%r14)
++000e6a  42/10  mov    0x68(%rsp),%r12
++000e6f  47/15  mov    0x70(%rsp),%rdi
++000e74  52/20  jne    1abd7d <dds_dataspace::cache::TopicCaches::upsert_task+0x107d>
++000e7a  58/26  cmp    0x30(%rsp),%r15
++000e7f  63/31  mov    0x10(%rsp),%r14
++000e84  04/04  jne    1abba5 <dds_dataspace::cache::TopicCaches::upsert_task+0xea5>
++000e86  06/06  mov    0x70(%rsp),%rdi
++000e8b  11/11  mov    0x60(%rsp),%rsi
++000e90  16/16  mov    0x30(%rsp),%rdx
++000e95  21/21  call   *0xd7e75(%rip)        # 283a10 <bcmp@GLIBC_2.2.5>
++000e9b  27/27  mov    0x70(%rsp),%rdi
++000ea0  32/00  test   %eax,%eax
++000ea2  34/02  sete   %bl
++000ea5  37/05  test   %r15,%r15
++000ea8  40/08  je     1abbcb <dds_dataspace::cache::TopicCaches::upsert_task+0xecb>
++000eaa  42/10  call   *0xd7b88(%rip)        # 283738 <free@GLIBC_2.2.5>
++000eb0  48/16  jmp    1abbcb <dds_dataspace::cache::TopicCaches::upsert_task+0xecb>
++000eb2  50/18  xor    %ebx,%ebx
++000eb4  52/20  mov    0x10(%rsp),%r14
++000eb9  57/25  mov    0x50(%rsp),%r13
++000ebe  62/30  lea    0xf0(%rsp),%rbp
++000ec6  06/06  mov    0x68(%rsp),%r12
++000ecb  11/11  cmpq   $0x0,0x30(%rsp)
++000ed1  17/17  je     1abbde <dds_dataspace::cache::TopicCaches::upsert_task+0xede>
++000ed3  19/19  mov    0x60(%rsp),%rdi
++000ed8  24/24  call   *0xd7b5a(%rip)        # 283738 <free@GLIBC_2.2.5>
++000ede  30/30  test   %bl,%bl
++000ee0  32/00  je     1abc8b <dds_dataspace::cache::TopicCaches::upsert_task+0xf8b>
++000ee6  38/06  mov    0x8(%r12),%rax
++000eeb  43/11  mov    %rax,%rcx
++000eee  46/14  sub    0x80(%rsp),%rcx
++000ef6  54/22  sar    $0x5,%rcx
++000efa  58/26  lea    -0x10(%rcx),%rdx
++000efe  62/30  and    0x10(%r12),%rdx
++000f03  03/03  movdqu (%rax,%rdx,1),%xmm0
++000f08  08/08  pcmpeqd %xmm1,%xmm1
++000f0c  12/12  pcmpeqb %xmm1,%xmm0
++000f10  16/16  pmovmskb %xmm0,%esi
++000f14  20/20  movdqu (%rax,%rcx,1),%xmm0
++000f19  25/25  pcmpeqb %xmm1,%xmm0
++000f1d  29/29  pmovmskb %xmm0,%edi
++000f21  33/01  mov    $0x1f,%r8w
++000f26  38/06  bsr    %si,%r8w
++000f2b  43/11  xor    $0xf,%r8d
++000f2f  47/15  or     $0x10000,%edi
++000f35  53/21  tzcnt  %edi,%edi
++000f39  57/25  add    %r8d,%edi
++000f3c  60/28  mov    $0x80,%sil
++000f3f  63/31  cmp    $0xf,%di
++000f43  03/03  ja     1abc4d <dds_dataspace::cache::TopicCaches::upsert_task+0xf4d>
++000f45  05/05  incq   0x18(%r12)
++000f4a  10/10  mov    $0xff,%sil
++000f4d  13/13  mov    %sil,(%rax,%rcx,1)
++000f51  17/17  mov    %sil,0x10(%rax,%rdx,1)
++000f56  22/22  decq   0x20(%r12)
++000f5b  27/27  mov    0x80(%rsp),%rcx
++000f63  35/03  mov    -0x10(%rcx),%rax
++000f67  39/07  mov    %rax,0x150(%rsp)
++000f6f  47/15  movdqu -0x20(%rcx),%xmm0
++000f74  52/20  movdqa %xmm0,0x140(%rsp)
++000f7d  61/29  mov    -0x8(%rcx),%rbx
++000f81  01/01  mov    %rbx,0x158(%rsp)
++000f89  09/09  jmp    1abc9d <dds_dataspace::cache::TopicCaches::upsert_task+0xf9d>
++000f8b  11/11  movabs $0x8000000000000000,%rax
++000f95  21/21  mov    %rax,0x140(%rsp)
++000f9d  29/29  mov    $0xfffffffffffffffc,%rax
++000fa4  36/04  xor    %ecx,%ecx
++000fa6  38/06  lock cmpxchg %rcx,(%r12)
++000fac  44/12  mov    0x30(%rsp),%r15
++000fb1  49/17  jne    1abd95 <dds_dataspace::cache::TopicCaches::upsert_task+0x1095>
++000fb7  55/23  mov    0x140(%rsp),%rax
++000fbf  63/31  movabs $0x8000000000000000,%rcx
++000fc9  09/09  cmp    %rcx,%rax
++000fcc  12/12  jne    1abeea <dds_dataspace::cache::TopicCaches::upsert_task+0x11ea>
++000fd2  18/18  cmpq   $0x0,0x20(%rsp)
++000fd8  24/24  je     1ab79c <dds_dataspace::cache::TopicCaches::upsert_task+0xa9c>
++000fde  30/30  mov    0x8(%rsp),%rdi
++000fe3  35/03  call   *0xd7a4f(%rip)        # 283738 <free@GLIBC_2.2.5>
++000fe9  41/09  jmp    1ab79c <dds_dataspace::cache::TopicCaches::upsert_task+0xa9c>
++000fee  46/14  mov    $0x1,%eax
++000ff3  51/19  mov    %rax,0x70(%rsp)
++000ff8  56/24  lea    0xf0(%rsp),%rbp
++001000  00/00  mov    0xe0(%rsp),%r12
++001008  08/08  xor    %ebx,%ebx
++00100a  10/10  cmp    %r12,0xd0(%r14)
++001011  17/17  je     1abb5c <dds_dataspace::cache::TopicCaches::upsert_task+0xe5c>
++001017  23/23  mov    0x10(%rsp),%r14
++00101c  28/28  mov    0x68(%rsp),%r12
++001021  33/01  mov    0x70(%rsp),%rdi
++001026  38/06  jmp    1abba5 <dds_dataspace::cache::TopicCaches::upsert_task+0xea5>
++00102b  43/11  movabs $0x8000000000000000,%rbp
++001035  53/21  mov    %rbp,0x140(%rsp)
++00103d  61/29  mov    $0xfffffffffffffffc,%rax
++001044  04/04  xor    %ecx,%ecx
++001046  06/06  mov    0x68(%rsp),%rdi
++00104b  11/11  lock cmpxchg %rcx,(%rdi)
++001050  16/16  jne    1abda3 <dds_dataspace::cache::TopicCaches::upsert_task+0x10a3>
++001052  18/18  mov    0x30(%rsp),%r15
++001057  23/23  test   %r15,%r15
++00105a  26/26  mov    0x50(%rsp),%r13
++00105f  31/31  lea    0xf0(%rsp),%rbp
++001067  39/07  je     1abcb7 <dds_dataspace::cache::TopicCaches::upsert_task+0xfb7>
++00106d  45/13  mov    0x60(%rsp),%rdi
++001072  50/18  call   *0xd79c0(%rip)        # 283738 <free@GLIBC_2.2.5>
++001078  56/24  jmp    1abcb7 <dds_dataspace::cache::TopicCaches::upsert_task+0xfb7>
++00107d  61/29  mov    0x10(%rsp),%r14
++001082  02/02  jmp    1abba5 <dds_dataspace::cache::TopicCaches::upsert_task+0xea5>
++001087  07/07  mov    %r15,%rdi
++00108a  10/10  call   *0xd8718(%rip)        # 2844a8 <_DYNAMIC+0xf88>
++001090  16/16  jmp    1ab9f8 <dds_dataspace::cache::TopicCaches::upsert_task+0xcf8>
++001095  21/21  mov    %r12,%rdi
++001098  24/24  call   *0xd8712(%rip)        # 2844b0 <_DYNAMIC+0xf90>
++00109e  30/30  jmp    1abcb7 <dds_dataspace::cache::TopicCaches::upsert_task+0xfb7>
++0010a3  35/03  call   *0xd8707(%rip)        # 2844b0 <_DYNAMIC+0xf90>
++0010a9  41/09  jmp    1abd52 <dds_dataspace::cache::TopicCaches::upsert_task+0x1052>
++0010ab  43/11  xor    %ebx,%ebx
++0010ad  45/13  jmp    1abf3f <dds_dataspace::cache::TopicCaches::upsert_task+0x123f>
++0010b2  50/18  mov    0x28(%rsp),%rax
++0010b7  55/23  mov    %rax,0xa8(%rsp)
++0010bf  63/31  mov    %rdx,0xb0(%rsp)
++0010c7  07/07  mov    %rdx,0xa0(%rsp)
++0010cf  15/15  mov    %r12,0xb8(%rsp)
++0010d7  23/23  mov    %rcx,0xc0(%rsp)
++0010df  31/31  mov    %rbp,0xc8(%rsp)
++0010e7  39/07  lea    0x150(%rsp),%rbx
++0010ef  47/15  mov    $0x120,%edx
++0010f4  52/20  mov    %rbx,%rdi
++0010f7  55/23  mov    %r14,%rsi
++0010fa  58/26  mov    %rbp,%r14
++0010fd  61/29  call   *0xd7945(%rip)        # 283748 <memcpy@GLIBC_2.14>
++001103  03/03  movq   $0x1,0x140(%rsp)
++00110f  15/15  movq   $0x1,0x148(%rsp)
++00111b  27/27  mov    $0x130,%edi
++001120  32/00  call   *0xd7902(%rip)        # 283728 <malloc@GLIBC_2.2.5>
++001126  38/06  test   %rax,%rax
++001129  41/09  je     1ac2ce <dds_dataspace::cache::TopicCaches::upsert_task+0x15ce>
++00112f  47/15  mov    %rax,%rbp
++001132  50/18  lea    0x140(%rsp),%rsi
++00113a  58/26  mov    $0x130,%edx
++00113f  63/31  mov    %rax,%rdi
++001142  02/02  call   *0xd7900(%rip)        # 283748 <memcpy@GLIBC_2.14>
++001148  08/08  mov    0x8(%r12),%rax
++00114d  13/13  movzbl (%rax,%r14,1),%ecx
++001152  18/18  and    $0x1,%ecx
++001155  21/21  lea    -0x10(%r14),%rdx
++001159  25/25  and    0x10(%r12),%rdx
++00115e  30/30  mov    0xe8(%rsp),%rsi
++001166  38/06  mov    %sil,(%rax,%r14,1)
++00116a  42/10  mov    %sil,0x10(%rax,%rdx,1)
++00116f  47/15  movdqu 0x18(%r12),%xmm0
++001176  54/22  movd   %ecx,%xmm1
++00117a  58/26  shufpd $0x2,-0x191553(%rip),%xmm1        # 1a930 <anon.2a5f8e78bb1fb0dc230811a27a93f313.12.llvm.11179027299630166424+0x226>
++001183  03/03  psubq  %xmm1,%xmm0
++001187  07/07  movdqu %xmm0,0x18(%r12)
++00118e  14/14  shl    $0x5,%r14
++001192  18/18  mov    %rax,%rcx
++001195  21/21  sub    %r14,%rcx
++001198  24/24  mov    0xb0(%rsp),%rdx
++0011a0  32/00  mov    %rdx,-0x10(%rcx)
++0011a4  36/04  movdqu 0xa0(%rsp),%xmm0
++0011ad  45/13  movdqu %xmm0,-0x20(%rcx)
++0011b2  50/18  neg    %r14
++0011b5  53/21  mov    %rbp,-0x8(%rax,%r14,1)
++0011ba  58/26  lock incq 0x0(%rbp)
++0011bf  63/31  jle    1ac33c <dds_dataspace::cache::TopicCaches::upsert_task+0x163c>
++0011c5  05/05  xor    %ebx,%ebx
++0011c7  07/07  mov    $0xfffffffffffffffc,%rax
++0011ce  14/14  lock cmpxchg %rbx,(%r12)
++0011d4  20/20  je     1ab063 <dds_dataspace::cache::TopicCaches::upsert_task+0x363>
++0011da  26/26  xor    %ebx,%ebx
++0011dc  28/28  mov    %r12,%rdi
++0011df  31/31  call   *0xd85cb(%rip)        # 2844b0 <_DYNAMIC+0xf90>
++0011e5  37/05  jmp    1ab063 <dds_dataspace::cache::TopicCaches::upsert_task+0x363>
++0011ea  42/10  test   %rax,%rax
++0011ed  45/13  je     1abefd <dds_dataspace::cache::TopicCaches::upsert_task+0x11fd>
++0011ef  47/15  mov    0x148(%rsp),%rdi
++0011f7  55/23  call   *0xd783b(%rip)        # 283738 <free@GLIBC_2.2.5>
++0011fd  61/29  lock decq (%rbx)
++001201  01/01  jne    1abf11 <dds_dataspace::cache::TopicCaches::upsert_task+0x1211>
++001203  03/03  lea    0x158(%rsp),%rdi
++00120b  11/11  call   *0xd7c07(%rip)        # 283b18 <_DYNAMIC+0x5f8>
++001211  17/17  mov    %r13,%rdi
++001214  20/20  mov    0x8(%rsp),%rbx
++001219  25/25  mov    %rbx,%rsi
++00121c  28/28  mov    %r15,%rdx
++00121f  31/31  call   1ac6a0 <dds_dataspace::cache::TopicCaches::remove_task_data>
++001224  36/04  lock incq 0x4a0(%r13)
++00122c  44/12  cmpq   $0x0,0x20(%rsp)
++001232  50/18  je     1abf3d <dds_dataspace::cache::TopicCaches::upsert_task+0x123d>
++001234  52/20  mov    %rbx,%rdi
++001237  55/23  call   *0xd77fb(%rip)        # 283738 <free@GLIBC_2.2.5>
++00123d  61/29  mov    $0x1,%bl
++00123f  63/31  cmpb   $0x0,0x1c(%rsp)
++001244  04/04  jne    1abf5e <dds_dataspace::cache::TopicCaches::upsert_task+0x125e>
++001246  06/06  mov    0xd79fb(%rip),%rax        # 283948 <_DYNAMIC+0x428>
++00124d  13/13  mov    (%rax),%rax
++001250  16/16  test   %rax,0x108(%rsp)
++001258  24/24  jne    1ac29b <dds_dataspace::cache::TopicCaches::upsert_task+0x159b>
++00125e  30/30  xor    %eax,%eax
++001260  32/00  mov    0xd8(%rsp),%rsi
++001268  40/08  xchg   %eax,(%rsi)
++00126a  42/10  cmp    $0x2,%eax
++00126d  45/13  je     1ac25a <dds_dataspace::cache::TopicCaches::upsert_task+0x155a>
++001273  51/19  test   %bl,%bl
++001275  53/21  jne    1aae61 <dds_dataspace::cache::TopicCaches::upsert_task+0x161>
++00127b  59/27  mov    $0x1,%ecx
++001280  00/00  lock xadd %rcx,0x498(%r13)
++001289  09/09  lea    0x1(%rcx),%rax
++00128d  13/13  mov    %rax,0x120(%rsp)
++001295  21/21  lock incq 0x4b8(%r13)
++00129d  29/29  test   %rcx,%rcx
++0012a0  32/00  je     1abfb5 <dds_dataspace::cache::TopicCaches::upsert_task+0x12b5>
++0012a2  34/02  test   %rax,%rax
++0012a5  37/05  setne  %cl
++0012a8  40/08  test   %al,%al
++0012aa  42/10  sete   %al
++0012ad  45/13  test   %al,%cl
++0012af  47/15  je     1ac121 <dds_dataspace::cache::TopicCaches::upsert_task+0x1421>
++0012b5  53/21  mov    0xd8514(%rip),%rax        # 2844d0 <_DYNAMIC+0xfb0>
++0012bc  60/28  mov    (%rax),%rax
++0012bf  63/31  cmp    $0x3,%rax
++0012c3  03/03  ja     1ac121 <dds_dataspace::cache::TopicCaches::upsert_task+0x1421>
++0012c9  09/09  movzbl 0xda338(%rip),%eax        # 286308 <dds_dataspace::cache::TopicCaches::upsert_task::__CALLSITE+0x10>
++0012d0  16/16  movzbl %al,%ecx
++0012d3  19/19  lea    -0x1(%rcx),%edx
++0012d6  22/22  cmp    $0x2,%edx
++0012d9  25/25  jae    1ac119 <dds_dataspace::cache::TopicCaches::upsert_task+0x1419>
++0012df  31/31  mov    $0x1,%bl
++0012e1  33/01  mov    0xda310(%rip),%rdi        # 2862f8 <dds_dataspace::cache::TopicCaches::upsert_task::__CALLSITE>
++0012e8  40/08  movzbl %al,%esi
++0012eb  43/11  call   *0xd84e7(%rip)        # 2844d8 <_DYNAMIC+0xfb8>
++0012f1  49/17  test   %al,%al
++0012f3  51/19  je     1ac121 <dds_dataspace::cache::TopicCaches::upsert_task+0x1421>
++0012f9  57/25  mov    0xda2f8(%rip),%r14        # 2862f8 <dds_dataspace::cache::TopicCaches::upsert_task::__CALLSITE>
++001300  00/00  lea    -0x17d33d(%rip),%rax        # 2ecca <crossbeam_epoch::guard::unprotected::UNPROTECTED+0x12a>
++001307  07/07  mov    %rax,0x130(%rsp)
++00130f  15/15  movq   $0x9d,0x138(%rsp)
++00131b  27/27  mov    0x0(%r13),%rdi
++00131f  31/31  mov    0x8(%r13),%rsi
++001323  35/03  shl    $0x7,%rsi
++001327  39/07  add    %rdi,%rsi
++00132a  42/10  call   1b8a30 <<core::slice::iter::Iter<T> as core::iter::traits::iterator::Iterator>::fold>
++00132f  47/15  add    $0x30,%r14
++001333  51/19  mov    %rax,0x128(%rsp)
++00133b  59/27  lea    -0x17d32a(%rip),%rax        # 2ed18 <crossbeam_epoch::guard::unprotected::UNPROTECTED+0x178>
++001342  02/02  mov    %rax,0xf0(%rsp)
++00134a  10/10  movq   $0xf,0xf8(%rsp)
++001356  22/22  lea    0x130(%rsp),%rax
++00135e  30/30  mov    %rax,0x140(%rsp)
++001366  38/06  lea    0xd11db(%rip),%rax        # 27d248 <dds_dataspace::cache::TopicCaches::upsert_task::__CALLSITE::META+0x78>
++00136d  45/13  mov    %rax,0x148(%rsp)
++001375  53/21  lea    0x128(%rsp),%rax
++00137d  61/29  mov    %rax,0x150(%rsp)
++001385  05/05  lea    0xd11dc(%rip),%rax        # 27d268 <dds_dataspace::cache::TopicCaches::upsert_task::__CALLSITE::META+0x98>
++00138c  12/12  mov    %rax,0x158(%rsp)
++001394  20/20  lea    0x120(%rsp),%rax
++00139c  28/28  mov    %rax,0x160(%rsp)
++0013a4  36/04  lea    0xd11dd(%rip),%rax        # 27d288 <dds_dataspace::cache::TopicCaches::upsert_task::__CALLSITE::META+0xb8>
++0013ab  43/11  mov    %rax,0x168(%rsp)
++0013b3  51/19  lea    0xf0(%rsp),%rax
++0013bb  59/27  mov    %rax,0x170(%rsp)
++0013c3  03/03  lea    0xd11de(%rip),%rax        # 27d2a8 <dds_dataspace::cache::TopicCaches::upsert_task::__CALLSITE::META+0xd8>
++0013ca  10/10  mov    %rax,0x178(%rsp)
++0013d2  18/18  movq   $0x1,0xa0(%rsp)
++0013de  30/30  lea    0x140(%rsp),%rax
++0013e6  38/06  mov    %rax,0xa8(%rsp)
++0013ee  46/14  movq   $0x4,0xb0(%rsp)
++0013fa  58/26  mov    %r14,0xb8(%rsp)
++001402  02/02  mov    0xda1ef(%rip),%rdi        # 2862f8 <dds_dataspace::cache::TopicCaches::upsert_task::__CALLSITE>
++001409  09/09  lea    0xa0(%rsp),%rsi
++001411  17/17  call   *0xd83c9(%rip)        # 2844e0 <_DYNAMIC+0xfc0>
++001417  23/23  jmp    1ac121 <dds_dataspace::cache::TopicCaches::upsert_task+0x1421>
++001419  25/25  test   %ecx,%ecx
++00141b  27/27  jne    1ac2e0 <dds_dataspace::cache::TopicCaches::upsert_task+0x15e0>
++001421  33/01  lea    0x150(%rsp),%rbx
++001429  41/09  mov    $0x120,%edx
++00142e  46/14  mov    %rbx,%rdi
++001431  49/17  mov    0x48(%rsp),%rsi
++001436  54/22  call   *0xd760c(%rip)        # 283748 <memcpy@GLIBC_2.14>
++00143c  60/28  movq   $0x1,0x140(%rsp)
++001448  08/08  movq   $0x1,0x148(%rsp)
++001454  20/20  mov    $0x130,%edi
++001459  25/25  call   *0xd75c9(%rip)        # 283728 <malloc@GLIBC_2.2.5>
++00145f  31/31  test   %rax,%rax
++001462  34/02  je     1ac2bc <dds_dataspace::cache::TopicCaches::upsert_task+0x15bc>
++001468  40/08  mov    %rax,%rbp
++00146b  43/11  lea    0x140(%rsp),%rsi
++001473  51/19  mov    $0x130,%edx
++001478  56/24  mov    %rax,%rdi
++00147b  59/27  call   *0xd75c7(%rip)        # 283748 <memcpy@GLIBC_2.14>
++001481  01/01  mov    $0x1,%ebx
++001486  06/06  jmp    1ab063 <dds_dataspace::cache::TopicCaches::upsert_task+0x363>
++00148b  11/11  mov    $0x1,%bl
++00148d  13/13  mov    %r14,%rdi
++001490  16/16  call   *0xd8312(%rip)        # 2844a8 <_DYNAMIC+0xf88>
++001496  22/22  jmp    1aaea4 <dds_dataspace::cache::TopicCaches::upsert_task+0x1a4>
++00149b  27/27  mov    $0x1,%bl
++00149d  29/29  call   *0xd82fd(%rip)        # 2844a0 <_DYNAMIC+0xf80>
++0014a3  35/03  jmp    1aae61 <dds_dataspace::cache::TopicCaches::upsert_task+0x161>
++0014a8  40/08  call   *0xd8302(%rip)        # 2844b0 <_DYNAMIC+0xf90>
++0014ae  46/14  jmp    1ab053 <dds_dataspace::cache::TopicCaches::upsert_task+0x353>
++0014b3  51/19  mov    $0x8,%edi
++0014b8  56/24  mov    $0x130,%esi
++0014bd  61/29  call   *0xd764d(%rip)        # 283810 <_DYNAMIC+0x2f0>
++0014c3  03/03  jmp    1ac33c <dds_dataspace::cache::TopicCaches::upsert_task+0x163c>
++0014c8  08/08  mov    $0x1,%bl
++0014ca  10/10  call   *0xd82d0(%rip)        # 2844a0 <_DYNAMIC+0xf80>
++0014d0  16/16  jmp    1ab09b <dds_dataspace::cache::TopicCaches::upsert_task+0x39b>
++0014d5  21/21  mov    $0x1,%bl
++0014d7  23/23  call   *0xd82d3(%rip)        # 2844b0 <_DYNAMIC+0xf90>
++0014dd  29/29  jmp    1ab139 <dds_dataspace::cache::TopicCaches::upsert_task+0x439>
++0014e2  34/02  mov    %r14,%rdi
++0014e5  37/05  call   *0xd82bd(%rip)        # 2844a8 <_DYNAMIC+0xf88>
++0014eb  43/11  jmp    1ab493 <dds_dataspace::cache::TopicCaches::upsert_task+0x793>
++0014f0  48/16  lea    0x8(%r14),%rdi
++0014f4  52/20  lea    0x140(%rsp),%rdx
++0014fc  60/28  mov    $0x1,%esi
++001501  01/01  mov    $0x1,%ecx
++001506  06/06  call   *0xd82f4(%rip)        # 284500 <_DYNAMIC+0xfe0>
++00150c  12/12  jmp    1ab49e <dds_dataspace::cache::TopicCaches::upsert_task+0x79e>
++001511  17/17  call   *0xd8299(%rip)        # 2844b0 <_DYNAMIC+0xf90>
++001517  23/23  jmp    1ab701 <dds_dataspace::cache::TopicCaches::upsert_task+0xa01>
++00151c  28/28  mov    $0x8,%edi
++001521  33/01  mov    $0x130,%esi
++001526  38/06  call   *0xd75e4(%rip)        # 283810 <_DYNAMIC+0x2f0>
++00152c  44/12  jmp    1ac33c <dds_dataspace::cache::TopicCaches::upsert_task+0x163c>
++001531  49/17  mov    %r14,%rdi
++001534  52/20  call   *0xd7a7e(%rip)        # 283cb8 <_DYNAMIC+0x798>
++00153a  58/26  jmp    1ab1a2 <dds_dataspace::cache::TopicCaches::upsert_task+0x4a2>
++00153f  63/31  mov    $0x1,%bl
++001541  01/01  call   *0xd7909(%rip)        # 283b50 <_DYNAMIC+0x630>
++001547  07/07  mov    %eax,0x1c(%rsp)
++00154b  11/11  mov    0x1c(%rsp),%eax
++00154f  15/15  xor    $0x1,%al
++001551  17/17  mov    %eax,0x1c(%rsp)
++001555  21/21  jmp    1ab1d2 <dds_dataspace::cache::TopicCaches::upsert_task+0x4d2>
++00155a  26/26  mov    $0xca,%edi
++00155f  31/31  mov    $0x81,%edx
++001564  36/04  mov    $0x1,%ecx
++001569  41/09  xor    %eax,%eax
++00156b  43/11  call   *0xd78d7(%rip)        # 283b48 <syscall@GLIBC_2.2.5>
++001571  49/17  test   %bl,%bl
++001573  51/19  jne    1aae61 <dds_dataspace::cache::TopicCaches::upsert_task+0x161>
++001579  57/25  jmp    1abf7b <dds_dataspace::cache::TopicCaches::upsert_task+0x127b>
++00157e  62/30  mov    $0x1,%bl
++001580  00/00  call   *0xd78ca(%rip)        # 283b50 <_DYNAMIC+0x630>
++001586  06/06  test   %al,%al
++001588  08/08  jne    1ab36a <dds_dataspace::cache::TopicCaches::upsert_task+0x66a>
++00158e  14/14  movb   $0x1,0x494(%r13)
++001596  22/22  jmp    1ab36a <dds_dataspace::cache::TopicCaches::upsert_task+0x66a>
++00159b  27/27  mov    %ebx,%ebp
++00159d  29/29  mov    $0x1,%bl
++00159f  31/31  call   *0xd78ab(%rip)        # 283b50 <_DYNAMIC+0x630>
++0015a5  37/05  test   %al,%al
++0015a7  39/07  mov    %ebp,%ebx
++0015a9  41/09  jne    1abf5e <dds_dataspace::cache::TopicCaches::upsert_task+0x125e>
++0015af  47/15  movb   $0x1,0x494(%r13)
++0015b7  55/23  jmp    1abf5e <dds_dataspace::cache::TopicCaches::upsert_task+0x125e>
++0015bc  60/28  mov    $0x8,%edi
++0015c1  01/01  mov    $0x130,%esi
++0015c6  06/06  call   *0xd7544(%rip)        # 283810 <_DYNAMIC+0x2f0>
++0015cc  12/12  jmp    1ac33c <dds_dataspace::cache::TopicCaches::upsert_task+0x163c>
++0015ce  14/14  mov    $0x8,%edi
++0015d3  19/19  mov    $0x130,%esi
++0015d8  24/24  call   *0xd7532(%rip)        # 283810 <_DYNAMIC+0x2f0>
++0015de  30/30  jmp    1ac33c <dds_dataspace::cache::TopicCaches::upsert_task+0x163c>
++0015e0  32/00  mov    $0x1,%bl
++0015e2  34/02  lea    0xda00f(%rip),%rdi        # 2862f8 <dds_dataspace::cache::TopicCaches::upsert_task::__CALLSITE>
++0015e9  41/09  call   *0xd8201(%rip)        # 2844f0 <_DYNAMIC+0xfd0>
++0015ef  47/15  test   %al,%al
++0015f1  49/17  jne    1abfdf <dds_dataspace::cache::TopicCaches::upsert_task+0x12df>
++0015f7  55/23  jmp    1ac121 <dds_dataspace::cache::TopicCaches::upsert_task+0x1421>
++0015fc  60/28  mov    $0x1,%edi
++001601  01/01  mov    %r15,%rsi
++001604  04/04  call   *0xd7466(%rip)        # 283770 <_DYNAMIC+0x250>
++00160a  10/10  jmp    1ac33c <dds_dataspace::cache::TopicCaches::upsert_task+0x163c>
++00160c  12/12  mov    $0x1,%edi
++001611  17/17  mov    %r15,%rsi
++001614  20/20  call   *0xd7456(%rip)        # 283770 <_DYNAMIC+0x250>
++00161a  26/26  jmp    1ac33c <dds_dataspace::cache::TopicCaches::upsert_task+0x163c>
++00161c  28/28  mov    $0x1,%bl
++00161e  30/30  mov    $0x1,%edi
++001623  35/03  mov    %r14,%rsi
++001626  38/06  call   *0xd7444(%rip)        # 283770 <_DYNAMIC+0x250>
++00162c  44/12  jmp    1ac33c <dds_dataspace::cache::TopicCaches::upsert_task+0x163c>
++00162e  46/14  mov    $0x1,%edi
++001633  51/19  mov    %r15,%rsi
++001636  54/22  call   *0xd7434(%rip)        # 283770 <_DYNAMIC+0x250>
++00163c  60/28  ud2
++00163e  62/30  mov    %rax,%r15
++001641  01/01  test   %r13,%r13
++001644  04/04  je     1ac458 <dds_dataspace::cache::TopicCaches::upsert_task+0x1758>
++00164a  10/10  mov    0xa8(%rsp),%rdi
++001652  18/18  call   *0xd73e0(%rip)        # 283738 <free@GLIBC_2.2.5>
++001658  24/24  jmp    1ac458 <dds_dataspace::cache::TopicCaches::upsert_task+0x1758>
++00165d  29/29  mov    %rax,%r15
++001660  32/00  xor    %ecx,%ecx
++001662  34/02  mov    $0xfffffffffffffffc,%rax
++001669  41/09  lock cmpxchg %rcx,(%r14)
++00166e  46/14  je     1ac384 <dds_dataspace::cache::TopicCaches::upsert_task+0x1684>
++001670  48/16  mov    %r14,%rdi
++001673  51/19  call   *0xd8137(%rip)        # 2844b0 <_DYNAMIC+0xf90>
++001679  57/25  jmp    1ac384 <dds_dataspace::cache::TopicCaches::upsert_task+0x1684>
++00167b  59/27  call   *0xd75d7(%rip)        # 283958 <_DYNAMIC+0x438>
++001681  01/01  mov    %rax,%r15
++001684  04/04  cmpq   $0x0,0x10(%rsp)
++00168a  10/10  je     1ac500 <dds_dataspace::cache::TopicCaches::upsert_task+0x1800>
++001690  16/16  mov    0x28(%rsp),%rdi
++001695  21/21  call   *0xd739d(%rip)        # 283738 <free@GLIBC_2.2.5>
++00169b  27/27  mov    0x48(%rsp),%rdi
++0016a0  32/00  call   1b5d00 <core::ptr::drop_in_place<dds_contract::generated::dds_llm_orchestrator::Task>>
++0016a5  37/05  mov    %r15,%rdi
++0016a8  40/08  call   277130 <_Unwind_Resume@plt>
++0016ad  45/13  jmp    1ac437 <dds_dataspace::cache::TopicCaches::upsert_task+0x1737>
++0016b2  50/18  mov    %rax,%r15
++0016b5  53/21  cmpq   $0x0,0x30(%rsp)
++0016bb  59/27  je     1ac43a <dds_dataspace::cache::TopicCaches::upsert_task+0x173a>
++0016bd  61/29  mov    0x60(%rsp),%rdi
++0016c2  02/02  call   *0xd7370(%rip)        # 283738 <free@GLIBC_2.2.5>
++0016c8  08/08  jmp    1ac43a <dds_dataspace::cache::TopicCaches::upsert_task+0x173a>
++0016ca  10/10  jmp    1ac437 <dds_dataspace::cache::TopicCaches::upsert_task+0x1737>
++0016cc  12/12  jmp    1ac44d <dds_dataspace::cache::TopicCaches::upsert_task+0x174d>
++0016ce  14/14  mov    %rax,%r15
++0016d1  17/17  cmpq   $0x0,0x30(%rsp)
++0016d7  23/23  je     1ac3e4 <dds_dataspace::cache::TopicCaches::upsert_task+0x16e4>
++0016d9  25/25  mov    0x60(%rsp),%rdi
++0016de  30/30  call   *0xd7354(%rip)        # 283738 <free@GLIBC_2.2.5>
++0016e4  36/04  xor    %ecx,%ecx
++0016e6  38/06  mov    $0xfffffffffffffffc,%rax
++0016ed  45/13  mov    0x68(%rsp),%rdx
++0016f2  50/18  lock cmpxchg %rcx,(%rdx)
++0016f7  55/23  je     1ac43a <dds_dataspace::cache::TopicCaches::upsert_task+0x173a>
++0016f9  57/25  mov    0x68(%rsp),%rdi
++0016fe  62/30  call   *0xd80ac(%rip)        # 2844b0 <_DYNAMIC+0xf90>
++001704  04/04  jmp    1ac43a <dds_dataspace::cache::TopicCaches::upsert_task+0x173a>
++001706  06/06  call   *0xd754c(%rip)        # 283958 <_DYNAMIC+0x438>
++00170c  12/12  mov    %rax,%r15
++00170f  15/15  jmp    1ac4c0 <dds_dataspace::cache::TopicCaches::upsert_task+0x17c0>
++001714  20/20  mov    %rax,%r15
++001717  23/23  mov    0xa0(%rsp),%rax
++00171f  31/31  lock decq (%rax)
++001723  35/03  jne    1ac49f <dds_dataspace::cache::TopicCaches::upsert_task+0x179f>
++001725  37/05  lea    0xa0(%rsp),%rdi
++00172d  45/13  call   *0xd8085(%rip)        # 2844b8 <_DYNAMIC+0xf98>
++001733  51/19  jmp    1ac49f <dds_dataspace::cache::TopicCaches::upsert_task+0x179f>
++001735  53/21  jmp    1ac497 <dds_dataspace::cache::TopicCaches::upsert_task+0x1797>
++001737  55/23  mov    %rax,%r15
++00173a  58/26  cmpq   $0x0,0x20(%rsp)
++001740  00/00  jne    1ac4cd <dds_dataspace::cache::TopicCaches::upsert_task+0x17cd>
++001746  06/06  jmp    1ac4d8 <dds_dataspace::cache::TopicCaches::upsert_task+0x17d8>
++00174b  11/11  jmp    1ac44d <dds_dataspace::cache::TopicCaches::upsert_task+0x174d>
++00174d  13/13  mov    %rax,%r15
++001750  16/16  jmp    1ac4d8 <dds_dataspace::cache::TopicCaches::upsert_task+0x17d8>
++001755  21/21  mov    %rax,%r15
++001758  24/24  test   %bl,%bl
++00175a  26/26  jne    1ac500 <dds_dataspace::cache::TopicCaches::upsert_task+0x1800>
++001760  32/00  jmp    1ac54c <dds_dataspace::cache::TopicCaches::upsert_task+0x184c>
++001765  37/05  mov    %rax,%r15
++001768  40/08  mov    0x48(%rsp),%rdi
++00176d  45/13  call   1b5d00 <core::ptr::drop_in_place<dds_contract::generated::dds_llm_orchestrator::Task>>
++001772  50/18  mov    %r15,%rdi
++001775  53/21  call   277130 <_Unwind_Resume@plt>
++00177a  58/26  mov    %rax,%r15
++00177d  61/29  mov    %rbx,%rdi
++001780  00/00  call   1b5d00 <core::ptr::drop_in_place<dds_contract::generated::dds_llm_orchestrator::Task>>
++001785  05/05  lea    0xa0(%rsp),%rdi
++00178d  13/13  call   1b4710 <core::ptr::drop_in_place<dashmap::mapref::entry::VacantEntry<alloc::string::String,alloc::sync::Arc<dds_contract::generated::dds_llm_orchestrator::Task>>>>
++001792  18/18  jmp    1ac54c <dds_dataspace::cache::TopicCaches::upsert_task+0x184c>
++001797  23/23  mov    %rbx,0x8(%rsp)
++00179c  28/28  mov    %rax,%r15
++00179f  31/31  mov    0x150(%rsp),%rax
++0017a7  39/07  test   %rax,%rax
++0017aa  42/10  je     1ac4c0 <dds_dataspace::cache::TopicCaches::upsert_task+0x17c0>
++0017ac  44/12  lock decq (%rax)
++0017b0  48/16  jne    1ac4c0 <dds_dataspace::cache::TopicCaches::upsert_task+0x17c0>
++0017b2  50/18  lea    0x150(%rsp),%rdi
++0017ba  58/26  call   *0xd7ff8(%rip)        # 2844b8 <_DYNAMIC+0xf98>
++0017c0  00/00  mov    0x20(%rsp),%rax
++0017c5  05/05  shl    $1,%rax
++0017c8  08/08  test   %rax,%rax
++0017cb  11/11  je     1ac4d8 <dds_dataspace::cache::TopicCaches::upsert_task+0x17d8>
++0017cd  13/13  mov    0x8(%rsp),%rdi
++0017d2  18/18  call   *0xd7260(%rip)        # 283738 <free@GLIBC_2.2.5>
++0017d8  24/24  movzbl 0x1c(%rsp),%esi
++0017dd  29/29  mov    0xd8(%rsp),%rdi
++0017e5  37/05  call   1b5d90 <core::ptr::drop_in_place<std::sync::poison::mutex::MutexGuard<()>>>
++0017ea  42/10  jmp    1ac500 <dds_dataspace::cache::TopicCaches::upsert_task+0x1800>
++0017ec  44/12  call   *0xd7466(%rip)        # 283958 <_DYNAMIC+0x438>
++0017f2  50/18  call   *0xd7460(%rip)        # 283958 <_DYNAMIC+0x438>
++0017f8  56/24  mov    %rax,%r15
++0017fb  59/27  mov    %rbx,0x48(%rsp)
++001800  00/00  mov    0x48(%rsp),%rdi
++001805  05/05  call   1b5d00 <core::ptr::drop_in_place<dds_contract::generated::dds_llm_orchestrator::Task>>
++00180a  10/10  mov    %r15,%rdi
++00180d  13/13  call   277130 <_Unwind_Resume@plt>
++001812  18/18  mov    %rax,%r15
++001815  21/21  mov    %rbx,%rdi
++001818  24/24  call   1b5d00 <core::ptr::drop_in_place<dds_contract::generated::dds_llm_orchestrator::Task>>
++00181d  29/29  lea    0xa0(%rsp),%rdi
++001825  37/05  call   1b4770 <core::ptr::drop_in_place<dashmap::mapref::entry::OccupiedEntry<alloc::string::String,alloc::sync::Arc<dds_contract::generated::dds_llm_orchestrator::Task>>>>
++00182a  42/10  jmp    1ac54c <dds_dataspace::cache::TopicCaches::upsert_task+0x184c>
++00182c  44/12  mov    %rax,%r15
++00182f  47/15  mov    %rbx,%rdi
++001832  50/18  call   1b5d00 <core::ptr::drop_in_place<dds_contract::generated::dds_llm_orchestrator::Task>>
++001837  55/23  xor    %ecx,%ecx
++001839  57/25  mov    $0xfffffffffffffffc,%rax
++001840  00/00  mov    0x8(%rsp),%rdi
++001845  05/05  lock cmpxchg %rcx,(%rdi)
++00184a  10/10  jne    1ac554 <dds_dataspace::cache::TopicCaches::upsert_task+0x1854>
++00184c  12/12  mov    %r15,%rdi
++00184f  15/15  call   277130 <_Unwind_Resume@plt>
++001854  20/20  call   *0xd7f56(%rip)        # 2844b0 <_DYNAMIC+0xf90>
++00185a  26/26  jmp    1ac54c <dds_dataspace::cache::TopicCaches::upsert_task+0x184c>
++00185c  28/28  call   *0xd73f6(%rip)        # 283958 <_DYNAMIC+0x438>
++001862  34/02  int3
++001863  35/03  int3
++001864  36/04  int3
++001865  37/05  int3
++001866  38/06  int3
++001867  39/07  int3
++001868  40/08  int3
++001869  41/09  int3
++00186a  42/10  int3
++00186b  43/11  int3
++00186c  44/12  int3
++00186d  45/13  int3
++00186e  46/14  int3
++00186f  47/15  int3

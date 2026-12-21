@@ -23,7 +23,7 @@ HOME_RE = re.compile(r"/home/[^/\s\"']+")
 IP_RE = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
 LOGS = ("test.log", "clippy.log", "fmt.log", "bench.log", "apply.log", "trace.log", "build.log")
 KEY = (
-    ("test.log", re.compile(r"^(test result:|test .* \.\.\. FAILED|error: \d+ targets? failed|error: test failed|TEST rc=)")),
+    ("test.log", re.compile(r"^(test result:|test .* \.\.\. FAILED|error: \d+ targets? failed|error: test failed|TEST rc=)|^\[\d+\] (output_cache_flow|cache_admission_dds):")),
     ("bench.log", re.compile(r"^(topic_caches_|write_loan|cache_|dhat)|^\s+time:|change:|No change in performance|Performance has|BENCH rc=")),
     ("fmt.log", re.compile(r"^FMT rc=|^(error|warning)(\[|:)")),
     ("clippy.log", re.compile(r"^(error|warning)(\[|:)")),
@@ -63,7 +63,16 @@ def main():
         os.makedirs(out, exist_ok=True)
         man = {}
         keys = []
-        for name in ["manifest.txt"] + list(LOGS):
+        # Além do manifest e dos logs de gate: as saídas de `perf stat`
+        # (`perfstat_*.txt`), do Criterion sob ele (`perfcrit_*.txt`) e da
+        # comparação de código de máquina (`disassembly.txt`, `dump_*.txt`).
+        # Listagem maior que 150 KB (a função inteira do benchmark) fica de fora.
+        extras = [
+            n for n in sorted(os.listdir(run))
+            if n.endswith(".txt") and n not in LOGS + ("manifest.txt",)
+            and os.path.getsize(os.path.join(run, n)) <= 150_000
+        ]
+        for name in ["manifest.txt"] + list(LOGS) + extras:
             path = os.path.join(run, name)
             if not os.path.isfile(path) or os.path.getsize(path) == 0:
                 continue

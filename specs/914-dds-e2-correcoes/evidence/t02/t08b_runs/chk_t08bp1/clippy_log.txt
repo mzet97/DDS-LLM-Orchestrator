@@ -1,0 +1,17 @@
+   Compiling dds-contract v0.1.0 (<R>/ws-dev/crates/dds-contract)
+    Checking dds-dataspace v0.1.0 (<R>/ws-dev/crates/dds-dataspace)
+error: this expression creates a reference which is immediately dereferenced by the compiler
+    --> crates/dds-dataspace/src/cache.rs:2721:17
+     |
+2721 |                 &victim.as_ref().unwrap()
+     |                 ^^^^^^^^^^^^^^^^^^^^^^^^^ help: change this to: `victim.as_ref().unwrap()`
+     |
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#needless_borrow
+     = note: `-D clippy::needless-borrow` implied by `-D warnings`
+     = help: to override `-D warnings` add `#[allow(clippy::needless_borrow)]`
+
+    Checking workflow-engine v0.1.0 (<R>/ws-dev/crates/workflow-engine)
+    Checking client v0.1.0 (<R>/ws-dev/crates/client)
+    Checking benchmarks v0.1.0 (<R>/ws-dev/crates/benchmarks)
+error: could not compile `dds-dataspace` (lib test) due to 1 previous error
+warning: build failed, waiting for other jobs to finish...

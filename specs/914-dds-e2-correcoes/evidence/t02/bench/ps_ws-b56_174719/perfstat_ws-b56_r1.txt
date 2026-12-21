@@ -1,0 +1,17 @@
+# started on Mon Dec 21 20:47:52 2026
+
+
+ Performance counter stats for '<R>/bin/cache_hotpath-ws-b56-56bf9a4 topic_caches_upsert_and_read_task --profile-time 5 --warm-up-time 1 --noplot':
+
+              2.97 msec task-clock                       #    0.792 CPUs utilized             
+         6,956,218      cycles                           #    2.341 GHz                       
+         5,612,552      instructions                     #    0.81  insn per cycle            
+         1,076,827      branches                         #  362.436 M/sec                     
+            36,535      branch-misses                    #    3.39% of all branches           
+
+       0.003752912 seconds time elapsed
+
+       0.001771000 seconds user
+       0.002078000 seconds sys
+
+

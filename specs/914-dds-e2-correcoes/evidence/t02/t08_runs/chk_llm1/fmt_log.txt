@@ -1,0 +1,49 @@
+Diff in <R>/ws-dev/crates/agent/src/engine_cloud.rs:121:
+         let Ok(mut map) = self.map.lock() else {
+             return Vec::new();
+         };
+-        let da_familia =
+-            |k: &String| k.as_str() == id || k.starts_with(prefix.as_str());
++        let da_familia = |k: &String| k.as_str() == id || k.starts_with(prefix.as_str());
+         let chaves: Vec<String> = map
+             .entries
+             .keys()
+Diff in <R>/ws-dev/crates/agent/src/engine_cloud.rs:1042:
+     #[test]
+     fn take_telemetry_removes_the_whole_family_and_keeps_the_neighbors() {
+         let engine = engine_sem_rede();
+-        let familia = [
+-            "task-1#0",
+-            "task-1#0#t0",
+-            "task-1#0#t1",
+-            "task-1#0#t1#c1",
+-        ];
++        let familia = ["task-1#0", "task-1#0#t0", "task-1#0#t1", "task-1#0#t1#c1"];
+         let vizinhas = ["task-12", "task-1#0x", "task-1#1"];
+         for key in familia.iter().chain(vizinhas.iter()) {
+             record_telemetry(
+Diff in <R>/ws-dev/crates/agent/src/engine_cloud.rs:1147:
+     #[test]
+     fn take_telemetry_family_returns_every_turn_of_the_attempt() {
+         let engine = engine_sem_rede();
+-        for (i, key) in ["task-1#0", "task-1#0#t0", "task-1#0#t1"].iter().enumerate() {
++        for (i, key) in ["task-1#0", "task-1#0#t0", "task-1#0#t1"]
++            .iter()
++            .enumerate()
++        {
+             record_telemetry(
+                 &engine.telemetry,
+                 &engine.telemetry_jsonl,
+Diff in <R>/ws-dev/crates/agent/src/engine_cloud.rs:1163:
+         let chaves: Vec<&str> = familia.iter().map(|(k, _)| k.as_str()).collect();
+         assert_eq!(chaves, ["task-1#0", "task-1#0#t0", "task-1#0#t1"]);
+         assert_eq!(
+-            familia.iter().map(|(_, t)| t.completion_tokens).sum::<u64>(),
++            familia
++                .iter()
++                .map(|(_, t)| t.completion_tokens)
++                .sum::<u64>(),
+             3
+         );
+         assert_eq!(engine.telemetry_len(), 0, "a família saiu toda");
+FMT rc=1; CLIPPY rc=0; 14 s

@@ -1,0 +1,72 @@
+funções que casam: A=5 B=4
+
+== cache_hotpath::bench_push_output_stream::{{closure}}
+   instruções: A=170 B=170
+   MESMO código gerado (mnemônicos e operandos normalizados)
+   começo mod 64: A=0 B=32
+   voltas de laço (alvo mod 32): A=[] B=[]
+   saltos cruzando/terminando em fronteira de 32 B: A=1 B=1
+
+== cache_hotpath::benches
+   instruções: A=5223 B=5223
+   CÓDIGO DIFERENTE: 10 linhas distintas + 0 de diferença de tamanho
+      A[8] sub    $0x178,%rsp
+      B[8] sub    $0x1a8,%rsp
+      A[12] lea    0xf90(%rsp),%r14
+      B[12] lea    0xfc0(%rsp),%r14
+      A[2635] movapd %xmm3,0xf80(%rsp)
+      B[2635] movapd %xmm3,0xfb0(%rsp)
+      A[2655] movapd %xmm5,0xf70(%rsp)
+      B[2655] movapd %xmm5,0xfa0(%rsp)
+      A[2672] movaps 0xf80(%rsp),%xmm0
+      B[2672] movaps 0xfb0(%rsp),%xmm0
+      A[2674] movaps 0xf70(%rsp),%xmm0
+      B[2674] movaps 0xfa0(%rsp),%xmm0
+      A[2752] lea    0xf90(%rsp),%rsi
+      B[2752] lea    0xfc0(%rsp),%rsi
+      A[4875] lea    0xf90(%rsp),%rdi
+      B[4875] lea    0xfc0(%rsp),%rdi
+      A[4906] lea    0xf90(%rsp),%rdi
+      B[4906] lea    0xfc0(%rsp),%rdi
+      A[4908] add    $0x1178,%rsp
+      B[4908] add    $0x11a8,%rsp
+   começo mod 64: A=16 B=48
+   voltas de laço (alvo mod 32): A=[] B=[]
+   saltos cruzando/terminando em fronteira de 32 B: A=81 B=81
+
+== cache_hotpath::main
+   instruções: A=75 B=75
+   MESMO código gerado (mnemônicos e operandos normalizados)
+   começo mod 64: A=48 B=16
+   voltas de laço (alvo mod 32): A=[] B=[]
+   saltos cruzando/terminando em fronteira de 32 B: A=1 B=1
+
+== dds_dataspace::cache::TopicCaches::read_task
+   SÓ EM A: 190 instruções
+
+== dds_dataspace::cache::TopicCaches::upsert_task
+   instruções: A=1369 B=1291
+   CÓDIGO DIFERENTE: 1277 linhas distintas + 78 de diferença de tamanho
+      A[6] sub    $0x278,%rsp
+      B[6] sub    $0x258,%rsp
+      A[7] mov    %rdi,%r15
+      B[7] mov    %rsi,0x10(%rsp)
+      A[8] mov    0x480(%rdi),%rax
+      B[8] mov    %rdi,%r13
+      A[9] mov    %rax,0x70(%rsp)
+      B[9] mov    0x480(%rdi),%r15
+      A[10] mov    0x8(%rsi),%rax
+      B[10] mov    0x8(%rsi),%rdx
+      A[11] mov    %rsi,0x48(%rsp)
+      B[11] mov    0x10(%rsi),%rcx
+      A[12] mov    0x10(%rsi),%r14
+      B[12] mov    $0x1,%r14b
+      A[13] mov    %rax,0x28(%rsp)
+      B[13] lea    0x120(%rsp),%rdi
+      A[14] mov    %rax,%rsi
+      B[14] mov    %r13,%rsi
+      A[15] mov    %r14,%rdx
+      B[15] mov    %rdx,0xd0(%rsp)
+   começo mod 64: A=0 B=0
+   voltas de laço (alvo mod 32): A=[] B=[]
+   saltos cruzando/terminando em fronteira de 32 B: A=32 B=19

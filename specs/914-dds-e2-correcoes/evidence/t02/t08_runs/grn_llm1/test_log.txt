@@ -1,0 +1,27 @@
+   Compiling dds-contract v0.1.0 (<R>/ws-dev/crates/dds-contract)
+   Compiling dds-dataspace v0.1.0 (<R>/ws-dev/crates/dds-dataspace)
+   Compiling workflow-engine v0.1.0 (<R>/ws-dev/crates/workflow-engine)
+   Compiling agent v0.1.0 (<R>/ws-dev/crates/agent)
+    Finished `test` profile [unoptimized] target(s) in 8.13s
+     Running unittests src/lib.rs (<R>/target/chk/debug/deps/agent-f8148516b399acf0)
+
+running 15 tests
+test engine_cloud::tests::empty_model_is_rejected ... ok
+test engine_cloud::tests::builds_request_with_model_and_provider_rules ... ok
+test engine_cloud::tests::error_mapping_is_typed ... ok
+test engine_cloud::tests::malformed_messages_are_rejected ... ok
+test engine_cloud::tests::take_telemetry_family_returns_every_turn_of_the_attempt ... ok
+test engine_cloud::tests::telemetry_at_the_ceiling_evicts_the_oldest_entry ... ok
+test engine_cloud::tests::take_telemetry_removes_the_whole_family_and_keeps_the_neighbors ... ok
+test engine_cloud::tests::stream_fallback_to_another_model_is_rejected ... ok
+test engine_cloud::tests::telemetry_captures_generation_usage_and_latency ... ok
+test engine_cloud::tests::telemetry_with_zero_capacity_keeps_nothing ... ok
+test engine_cloud::tests::turn_model_returns_tool_calls_tokens_and_telemetry ... ok
+test engine_cloud::tests::turn_tolerates_a_length_cut_response ... ok
+test engine_cloud::tests::telemetry_jsonl_appends_one_sanitized_line_per_inference ... ok
+test engine_cloud::tests::itl_is_measured_between_consecutive_chunks ... ok
+test engine_cloud::tests::telemetry_map_has_a_ceiling ... ok
+
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 65 filtered out; finished in 0.21s
+
+TEST rc=0 em 8 s

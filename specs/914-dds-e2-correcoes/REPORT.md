@@ -1,6 +1,6 @@
 # Relatório da fase 914 — correções e testes do DDS-LLM em Rust nas VMs
 
-**Estado:** em andamento. Seções fechadas até aqui: §1 (T01) e §2 (T02: T-914-06 e T-914-07). Cada seção só entra com
+**Estado:** em andamento. Seções fechadas até aqui: §1 (T01) e §2 (T02: T-914-06, T-914-07, T-914-08, T-914-08b e T-914-08c). Cada seção só entra com
 evidência rodada; previsão e resultado histórico são identificados como tal. Caminhos de evidência são relativos a esta
 pasta (`evidence/`); os logs e JSONL brutos ficam nas VMs, em `~/dds-e2-2026-12-21/runs/<rótulo>/`, identificados por
 soma SHA-256 no `SHA256SUMS.txt` de cada execução. Nas cópias versionadas, `<HOME>` substitui o diretório pessoal do
@@ -16,8 +16,21 @@ usuário da VM e `<LAN>` os endereços da rede local.
   mais antiga e só recusa com teto cheio de ativas, com motivo tipado e contador por tópico (§2.1). No E2 de debug, nas
   mesmas células do controle, os timeouts vão a zero: 64 workers fazem 2 883/2 883 e 128 workers 4 309/4 309 (§2.4). O
   orçamento de bytes passou a reservar de forma atômica e o `push_output` ficou 15% mais rápido (§2.5).
-- **Aberto a partir da T02:** o cache de `TaskOutput` recusa bloco de tarefa nova quando tem 2 048 chaves (1 209 recusas
-  no cliente a 128 workers) — T-914-08b (§2.6).
+- **T-914-08 — caches de LLM do agente cloud** (§2.8): a limpeza passa a tirar a família inteira de chaves de uma
+  tentativa (`id` e tudo que começa com `id#`) e o mapa de telemetria ganhou teto (4 096 entradas). Antes crescia sem
+  limite pela vida do processo.
+- **T-914-08b — o cache de `TaskOutput` tinha a mesma barreira** (§2.9). Com 2 048 chaves, recusava todo bloco de
+  tarefa nova: no cliente, a 128 workers, 1 446 recusas — 1 387 blocos de tarefas que já tinham saído do cache de tasks e
+  59 de tarefas ativas. Agora sai primeiro o resíduo de tarefa que já saiu, depois a terminal mais antiga; bloco de
+  tarefa ativa nunca sai. Depois: 0 recusas nas três células, nenhuma chave de tarefa ativa saiu.
+- **T-914-08c — uma busca a menos por amostra no caminho quente** (§2.10). A correção de 08b não tocou
+  `upsert_task`, mas o microbenchmark ficou 4–5% mais lento: o `contains_key` do DashMap deixou de ser embutido
+  (+85 instruções por amostra, por `perf stat`). O caminho passou a fazer um `get_mut` primeiro: 246 ns contra 274 ns
+  no controle e 285–289 ns em `896610e`.
+- **Aberto a partir da T02:** a republicação do terminal recria chave de tarefa que já saiu do cache, e cada recriação
+  custa uma varredura (§2.9) — dono T03. A diferença de vazão no E2 de debug entre o diagnóstico e a correção de 08b
+  (4 302 contra 3 996 tarefas na mesma célula) é de uma rodada por commit; a comparação de vazão fica para a matriz em
+  release (T-914-22).
 - As seções seguintes são preenchidas à medida que cada tarefa fecha.
 
 ## 1. T01 — a barreira de 2.048 tarefas
@@ -173,6 +186,10 @@ Evidências contra ou limites:
 |---|---|---|
 | `d58e4e5` | T-914-06 | Sob pressão (cache de tasks no teto e chega chave nova), saem primeiro as terminais com mais de 30 s, depois a terminal mais antiga (`completed_at_ns`, depois `retry_count`); tarefa ativa nunca sai. Só com ativas no cache a chave nova é recusada com motivo tipado (`RejectReason::CacheFullActive`), contada no total e por tópico (`rejections_by_kind`). Capacidade configurável por `DDS_MAX_TASKS_IN_CACHE` e `CacheLimits` (default 2 048); relógio injetável; a remoção revalida o estado sob o guard do shard (`remove_if`) e os evictores se serializam (`evict_lock`, 64 tentativas). `InMemoryDataSpace` espelha o comportamento. |
 | `1b7497b`, `de48ca5` | T-914-06 | Teste DDS de fluxo contínuo: um domínio por teste (232 e 210) e modelo de referência da política aplicado à ordem em que as amostras foram entregues (§2.6). |
+| `8373a12` | T-914-08 | `CloudEngine::take_telemetry(id)` tira a família inteira (`id` e tudo que começa com `id#`); o mapa de telemetria tem teto (4 096 entradas, `with_telemetry_capacity`), com saída da mais antiga. Detalhes no §2.8. |
+| `c199b38` | T-914-08b | Só contadores: recusa de bloco pelo teto de chaves de outputs contada pelo estado da tarefa (terminal, ausente do cache de tasks, ativa) — o diagnóstico do §2.9. |
+| `896610e` | T-914-08b | Com o cache de outputs no teto e chegando chave nova, sai primeiro o resíduo de tarefa que já saiu do cache de tasks, depois a chave da terminal mais antiga; bloco de tarefa ativa nunca sai; só então recusa tipada (`OutputRejectReason::KeysFullActive`). Remoção revalidada sob o guard do shard; `InMemoryDataSpace` espelhado. Detalhes no §2.9. |
+| `e734e99` | T-914-08c | `upsert_task` faz um `get_mut` primeiro: chave já presente custa uma busca (um hash, um lock de escrita), não duas. Sem mudança de comportamento. Detalhes no §2.10. |
 | `56bf9a4` | T-914-07 | `OutputBudget::reserve` e `replace` fazem decisão e soma numa operação só (guard da chave + `compare_exchange` no total). O dedup por `seq_num` e a contabilidade são um passo único, `cache::push_chunk`, usado pelo cache real e pelo mock. Saem da API pública `admits`, `admits_replacing`, `add` e `sub` (nenhum chamador fora da crate no workspace). |
 
 ### 2.2 Teste falhando antes, passando depois
@@ -190,12 +207,14 @@ pelo git; o log mostra os três testes executando.
 ### 2.3 Validação final sobre os commits
 
 Crate `dds-dataspace` inteira na `.63`, rustc 1.95.0, árvore limpa. A rodada com DDS passou pela fila do coordenador, no
-paralelismo padrão do `cargo test`.
+paralelismo padrão do `cargo test`; nas duas últimas linhas, em série, no modo do gate do repositório (`--test-threads=1`).
 
 | Commit | fmt + clippy com `dds` | fmt + clippy sem `dds` | Sem DDS | Com DDS |
 |---|---|---|---|---|
 | `de48ca5` (T-914-06) | 0 / 0 | 0 / 0 | 21 binários: 61 passaram, 0 falhas, 1 ignorado | 21 binários: 96 passaram, 0 falhas, 2 ignorados |
 | `56bf9a4` (T-914-07) | 0 / 0 | 0 / 0 | 21 binários: 66 passaram, 0 falhas, 1 ignorado | 21 binários: 101 passaram, 0 falhas, 2 ignorados |
+| `896610e` (T-914-08b) | 0 / 0 | 0 / 0 | 22 binários: 72 passaram, 0 falhas, 1 ignorado | 22 binários: 108 passaram, 0 falhas, 2 ignorados |
+| `e734e99` (T-914-08c) | 0 / 0 | 0 / 0 | 22 binários: 72 passaram, 0 falhas, 1 ignorado | 22 binários: 108 passaram, 0 falhas, 2 ignorados |
 
 O clippy cobre `dds-dataspace`, `agent` e `benchmarks` com `--all-targets`. As demais crates que dependem de
 `dds-dataspace` só são recompiladas no gate geral (T-914-20); nenhuma chamava a API removida (busca no workspace).
@@ -267,8 +286,8 @@ T-914-07 "Performance has improved" nos quatro. O ganço vem de a reserva ser um
 - **O cache de `TaskOutput` tem a mesma barreira.** No cliente, a 128 workers, `rejections_by_kind=Outputs=1209`: o cache
   de saídas recusa o bloco de uma tarefa nova quando tem 2 048 chaves, e as chaves só saem quando a tarefa sai do mapa de
   tasks. O E2 não consome blocos (por isso 4 302/4 302), mas um consumidor que precise do conteúdo — o E5 mede TTFC e
-  ICL por blocos — perde amostras. Aberto como T-914-08b; a causa (chaves de tarefas já terminadas, ausentes do mapa de
-  tasks ou ainda ativas) será medida na tarefa.
+  ICL por blocos — perde amostras. Medido e corrigido na T-914-08b (§2.9): das 1 446 recusas, 1 387 eram blocos de tarefa que já
+  saiu do cache de tasks e 59, de tarefa ativa.
 - `tasks_len` chegou a 2 049 numa amostra do cliente: a corrida de primeiras inserções já documentada no teto ("soft"
   por poucas), não a barreira.
 - O RSS máximo cresce com o total processado, não com o cache, que continua no teto: agente 202 MiB com 4 309 tarefas
@@ -288,3 +307,178 @@ T-914-07 "Performance has improved" nos quatro. O ganço vem de a reserva ser um
   no workspace.
 - A reentrega atrasada do mesmo `seq_num` continua valendo como aceita só quando a troca coubesse (nada é guardado em
   nenhum caso). Comportamento anterior preservado, não revisado.
+
+### 2.8 T-914-08 — caches de LLM: limpeza por família de chave
+
+**O que havia.** O único cache de LLM sem limite no agente era o mapa de telemetria do `CloudEngine` (agente
+`--engine cloud`), com uma entrada por chave de inferência. A única limpeza, `take_telemetry`, tirava a chave exata; no laço
+de ferramentas cada turno é gravado sob `{request_id}#t{n}` (`{request_id}` = `{task_id}#{retry_count}`) e essas entradas
+nunca saíam. E nada no agente chamava a limpeza: só testes chamavam. O mapa crescia uma entrada por inferência (ou por
+turno) pela vida do processo. Os demais mapas do agente por `request_id`/`call_id` (os `pending` dos engines DDS e do
+executor de ferramentas) saem por guard RAII, e os caches do gateway (`LlmCache`, `CloudCache`) já tinham teto FIFO —
+conferido no código, sem medição.
+
+**O que mudou** (`8373a12`). `take_telemetry(id)` tira da memória a família inteira — `id` e tudo que começa com `id#` —
+e continua devolvendo a entrada da chave exata; `take_telemetry_family` devolve todas as que saíram. O que só partilha o
+prefixo fica (`task-12` diante de `task-1#0`, e a outra tentativa `task-1#1`). O mapa ganhou teto de 4 096 entradas
+(`TELEMETRY_CAPACITY`; `with_telemetry_capacity` troca): cheio, sai a mais antiga, FIFO como o `LlmCache` do gateway
+(T-820-12). O log estruturado e o JSONL de telemetria não dependem do teto. O plano previa só a limpeza por família; o teto
+entrou porque a limpeza não era chamada em produção — é a parte que fecha o crescimento de verdade.
+
+**Vermelho e verde** (`evidence/t02/t08_runs`):
+
+| Defeito | Vermelho | Verde |
+|---|---|---|
+| Entradas `{id}#t{n}` nunca saem; `task-12` não pode sair junto | `red_llm1`: 0 passaram, 2 falharam (`take_telemetry_removes_the_whole_family_and_keeps_the_neighbors`) | `grn_llm1`: 15 em `engine_cloud::tests` (10 que já havia e 5 novos) |
+| O mapa não tem teto | `red_llm1`: `telemetry_map_has_a_ceiling` guardou as 5 000 entradas | idem (`telemetry_at_the_ceiling_evicts_the_oldest_entry`, `telemetry_with_zero_capacity_keeps_nothing`) |
+
+**Validação sobre `8373a12`** (crate `agent`, `.63`, rustc 1.95.0, árvore limpa): fmt + clippy 0 / 0 com `dds`
+(`chk_c08_dds`) e sem (`chk_c08_nodds`); sem DDS, 16 binários: 95 passaram, 0 falhas (`c08_nodds_all`); com DDS pela fila,
+16 binários: 102 passaram, 0 falhas, 1 ignorado (`c08_dds_seq`).
+
+**Duas rodadas falharam antes, e não por causa da correção.** Rodei `cargo test -p agent --features dds` no paralelismo
+padrão. `o4b_stuck_task_gets_a_terminal_instead_of_hanging` para no `assert!` de `tests/o4b_observer.rs:522`: o binário do
+orquestrador não estava no alvo — `cargo test -p agent` não o constrói. Construído o binário, a mesma rodada falhou de novo:
+os três testes de `tests/shutdown.rs` (domínio 124) e os dois de `o4b_observer.rs` (domínio 92) rodam em paralelo e se
+enxergam (`ShutdownReport { finished: 1, panicked: 3, … }` onde se esperava 1 pânico). O gate do repositório
+(`tools/ws_test.sh`) constrói o binário antes e roda com `--test-threads=1`; do jeito do gate, tudo passa. As duas rodadas
+(`c08_dds_all`, `c08_dds_all2`) ficam na evidência como registro do desvio de invocação. As contagens "com DDS" da §2.3
+foram tomadas no paralelismo padrão e passaram; dali em diante uso o modo do gate.
+
+**Limites.** O caminho cloud real não foi exercitado: exige `--allow-paid-api`. Os testes usam servidor falso em loopback
+(`cloud_e2e`, domínio do próprio teste) e `engine_cloud::tests`; o E2 é `--engine mock`. Não há antes/depois de RSS do
+agente cloud — o defeito era crescimento sem teto, e o teto é o limite verificável (4 096 entradas, ~1,4 MB).
+
+### 2.9 T-914-08b — teto de chaves do cache de `TaskOutput`
+
+**Diagnóstico antes da correção** (`c199b38`, só contadores; E2 instrumentado `t08b_diag`, `.62`, debug, domínio 231,
+seed 7, uma rodada por célula). Cada recusa de bloco pelo teto de chaves passa a ser contada pelo estado da tarefa no cache
+de tasks no instante da recusa:
+
+| Célula — cliente | Recusas de bloco por teto de chaves | terminal | ausente | ativa |
+|---|---|---|---|---|
+| 64 w × 12 s shared | 0 | 0 | 0 | 0 |
+| 128 w × 12 s shared | 1 446 | 0 | 1 387 | 59 |
+| 128 w × 12 s per-worker | 0 | 0 | 0 | 0 |
+
+No agente `outputs_len=0` nas três células: ele publica o tópico e não o consome. Do lado do cliente, 96% das recusas eram
+blocos de tarefas que **já tinham saído** do cache de tasks e 4% (59) de tarefas **ativas** — 59 blocos perdidos em
+streaming, que o E2 não acusa porque não consome conteúdo.
+
+**Mecanismo.** Os tetos de chaves de tasks e de outputs são o mesmo (2 048). Quando uma terminal sai do mapa de tasks, os
+blocos dela saem junto. Mas o leitor de saídas do cliente vai atrás do de tasks: um bloco que chega depois dessa evicção
+nasce de novo como chave de uma tarefa que não está mais no cache — e essa chave não saía nunca. Os resíduos ocupam o teto;
+quando ele enche, todo bloco de tarefa nova é recusado, seja de qual tarefa for. Sem resíduo a pressão não existe: uma
+tarefa que está no cache de tasks sem chave de saída deixa necessariamente uma vaga.
+
+**Vermelho com DDS de verdade** (`red_outflow1`, mesmo commit; `tests/output_cache_flow.rs`, domínio 211, capacidade 64):
+5 000 tarefas, cada uma com a task e um bloco — 1 552 blocos entregues de 5 000; 3 448 recusas, todas de tarefa ausente.
+
+**O que mudou** (`896610e`). Com o cache de outputs no teto e chegando chave nova, sai primeiro uma chave de tarefa que já
+não está no cache de tasks (resíduo), depois a da tarefa terminal de conclusão mais antiga. Bloco de tarefa ativa nunca sai
+para dar lugar a outro; só com chaves de tarefas ativas o bloco novo é recusado, com motivo tipado
+(`OutputRejectReason::KeysFullActive`; `push_output_typed` devolve o motivo, `push_output` continua devolvendo o par). A
+remoção reconfere o estado sob o guard do shard — tarefa ausente que voltou, ou terminal que ganhou tentativa nova, entre a
+escolha e a remoção, não perde os blocos —, na ordem de travas outputs → tasks, para a qual não há caminho na ordem
+contrária. Os evictores ficam na mesma fila dos de tasks; a chave que sai leva seus bytes do orçamento. `InMemoryDataSpace`
+espelha com os mesmos helpers (`next_output_victim_in`, `remove_output_victim_in`). A escolha varre as chaves do cache
+(O(n) por evicção, só sob pressão).
+
+**Depois** (`t08b_fix`, commit `896610e`, mesmas células):
+
+| Célula — cliente | Recusas de bloco (terminal / ausente / ativa) | Chaves que saíram para abrir vaga (terminal / ausente / ativa) | Tarefas ok |
+|---|---|---|---|
+| 64 w × 12 s shared | 0 / 0 / 0 | 0 / 0 / 0 | 2 988 / 2 988 |
+| 128 w × 12 s shared | 0 / 0 / 0 | 3 / 722 / 0 | 3 996 / 3 996 |
+| 128 w × 12 s per-worker | 0 / 0 / 0 | 0 / 0 / 0 | 2 563 / 2 563 |
+
+As 59 recusas de tarefa ativa foram a zero; nenhuma chave de tarefa ativa saiu.
+
+**Verde e validação sobre `896610e`** (crate `dds-dataspace`, `.63`, árvore limpa; `evidence/t02/t08b_runs`): cinco
+testes unitários (`admission_tests::outputs`) e um diferencial mock × cache real no teto de chaves
+(`outputs_do_mock_espelham_o_cache_real_no_teto_de_chaves`); fmt + clippy 0 / 0 com e sem `dds`; sem DDS, 22 binários: 72
+passaram, 0 falhas, 1 ignorado (`c08b_nodds_all`); com DDS pela fila, no modo do gate, 22 binários: 108 passaram, 0 falhas,
+2 ignorados (`c08b_dds_seq`) — inclui `output_cache_flow` e os dois de `cache_admission_dds`.
+
+**Achado: a republicação do terminal recria chave de tarefa que já saiu.** O agente reescreve o terminal a cada 2 s durante
+12 s contados da confirmação do claim (P1-11, `spawn_terminal_republish`). Depois que a tarefa saiu do cache de tasks sob
+pressão, cada reescrita que chega entra pelo ramo `Vacant` do `upsert_task` e recria a chave; para abrir vaga sai outra
+terminal, com seus blocos. Por isso `tasks_evicted` passa do número de tarefas: 13 896 no cliente e 8 568 no agente para
+4 302 tarefas (128 workers, shared), 21 236 no cliente em per-worker. Não perde tarefa ativa — a chave recriada é terminal e
+é a primeira a sair de novo —, mas cada recriação custa uma varredura e adianta em uma a saída de uma terminal real. Dono:
+T03 (republisher). Registrado, não corrigido aqui.
+
+**Limites.** Uma rodada de debug por célula: a 128 workers em shared a rodada depois da correção fez 3 996 tarefas contra
+4 302 na de diagnóstico (256 contra 264 tarefas por segundo); as três rodadas anteriores dessa célula no mesmo dia ficaram entre 4 302 e
+4 309 (`t02_e2`, `t02_e2_instr`, `t08b_diag`), mas não há repetição que separe ruído de custo. O caminho sem pressão não mudou (`accepts_key` é o mesmo);
+o custo novo é a varredura por evicção, 725 vezes em 16 s nessa célula. A comparação de vazão é a matriz em release
+(T-914-22). Entre a remoção da chave e a do orçamento dela há a mesma janela de corrida que já existia em
+`remove_task_data` (bytes de um bloco contados sem chave); não foi fechada.
+
+### 2.10 T-914-08c — caminho quente de `upsert_task`: uma única busca
+
+**O que apareceu.** Depois de `896610e` o Criterion contra o controle acusou regressão em um dos quatro
+benchmarks: `upsert_and_read_task` em 285,0 ns e 288,7 ns em duas rodadas (+4,0% e +5,3% contra `ba35eba`),
+quando os commits anteriores estavam abaixo do controle. Os outros três seguiram melhor que o controle. O diff
+de `c199b38` para `896610e` não toca `upsert_task`, `read_task` nem `supersedes`, e os seis contadores novos entram
+no fim do struct.
+
+**Bissecção** (Criterion, `.62`, release, uma rodada por commit, mesma baseline; `evidence/t02/bench`):
+
+| Commit | `upsert_and_read_task` |
+|---|---|
+| `ba35eba` (controle) | 274,1 ns |
+| `56bf9a4` | 265,9 e 267,7 ns |
+| `8373a12` | 268,0 ns |
+| `c199b38` | 270,4 ns |
+| `896610e` | 285,0 e 288,7 ns |
+
+**Causa: código de máquina, não algoritmo nem alinhamento.** `dis914.sh` sobre os dois binários (`dis_hot_180423`):
+o laço do benchmark (`cache_hotpath::benches`) é o mesmo nos dois — 5 223 instruções; só mudam deslocamentos de
+pilha, porque o `TopicCaches` da pilha ficou 48 bytes maior. `TopicCaches::upsert_task` é diferente: 1 369 instruções
+em `56bf9a4` e 1 291 em `896610e`, com outros registrários e outra pilha. Em `56bf9a4` o `contains_key` do DashMap
+está embutido (a chamada a `hash_u64` e a sondagem do hashbrown dentro da função); em `896610e` virou chamada fora
+de linha — `DashMap::_get`, que cria e destrói a guarda de leitura — antes do `get_mut`: 3 contra 2 chamadas a
+`hash_u64` na função. O inliner do LTO mudou de decisão entre as duas builds. A função também contém, embutido, o
+caminho de pressão (a evicção sob `evict_lock`, com a varredura das terminais), que o benchmark não executa.
+
+**Medição** (`perf stat`, chamada direta ao binário com `--bench`, 3 s de aquecimento + 8 s de medição, 20 amostras;
+`ps4_*`, quatro rodadas por árvore alternadas). Custo por iteração = contagem × tempo mediano da iteração ÷ tempo
+total:
+
+| Árvore | Tempo por iteração | Instruções por iteração | Ciclos por iteração |
+|---|---|---|---|
+| `56bf9a4` | 272–290 ns (média 279) | 1 732–1 841 (1 782) | 882–951 (904) |
+| `896610e` | 282–291 ns (média 287) | 1 835–1 888 (1 867) | 920–958 (941) |
+
+Sob o `perf stat` a diferença de tempo é +2,8% (o medidor pesa e o ruído da VM é dessa ordem), mas as contagens não
+dependem disso entre as duas árvores: **+85 instruções e +37 ciclos por amostra** em `896610e`.
+
+**O que mudou** (`e734e99`). O caminho comum — chave já presente, o caso de cada amostra de um tópico de estado —
+fazia duas buscas: `contains_key` (hash e lock de leitura) e `get_mut` (hash e lock de escrita). Agora faz um
+`get_mut` primeiro; só para chave nova vêm a checagem do teto (`len()` trava todos os shards, sem guard vivo) e o
+`entry()`, que reconfere o estado da chave. O comportamento é o mesmo, inclusive nas corridas entre threads: as
+janelas são as mesmas do código anterior.
+
+**Depois.** Criterion (`bench_t08c_hotpath`, `bench_t08c_hotpath2`): `upsert_and_read_task` em 246,9 ns e 246,4 ns
+(−9,9% e −10,1% contra o controle, 14% abaixo de `896610e`); `push_output` no mesmo intervalo de `896610e`
+(31,5 µs, 272–278 µs e 1,126–1,171 ms; −10% a −15% contra o controle). `perf stat` (`ps5_*`, alternando com
+`56bf9a4`): 1 558–1 626 instruções e 763–790 ciclos por iteração nas três rodadas válidas (médias 1 587 e 781)
+contra 1 786 e 910 nas seis rodadas de `56bf9a4` — **−199 instruções e −130 ciclos por amostra**. A quarta rodada
+de `e734e99` (`ps5_ws-dev_182543`, rodada 2) saiu fora: 366 ns e 1,42 instruções por ciclo contra 2,0 nas demais,
+perturbação de fora durante a rodada; fica registrada e fora das médias.
+
+**Verde e validação sobre `e734e99`.** Mudança de desempenho sem mudança de comportamento: o vermelho é a medição
+acima. Sobre o commit limpo (crate `dds-dataspace`, `.63`; `evidence/t02/t08c_runs`): fmt + clippy 0 / 0 com e sem `dds`
+(também `agent` e `benchmarks`); sem DDS, 22 binários: 72 passaram, 0 falhas, 1 ignorado (`c08c_nodds_all`); com DDS
+pela fila, no modo do gate, 22 binários: 108 passaram, 0 falhas, 2 ignorados (`c08c_dds_seq`) — incluem o estresse
+concorrente do cache e o de fluxo contínuo. No E2 de debug (`t08c_fix`, domínio 231, seed 7, uma rodada por célula):
+2 983/2 983 (64 w shared), 4 030/4 030 (128 w shared) e 2 581/2 581 (128 w per-worker), sem erro nem timeout e sem
+nenhuma recusa nos dois processos. A célula de 128 workers ficou entre as duas rodadas anteriores (`t08b_diag`:
+4 302; `t08b_fix`: 3 996).
+
+**Limites.** Microbenchmark de uma thread, de poucos nanossegundos por iteração, sensível à decisão do inliner e ao
+ruído da VM: por isso a conclusão se apoia nas contagens do `perf stat` e no disassembly, não só nos tempos. A
+decisão do inliner segue dependendo do resto da função; o caminho de pressão embutido em `upsert_task` é candidato
+a sair dela (`#[cold]`) na T10, com medição. Os demais upserts do cache (`accepts_key` + `entry`) fazem ainda duas
+buscas por amostra; nenhum está no caminho do E2 — registrado para a T10.

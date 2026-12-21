@@ -1,0 +1,4 @@
+Gnuplot not found, using plotters backend
+Testing topic_caches_upsert_and_read_task
+Success
+

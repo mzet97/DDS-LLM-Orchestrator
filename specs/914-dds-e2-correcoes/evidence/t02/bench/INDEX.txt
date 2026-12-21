@@ -4,6 +4,62 @@ ignora *.log). Colunas: rótulo | VM | commit | estado da árvore
 (limpa = sem patch; +patch = sha256 do `git diff HEAD` aplicado) | início → fim (UTC) | resultado | rustc.
 Abaixo de cada execução vêm as linhas principais do log.
 
+b_t08c_fix | .62 | e734e99 | limpa | 2026-12-21T21:27:49.473Z → 2026-12-21T21:28:03.902Z | BUILD debug rc=0 | rustc 1.95.0 (59807616e 2026-04-14) cargo_na_arvore=cargo 1.95.0 (f2d3ce0bd 2026-03-21)
+    BUILD debug rc=0 em 14 s alvo=778M
+bench_b56_now | .62 | 56bf9a4 | limpa | 2026-12-21T20:35:24.817Z → 2026-12-21T20:36:40.745Z | BENCH cache_hotpath rc=0 | rustc 1.95.0 (59807616e 2026-04-14)
+    topic_caches_push_output/stream_chunks/64
+    time:   [30.304 µs 30.503 µs 30.709 µs]
+    change: [-14.397% -13.478% -12.590%] (p = 0.00 < 0.05)
+    Performance has improved.
+    topic_caches_push_output/stream_chunks/512
+    time:   [274.60 µs 276.13 µs 277.63 µs]
+    change: [-13.605% -12.885% -12.135%] (p = 0.00 < 0.05)
+    Performance has improved.
+    topic_caches_push_output/stream_chunks/2048
+    time:   [1.1162 ms 1.1248 ms 1.1340 ms]
+    change: [-13.552% -12.523% -11.423%] (p = 0.00 < 0.05)
+    Performance has improved.
+    topic_caches_upsert_and_read_task
+    time:   [263.74 ns 265.90 ns 268.09 ns]
+    change: [-4.0248% -3.2969% -2.5311%] (p = 0.00 < 0.05)
+    Performance has improved.
+    BENCH rc=0 em 75 s
+bench_b8373_now | .62 |  | limpa | 2026-12-21T20:38:28.410Z → 2026-12-21T20:38:28.509Z | arvore ws-8373a12 ausente | rustc 1.97.1 (8bab26f4f 2026-07-14)
+bench_c199_now | .62 | 8373a12 | limpa | 2026-12-21T20:38:46.725Z → 2026-12-21T20:40:05.427Z | BENCH cache_hotpath rc=0 | rustc 1.95.0 (59807616e 2026-04-14)
+    topic_caches_push_output/stream_chunks/64
+    time:   [30.833 µs 30.971 µs 31.120 µs]
+    change: [-14.040% -13.282% -12.561%] (p = 0.00 < 0.05)
+    Performance has improved.
+    topic_caches_push_output/stream_chunks/512
+    time:   [267.00 µs 270.65 µs 275.65 µs]
+    change: [-16.377% -15.468% -14.480%] (p = 0.00 < 0.05)
+    Performance has improved.
+    topic_caches_push_output/stream_chunks/2048
+    time:   [1.1608 ms 1.1737 ms 1.1855 ms]
+    change: [-15.233% -13.924% -12.714%] (p = 0.00 < 0.05)
+    Performance has improved.
+    topic_caches_upsert_and_read_task
+    time:   [265.96 ns 267.95 ns 270.15 ns]
+    change: [-0.4999% +1.3556% +3.7961%] (p = 0.18 > 0.05)
+    No change in performance detected.
+    BENCH rc=0 em 77 s
+bench_c199b_now | .62 | c199b38 | limpa | 2026-12-21T20:40:34.660Z → 2026-12-21T20:41:51.657Z | BENCH cache_hotpath rc=0 | rustc 1.95.0 (59807616e 2026-04-14)
+    topic_caches_push_output/stream_chunks/64
+    time:   [30.384 µs 30.603 µs 30.821 µs]
+    change: [-14.927% -14.040% -13.155%] (p = 0.00 < 0.05)
+    Performance has improved.
+    topic_caches_push_output/stream_chunks/512
+    time:   [267.18 µs 269.26 µs 271.37 µs]
+    change: [-15.955% -15.167% -14.468%] (p = 0.00 < 0.05)
+    Performance has improved.
+    topic_caches_push_output/stream_chunks/2048
+    time:   [1.1101 ms 1.1163 ms 1.1227 ms]
+    change: [-15.214% -14.515% -13.865%] (p = 0.00 < 0.05)
+    Performance has improved.
+    topic_caches_upsert_and_read_task
+    time:   [267.90 ns 270.44 ns 273.18 ns]
+    change: [-1.8842% -0.9739% +0.0657%] (p = 0.05 < 0.05)
+    BENCH rc=0 em 75 s
 bench_ctrl_hotpath2 | .62 | ba35eba | limpa | 2026-12-21T18:21:59.089Z → 2026-12-21T18:23:16.528Z | BENCH cache_hotpath rc=0 | rustc 1.95.0 (59807616e 2026-04-14)
     topic_caches_push_output/stream_chunks/64
     time:   [34.882 µs 35.196 µs 35.569 µs]
@@ -48,5 +104,108 @@ bench_t07_hotpath | .62 | 56bf9a4 | limpa | 2026-12-21T19:20:50.443Z → 2026-12
     change: [-2.9771% -2.2276% -1.4839%] (p = 0.00 < 0.05)
     Performance has improved.
     BENCH rc=0 em 74 s
+bench_t08b_hotpath | .62 | 896610e | limpa | 2026-12-21T20:29:38.196Z → 2026-12-21T20:30:11.457Z | BENCH cache_hotpath rc=2 | rustc 1.95.0 (59807616e 2026-04-14)
+    BENCH rc=2 em 33 s
+bench_t08b_hotpath2 | .62 | 896610e | limpa | 2026-12-21T20:31:35.793Z → 2026-12-21T20:32:52.252Z | BENCH cache_hotpath rc=0 | rustc 1.95.0 (59807616e 2026-04-14)
+    topic_caches_push_output/stream_chunks/64
+    time:   [30.704 µs 30.960 µs 31.203 µs]
+    change: [-13.664% -12.808% -11.990%] (p = 0.00 < 0.05)
+    Performance has improved.
+    topic_caches_push_output/stream_chunks/512
+    time:   [275.37 µs 277.12 µs 278.78 µs]
+    change: [-14.991% -14.159% -13.358%] (p = 0.00 < 0.05)
+    Performance has improved.
+    topic_caches_push_output/stream_chunks/2048
+    time:   [1.1121 ms 1.1216 ms 1.1326 ms]
+    change: [-14.875% -14.235% -13.568%] (p = 0.00 < 0.05)
+    Performance has improved.
+    topic_caches_upsert_and_read_task
+    time:   [282.03 ns 285.04 ns 289.19 ns]
+    change: [+3.0138% +3.8716% +4.8221%] (p = 0.00 < 0.05)
+    Performance has regressed.
+    BENCH rc=0 em 77 s
+bench_t08b_hotpath3 | .62 | 896610e | limpa | 2026-12-21T20:33:54.941Z → 2026-12-21T20:35:12.133Z | BENCH cache_hotpath rc=0 | rustc 1.95.0 (59807616e 2026-04-14)
+    topic_caches_push_output/stream_chunks/64
+    time:   [31.220 µs 31.418 µs 31.618 µs]
+    change: [-13.033% -12.010% -10.891%] (p = 0.00 < 0.05)
+    Performance has improved.
+    topic_caches_push_output/stream_chunks/512
+    time:   [277.46 µs 279.67 µs 281.76 µs]
+    change: [-13.494% -12.573% -11.578%] (p = 0.00 < 0.05)
+    Performance has improved.
+    topic_caches_push_output/stream_chunks/2048
+    time:   [1.1065 ms 1.1136 ms 1.1210 ms]
+    change: [-13.645% -12.937% -12.218%] (p = 0.00 < 0.05)
+    Performance has improved.
+    topic_caches_upsert_and_read_task
+    time:   [285.81 ns 288.65 ns 291.34 ns]
+    change: [+4.4500% +5.2620% +6.0507%] (p = 0.00 < 0.05)
+    Performance has regressed.
+    BENCH rc=0 em 77 s
+bench_t08c_hotpath | .62 | e734e99 | limpa | 2026-12-21T21:20:45.730Z → 2026-12-21T21:22:04.270Z | BENCH cache_hotpath rc=0 | rustc 1.95.0 (59807616e 2026-04-14)
+    topic_caches_push_output/stream_chunks/64
+    time:   [31.214 µs 31.564 µs 31.940 µs]
+    change: [-12.618% -11.711% -10.701%] (p = 0.00 < 0.05)
+    Performance has improved.
+    topic_caches_push_output/stream_chunks/512
+    time:   [272.76 µs 277.58 µs 284.79 µs]
+    change: [-14.298% -13.305% -12.204%] (p = 0.00 < 0.05)
+    Performance has improved.
+    topic_caches_push_output/stream_chunks/2048
+    time:   [1.1585 ms 1.1711 ms 1.1858 ms]
+    change: [-11.258% -10.570% -9.9022%] (p = 0.00 < 0.05)
+    Performance has improved.
+    topic_caches_upsert_and_read_task
+    time:   [245.63 ns 246.89 ns 248.36 ns]
+    change: [-9.9885% -8.7710% -7.3108%] (p = 0.00 < 0.05)
+    Performance has improved.
+    BENCH rc=0 em 79 s
+bench_t08c_hotpath2 | .62 | e734e99 | limpa | 2026-12-21T21:22:13.183Z → 2026-12-21T21:23:29.811Z | BENCH cache_hotpath rc=0 | rustc 1.95.0 (59807616e 2026-04-14)
+    topic_caches_push_output/stream_chunks/64
+    time:   [31.210 µs 31.539 µs 31.923 µs]
+    change: [-12.871% -11.186% -8.6795%] (p = 0.00 < 0.05)
+    Performance has improved.
+    topic_caches_push_output/stream_chunks/512
+    time:   [270.46 µs 272.21 µs 273.95 µs]
+    change: [-14.249% -13.460% -12.615%] (p = 0.00 < 0.05)
+    Performance has improved.
+    topic_caches_push_output/stream_chunks/2048
+    time:   [1.1184 ms 1.1263 ms 1.1342 ms]
+    change: [-13.500% -12.860% -12.174%] (p = 0.00 < 0.05)
+    Performance has improved.
+    topic_caches_upsert_and_read_task
+    time:   [245.33 ns 246.35 ns 247.36 ns]
+    change: [-10.301% -9.6349% -8.8941%] (p = 0.00 < 0.05)
+    Performance has improved.
+    BENCH rc=0 em 76 s
 bins_t02b | .62 | de48ca5 | limpa | 2026-12-21T19:07:48.276Z → 2026-12-21T19:08:01.349Z | BUILD debug rc=0 | rustc 1.95.0 (59807616e 2026-04-14) cargo_na_arvore=cargo 1.95.0 (f2d3ce0bd 2026-03-21)
     BUILD debug rc=0 em 13 s alvo=777M
+dis_hot_175945 | .62 | ? | +patch  (? linhas) | 2026-12-21T20:59:46.737Z → 2026-12-21T20:59:47.269Z | disassembly ok | rustc 1.97.1 (8bab26f4f 2026-07-14)
+dis_hot_180011 | .62 | ? | +patch  (? linhas) | 2026-12-21T21:00:12.594Z → 2026-12-21T21:00:16.131Z | python rc=1 | rustc 1.97.1 (8bab26f4f 2026-07-14)
+dis_hot_180143 | .62 | ? | +patch  (? linhas) | 2026-12-21T21:01:44.618Z → 2026-12-21T21:01:48.830Z | disassembly ok | rustc 1.97.1 (8bab26f4f 2026-07-14)
+dis_hot_180342 | .62 | ? | +patch  (? linhas) | 2026-12-21T21:03:43.075Z → 2026-12-21T21:03:47.539Z | disassembly ok | rustc 1.97.1 (8bab26f4f 2026-07-14)
+dis_hot_180423 | .62 | ? | +patch  (? linhas) | 2026-12-21T21:04:23.628Z → 2026-12-21T21:04:27.869Z | disassembly ok | rustc 1.97.1 (8bab26f4f 2026-07-14)
+ps2_ws-b56_175318 | .62 | 56bf9a4 | limpa | 2026-12-21T20:53:19.515Z → 2026-12-21T20:53:50.446Z | perf stat não rodou o benchmark (rc=0, 0s) | rustc 1.97.1 (8bab26f4f 2026-07-14)
+ps2_ws-b56_175432 | .62 | 56bf9a4 | limpa | 2026-12-21T20:54:33.504Z → 2026-12-21T20:55:04.817Z | perf stat não rodou o benchmark (rc=0, 0s) | rustc 1.97.1 (8bab26f4f 2026-07-14)
+ps2_ws-dev_175355 | .62 | 896610e | limpa | 2026-12-21T20:53:56.157Z → 2026-12-21T20:54:27.600Z | perf stat não rodou o benchmark (rc=0, 0s) | rustc 1.97.1 (8bab26f4f 2026-07-14)
+ps2_ws-dev_175509 | .62 | 896610e | limpa | 2026-12-21T20:55:10.194Z → 2026-12-21T20:55:43.496Z | perf stat não rodou o benchmark (rc=0, 0s) | rustc 1.97.1 (8bab26f4f 2026-07-14)
+ps3_ws-b56_180642 | .62 | 56bf9a4 | limpa | 2026-12-21T21:06:42.815Z → 2026-12-21T21:07:13.902Z | perf stat não rodou o benchmark (rc=0, 0s) | rustc 1.97.1 (8bab26f4f 2026-07-14)
+ps3_ws-b56_180755 | .62 | 56bf9a4 | limpa | 2026-12-21T21:07:56.781Z → 2026-12-21T21:08:29.289Z | perf stat não rodou o benchmark (rc=0, 0s) | rustc 1.97.1 (8bab26f4f 2026-07-14)
+ps3_ws-dev_180718 | .62 | 896610e | limpa | 2026-12-21T21:07:19.487Z → 2026-12-21T21:07:51.486Z | perf stat não rodou o benchmark (rc=0, 0s) | rustc 1.97.1 (8bab26f4f 2026-07-14)
+ps3_ws-dev_180832 | .62 | 896610e | limpa | 2026-12-21T21:08:33.439Z → 2026-12-21T21:09:06.223Z | perf stat não rodou o benchmark (rc=0, 0s) | rustc 1.97.1 (8bab26f4f 2026-07-14)
+ps4_ws-b56_180935 | .62 | 56bf9a4 | limpa | 2026-12-21T21:09:36.387Z → 2026-12-21T21:10:34.299Z | perf stat ok em 58 s | rustc 1.97.1 (8bab26f4f 2026-07-14)
+ps4_ws-b56_181144 | .62 | 56bf9a4 | limpa | 2026-12-21T21:11:45.848Z → 2026-12-21T21:12:44.679Z | perf stat ok em 59 s | rustc 1.97.1 (8bab26f4f 2026-07-14)
+ps4_ws-dev_181037 | .62 | 896610e | limpa | 2026-12-21T21:10:38.468Z → 2026-12-21T21:11:37.088Z | perf stat ok em 59 s | rustc 1.97.1 (8bab26f4f 2026-07-14)
+ps4_ws-dev_181251 | .62 | 896610e | limpa | 2026-12-21T21:12:52.959Z → 2026-12-21T21:13:51.802Z | perf stat ok em 58 s | rustc 1.97.1 (8bab26f4f 2026-07-14)
+ps5_ws-b56_182436 | .62 | 56bf9a4 | limpa | 2026-12-21T21:24:37.787Z → 2026-12-21T21:25:36.203Z | perf stat ok em 59 s | rustc 1.97.1 (8bab26f4f 2026-07-14)
+ps5_ws-b56_182646 | .62 | 56bf9a4 | limpa | 2026-12-21T21:26:47.380Z → 2026-12-21T21:27:45.293Z | perf stat ok em 58 s | rustc 1.97.1 (8bab26f4f 2026-07-14)
+ps5_ws-dev_182334 | .62 | e734e99 | limpa | 2026-12-21T21:23:35.320Z → 2026-12-21T21:24:32.994Z | perf stat ok em 57 s | rustc 1.97.1 (8bab26f4f 2026-07-14)
+ps5_ws-dev_182543 | .62 | e734e99 | limpa | 2026-12-21T21:25:44.988Z → 2026-12-21T21:26:41.735Z | perf stat ok em 56 s | rustc 1.97.1 (8bab26f4f 2026-07-14)
+ps_ws-b56_174315 | .62 | 56bf9a4 | limpa | 2026-12-21T20:43:16.408Z → 2026-12-21T20:43:48.489Z | perf stat sem permissão | rustc 1.97.1 (8bab26f4f 2026-07-14)
+ps_ws-b56_174429 | .62 | 56bf9a4 | limpa | 2026-12-21T20:44:30.343Z → 2026-12-21T20:45:02.313Z | perf stat sem permissão | rustc 1.97.1 (8bab26f4f 2026-07-14)
+ps_ws-b56_174606 | .62 | 56bf9a4 | limpa | 2026-12-21T20:46:06.894Z → 2026-12-21T20:46:38.254Z | perf stat ok em 31 s | rustc 1.97.1 (8bab26f4f 2026-07-14)
+ps_ws-b56_174719 | .62 | 56bf9a4 | limpa | 2026-12-21T20:47:20.844Z → 2026-12-21T20:47:52.571Z | perf stat ok em 32 s | rustc 1.97.1 (8bab26f4f 2026-07-14)
+ps_ws-dev_174352 | .62 | 896610e | limpa | 2026-12-21T20:43:53.305Z → 2026-12-21T20:44:25.740Z | perf stat sem permissão | rustc 1.97.1 (8bab26f4f 2026-07-14)
+ps_ws-dev_174506 | .62 | 896610e | limpa | 2026-12-21T20:45:07.243Z → 2026-12-21T20:45:39.204Z | perf stat sem permissão | rustc 1.97.1 (8bab26f4f 2026-07-14)
+ps_ws-dev_174642 | .62 | 896610e | limpa | 2026-12-21T20:46:43.550Z → 2026-12-21T20:47:15.472Z | perf stat ok em 32 s | rustc 1.97.1 (8bab26f4f 2026-07-14)
+ps_ws-dev_174756 | .62 | 896610e | limpa | 2026-12-21T20:47:57.526Z → 2026-12-21T20:48:29.719Z | perf stat ok em 32 s | rustc 1.97.1 (8bab26f4f 2026-07-14)

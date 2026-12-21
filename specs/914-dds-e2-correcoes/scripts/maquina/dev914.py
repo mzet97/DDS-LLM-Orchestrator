@@ -6,7 +6,8 @@ autor). Credenciais por VM_USER/VM_PW (transientes; nunca gravadas).
 
   dev914.py scripts                     envia vm914/*.sh para as VMs (scripts/)
   dev914.py push                        git diff HEAD do workspace -> scripts/wip.patch nas VMs
-  dev914.py bundle                      bundle origin/fix/review-2026-12-18..HEAD -> VMs; ws-dev no novo commit
+  dev914.py bundle [base]              bundle <base|origin/branch>..HEAD -> VMs; ws-dev no novo commit
+                                       (base = commit em que as VMs estão, se houve push direto)
   dev914.py unwip                       remove scripts/wip.patch das VMs (conferir o commit limpo)
   dev914.py fmt-pull --vm 62 --label X  traz runs/X/fmt/* (arquivos ja formatados na VM) para o workspace
   dev914.py fetch <vm> <dir local> <remoto>...   vm_fetch.py (le da VM; caminhos absolutos)
@@ -130,19 +131,22 @@ def cmd_unwip():
             c.close()
 
 
-def cmd_bundle():
+def cmd_bundle(base=None):
     head = subprocess.run(["git", "-C", WS, "rev-parse", "HEAD"], capture_output=True, check=True).stdout.decode().strip()
     tip = subprocess.run(["git", "-C", WS, "rev-parse", BRANCH], capture_output=True, check=True).stdout.decode().strip()
     # O bundle leva a ref pelo NOME da branch: `origin/b..HEAD` só grava `HEAD` e o
     # fetch914.sh não a acha pelo nome. A branch tem de ser o commit corrente.
     if tip != head:
         raise SystemExit(f"HEAD {head[:7]} != {BRANCH} {tip[:7]}: commitar na branch antes do bundle")
-    base = subprocess.run(["git", "-C", WS, "rev-parse", "origin/" + BRANCH], capture_output=True, check=True).stdout.decode().strip()
-    if base == head:
-        print("HEAD igual ao origin: nada a enviar")
+    # A base padrão é o origin; depois de um push direto (sem bundle) as VMs
+    # ficaram no commit anterior e o bundle precisa partir dele — `bundle <base>`.
+    base_arg = [base] if base else ["origin/" + BRANCH]
+    base_commit = subprocess.run(["git", "-C", WS, "rev-parse", *base_arg], capture_output=True, check=True).stdout.decode().strip()
+    if base_commit == head:
+        print("HEAD igual à base: nada a enviar")
         return
     local = os.path.join(SCRIPTS, "head.bundle")
-    r = subprocess.run(["git", "-C", WS, "bundle", "create", local, f"origin/{BRANCH}..{BRANCH}"],
+    r = subprocess.run(["git", "-C", WS, "bundle", "create", local, f"{base_commit}..{BRANCH}"],
                        capture_output=True, text=True)
     if r.returncode != 0:
         if "Refusing to create empty bundle" in r.stderr:
@@ -198,7 +202,7 @@ def main():
     elif cmd == "push":
         cmd_push()
     elif cmd == "bundle":
-        cmd_bundle()
+        cmd_bundle(rest[0] if rest else None)
     elif cmd == "unwip":
         cmd_unwip()
     elif cmd == "fmt-pull":

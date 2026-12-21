@@ -1,0 +1,53 @@
+   Compiling dds-contract v0.1.0 (<R>/ws-dev/crates/dds-contract)
+   Compiling dds-dataspace v0.1.0 (<R>/ws-dev/crates/dds-dataspace)
+    Finished `bench` profile [optimized] target(s) in 32.47s
+     Running benches/cache_hotpath.rs (<R>/target/bench/release/deps/cache_hotpath-4fee272c1b533543)
+Gnuplot not found, using plotters backend
+Benchmarking topic_caches_push_output/stream_chunks/64
+Benchmarking topic_caches_push_output/stream_chunks/64: Warming up for 3.0000 s
+Benchmarking topic_caches_push_output/stream_chunks/64: Collecting 100 samples in estimated 5.0455 s (162k iterations)
+Benchmarking topic_caches_push_output/stream_chunks/64: Analyzing
+topic_caches_push_output/stream_chunks/64
+                        time:   [31.220 µs 31.418 µs 31.618 µs]
+                        change: [-13.033% -12.010% -10.891%] (p = 0.00 < 0.05)
+                        Performance has improved.
+Found 8 outliers among 100 measurements (8.00%)
+  3 (3.00%) low mild
+  3 (3.00%) high mild
+  2 (2.00%) high severe
+Benchmarking topic_caches_push_output/stream_chunks/512
+Benchmarking topic_caches_push_output/stream_chunks/512: Warming up for 3.0000 s
+Benchmarking topic_caches_push_output/stream_chunks/512: Collecting 100 samples in estimated 5.5729 s (20k iterations)
+Benchmarking topic_caches_push_output/stream_chunks/512: Analyzing
+topic_caches_push_output/stream_chunks/512
+                        time:   [277.46 µs 279.67 µs 281.76 µs]
+                        change: [-13.494% -12.573% -11.578%] (p = 0.00 < 0.05)
+                        Performance has improved.
+Found 1 outliers among 100 measurements (1.00%)
+  1 (1.00%) high mild
+Benchmarking topic_caches_push_output/stream_chunks/2048
+Benchmarking topic_caches_push_output/stream_chunks/2048: Warming up for 3.0000 s
+
+Warning: Unable to complete 100 samples in 5.0s. You may wish to increase target time to 5.6s, enable flat sampling, or reduce sample count to 60.
+Benchmarking topic_caches_push_output/stream_chunks/2048: Collecting 100 samples in estimated 5.6478 s (5050 iterations)
+Benchmarking topic_caches_push_output/stream_chunks/2048: Analyzing
+topic_caches_push_output/stream_chunks/2048
+                        time:   [1.1065 ms 1.1136 ms 1.1210 ms]
+                        change: [-13.645% -12.937% -12.218%] (p = 0.00 < 0.05)
+                        Performance has improved.
+Found 1 outliers among 100 measurements (1.00%)
+  1 (1.00%) low mild
+
+Benchmarking topic_caches_upsert_and_read_task
+Benchmarking topic_caches_upsert_and_read_task: Warming up for 3.0000 s
+Benchmarking topic_caches_upsert_and_read_task: Collecting 100 samples in estimated 5.0011 s (17M iterations)
+Benchmarking topic_caches_upsert_and_read_task: Analyzing
+topic_caches_upsert_and_read_task
+                        time:   [285.81 ns 288.65 ns 291.34 ns]
+                        change: [+4.4500% +5.2620% +6.0507%] (p = 0.00 < 0.05)
+                        Performance has regressed.
+Found 2 outliers among 100 measurements (2.00%)
+  1 (1.00%) low mild
+  1 (1.00%) high mild
+
+BENCH rc=0 em 77 s

@@ -1,0 +1,17 @@
+# started on Mon Dec 21 21:13:25 2026
+
+
+ Performance counter stats for '<R>/bin/cache_hotpath-ws-dev-896610e --bench topic_caches_upsert_and_read_task --measurement-time 8 --warm-up-time 3 --sample-size 20 --noplot':
+
+         13,146.72 msec task-clock                       #    1.018 CPUs utilized             
+    35,886,890,771      cycles                           #    2.730 GHz                       
+    71,442,401,570      instructions                     #    1.99  insn per cycle            
+    13,069,322,569      branches                         #  994.113 M/sec                     
+        21,219,331      branch-misses                    #    0.16% of all branches           
+
+      12.910353983 seconds time elapsed
+
+      13.098840000 seconds user
+       0.049213000 seconds sys
+
+

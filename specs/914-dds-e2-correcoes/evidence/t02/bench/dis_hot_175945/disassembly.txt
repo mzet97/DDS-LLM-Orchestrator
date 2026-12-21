@@ -1,0 +1,6 @@
+Traceback (most recent call last):
+  File "<stdin>", line 73, in <module>
+  File "<stdin>", line 13, in dump
+  File "/usr/lib/python3.12/subprocess.py", line 571, in run
+    raise CalledProcessError(retcode, process.args,
+subprocess.CalledProcessError: Command '['objdump', '-d', '-C', '--no-show-raw-insn', '$R/bin/cache_hotpath-ws-b56-56bf9a4']' returned non-zero exit status 1.

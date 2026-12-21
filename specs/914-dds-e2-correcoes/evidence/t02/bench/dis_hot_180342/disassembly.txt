@@ -1,0 +1,204 @@
+funções que casam: A=1 B=1
+
+== dds_dataspace::cache::TopicCaches::upsert_task
+   instruções: A=1369 B=1291
+   CÓDIGO DIFERENTE: 1277 linhas distintas + 78 de diferença de tamanho
+      A[6] sub    $0x278,%rsp
+      B[6] sub    $0x258,%rsp
+      A[7] mov    %rdi,%r15
+      B[7] mov    %rsi,0x10(%rsp)
+      A[8] mov    0x480(%rdi),%rax
+      B[8] mov    %rdi,%r13
+      A[9] mov    %rax,0x70(%rsp)
+      B[9] mov    0x480(%rdi),%r15
+      A[10] mov    0x8(%rsi),%rax
+      B[10] mov    0x8(%rsi),%rdx
+      A[11] mov    %rsi,0x48(%rsp)
+      B[11] mov    0x10(%rsi),%rcx
+      A[12] mov    0x10(%rsi),%r14
+      B[12] mov    $0x1,%r14b
+      A[13] mov    %rax,0x28(%rsp)
+      B[13] lea    0x120(%rsp),%rdi
+      A[14] mov    %rax,%rsi
+      B[14] mov    %r13,%rsi
+      A[15] mov    %r14,%rdx
+      B[15] mov    %rdx,0xd0(%rsp)
+      calls: A=0 B=1  <dashmap::DashMap<K,V,S> as dashmap::t::Map<K,V,S>>::_get
+      calls: A=1 B=3  call   *%r13
+      calls: A=3 B=0  call   *%rbp
+      calls: A=1 B=0  call   *0xd7260(%rip)        # 283738 <free@GLIBC_2.2.5>
+      calls: A=1 B=0  call   *0xd7354(%rip)        # 283738 <free@GLIBC_2.2.5>
+      calls: A=1 B=0  call   *0xd7370(%rip)        # 283738 <free@GLIBC_2.2.5>
+      calls: A=1 B=0  call   *0xd739d(%rip)        # 283738 <free@GLIBC_2.2.5>
+      calls: A=1 B=0  call   *0xd73e0(%rip)        # 283738 <free@GLIBC_2.2.5>
+      calls: A=1 B=0  call   *0xd73f6(%rip)        # 283958 <_DYNAMIC+0x438>
+      calls: A=1 B=0  call   *0xd7434(%rip)        # 283770 <_DYNAMIC+0x250>
+      calls: A=1 B=0  call   *0xd7444(%rip)        # 283770 <_DYNAMIC+0x250>
+      calls: A=1 B=0  call   *0xd7456(%rip)        # 283770 <_DYNAMIC+0x250>
+      calls: A=1 B=0  call   *0xd7460(%rip)        # 283958 <_DYNAMIC+0x438>
+      calls: A=1 B=0  call   *0xd7466(%rip)        # 283770 <_DYNAMIC+0x250>
+      calls: A=1 B=0  call   *0xd7466(%rip)        # 283958 <_DYNAMIC+0x438>
+      calls: A=1 B=0  call   *0xd7532(%rip)        # 283810 <_DYNAMIC+0x2f0>
+      calls: A=1 B=0  call   *0xd7544(%rip)        # 283810 <_DYNAMIC+0x2f0>
+      calls: A=1 B=0  call   *0xd754c(%rip)        # 283958 <_DYNAMIC+0x438>
+      calls: A=1 B=0  call   *0xd75c7(%rip)        # 283748 <memcpy@GLIBC_2.14>
+      calls: A=1 B=0  call   *0xd75c9(%rip)        # 283728 <malloc@GLIBC_2.2.5>
+      calls: A=1 B=0  call   *0xd75d7(%rip)        # 283958 <_DYNAMIC+0x438>
+      calls: A=1 B=0  call   *0xd75e4(%rip)        # 283810 <_DYNAMIC+0x2f0>
+      calls: A=1 B=0  call   *0xd760c(%rip)        # 283748 <memcpy@GLIBC_2.14>
+      calls: A=1 B=0  call   *0xd764d(%rip)        # 283810 <_DYNAMIC+0x2f0>
+      calls: A=1 B=0  call   *0xd77fb(%rip)        # 283738 <free@GLIBC_2.2.5>
+      calls: A=1 B=0  call   *0xd783b(%rip)        # 283738 <free@GLIBC_2.2.5>
+      calls: A=1 B=0  call   *0xd78ab(%rip)        # 283b50 <_DYNAMIC+0x630>
+      calls: A=1 B=0  call   *0xd78ca(%rip)        # 283b50 <_DYNAMIC+0x630>
+      calls: A=1 B=0  call   *0xd78d7(%rip)        # 283b48 <syscall@GLIBC_2.2.5>
+      calls: A=1 B=0  call   *0xd7900(%rip)        # 283748 <memcpy@GLIBC_2.14>
+      calls: A=1 B=0  call   *0xd7902(%rip)        # 283728 <malloc@GLIBC_2.2.5>
+      calls: A=1 B=0  call   *0xd7909(%rip)        # 283b50 <_DYNAMIC+0x630>
+      calls: A=1 B=0  call   *0xd7945(%rip)        # 283748 <memcpy@GLIBC_2.14>
+      calls: A=1 B=0  call   *0xd79c0(%rip)        # 283738 <free@GLIBC_2.2.5>
+      calls: A=1 B=0  call   *0xd7a4f(%rip)        # 283738 <free@GLIBC_2.2.5>
+      calls: A=1 B=0  call   *0xd7a7e(%rip)        # 283cb8 <_DYNAMIC+0x798>
+      calls: A=1 B=0  call   *0xd7b5a(%rip)        # 283738 <free@GLIBC_2.2.5>
+      calls: A=1 B=0  call   *0xd7b88(%rip)        # 283738 <free@GLIBC_2.2.5>
+      calls: A=1 B=0  call   *0xd7bfb(%rip)        # 283748 <memcpy@GLIBC_2.14>
+      calls: A=1 B=0  call   *0xd7c07(%rip)        # 283b18 <_DYNAMIC+0x5f8>
+      calls: A=1 B=0  call   *0xd7c08(%rip)        # 283728 <malloc@GLIBC_2.2.5>
+      calls: A=1 B=0  call   *0xd7d9f(%rip)        # 283728 <malloc@GLIBC_2.2.5>
+      calls: A=1 B=0  call   *0xd7da2(%rip)        # 283748 <memcpy@GLIBC_2.14>
+      calls: A=1 B=0  call   *0xd7e22(%rip)        # 283738 <free@GLIBC_2.2.5>
+      calls: A=1 B=0  call   *0xd7e73(%rip)        # 283728 <malloc@GLIBC_2.2.5>
+      calls: A=1 B=0  call   *0xd7e75(%rip)        # 283a10 <bcmp@GLIBC_2.2.5>
+      calls: A=1 B=0  call   *0xd7e78(%rip)        # 283748 <memcpy@GLIBC_2.14>
+      calls: A=1 B=0  call   *0xd7f3b(%rip)        # 283a10 <bcmp@GLIBC_2.2.5>
+      calls: A=1 B=0  call   *0xd7f56(%rip)        # 2844b0 <_DYNAMIC+0xf90>
+      calls: A=1 B=0  call   *0xd7ff8(%rip)        # 2844b8 <_DYNAMIC+0xf98>
+      calls: A=1 B=0  call   *0xd8024(%rip)        # 283738 <free@GLIBC_2.2.5>
+      calls: A=1 B=0  call   *0xd8085(%rip)        # 2844b8 <_DYNAMIC+0xf98>
+      calls: A=1 B=0  call   *0xd80ac(%rip)        # 2844b0 <_DYNAMIC+0xf90>
+      calls: A=1 B=0  call   *0xd80ba(%rip)        # 283748 <memcpy@GLIBC_2.14>
+      calls: A=1 B=0  call   *0xd80c0(%rip)        # 283728 <malloc@GLIBC_2.2.5>
+      calls: A=1 B=0  call   *0xd8103(%rip)        # 283748 <memcpy@GLIBC_2.14>
+      calls: A=1 B=0  call   *0xd8137(%rip)        # 2844b0 <_DYNAMIC+0xf90>
+      calls: A=1 B=0  call   *0xd8201(%rip)        # 2844f0 <_DYNAMIC+0xfd0>
+      calls: A=1 B=0  call   *0xd8299(%rip)        # 2844b0 <_DYNAMIC+0xf90>
+      calls: A=1 B=0  call   *0xd82bd(%rip)        # 2844a8 <_DYNAMIC+0xf88>
+      calls: A=1 B=0  call   *0xd82d0(%rip)        # 2844a0 <_DYNAMIC+0xf80>
+      calls: A=1 B=0  call   *0xd82d3(%rip)        # 2844b0 <_DYNAMIC+0xf90>
+      calls: A=1 B=0  call   *0xd82f4(%rip)        # 284500 <_DYNAMIC+0xfe0>
+      calls: A=1 B=0  call   *0xd82fd(%rip)        # 2844a0 <_DYNAMIC+0xf80>
+      calls: A=1 B=0  call   *0xd8302(%rip)        # 2844b0 <_DYNAMIC+0xf90>
+      calls: A=1 B=0  call   *0xd8312(%rip)        # 2844a8 <_DYNAMIC+0xf88>
+      calls: A=1 B=0  call   *0xd83c9(%rip)        # 2844e0 <_DYNAMIC+0xfc0>
+      calls: A=1 B=0  call   *0xd847b(%rip)        # 283b18 <_DYNAMIC+0x5f8>
+      calls: A=1 B=0  call   *0xd84a4(%rip)        # 283a10 <bcmp@GLIBC_2.2.5>
+      calls: A=1 B=0  call   *0xd84e7(%rip)        # 2844d8 <_DYNAMIC+0xfb8>
+      calls: A=1 B=0  call   *0xd85cb(%rip)        # 2844b0 <_DYNAMIC+0xf90>
+      calls: A=1 B=0  call   *0xd85dd(%rip)        # 283728 <malloc@GLIBC_2.2.5>
+      calls: A=1 B=0  call   *0xd85e0(%rip)        # 283748 <memcpy@GLIBC_2.14>
+      calls: A=1 B=0  call   *0xd8707(%rip)        # 2844b0 <_DYNAMIC+0xf90>
+      calls: A=1 B=0  call   *0xd8712(%rip)        # 2844b0 <_DYNAMIC+0xf90>
+      calls: A=1 B=0  call   *0xd8718(%rip)        # 2844a8 <_DYNAMIC+0xf88>
+      calls: A=1 B=0  call   *0xd876a(%rip)        # 283748 <memcpy@GLIBC_2.14>
+      calls: A=1 B=0  call   *0xd876c(%rip)        # 283728 <malloc@GLIBC_2.2.5>
+      calls: A=1 B=0  call   *0xd87af(%rip)        # 283748 <memcpy@GLIBC_2.14>
+      calls: A=1 B=0  call   *0xd87b2(%rip)        # 283b48 <syscall@GLIBC_2.2.5>
+      calls: A=1 B=0  call   *0xd8ab2(%rip)        # 283a10 <bcmp@GLIBC_2.2.5>
+      calls: A=1 B=0  call   *0xd8b2a(%rip)        # 283b18 <_DYNAMIC+0x5f8>
+      calls: A=1 B=0  call   *0xd8b52(%rip)        # 2844b8 <_DYNAMIC+0xf98>
+      calls: A=1 B=0  call   *0xd8b7d(%rip)        # 2844b8 <_DYNAMIC+0xf98>
+      calls: A=1 B=0  call   *0xd8bd3(%rip)        # 283a10 <bcmp@GLIBC_2.2.5>
+      calls: A=1 B=0  call   *0xd8c68(%rip)        # 2844b8 <_DYNAMIC+0xf98>
+      calls: A=1 B=0  call   *0xd9085(%rip)        # 2844a0 <_DYNAMIC+0xf80>
+      calls: A=1 B=0  call   *0xd9148(%rip)        # 2844f8 <_DYNAMIC+0xfd8>
+      calls: A=1 B=0  call   *0xd9245(%rip)        # 2844a0 <_DYNAMIC+0xf80>
+      calls: A=1 B=0  call   *0xd9724(%rip)        # 284490 <_DYNAMIC+0xf70>
+      calls: A=0 B=1  call   *0xda3a0(%rip)        # 285d50 <free@GLIBC_2.2.5>
+      calls: A=0 B=1  call   *0xda488(%rip)        # 285d50 <free@GLIBC_2.2.5>
+      calls: A=0 B=1  call   *0xda4a4(%rip)        # 285d50 <free@GLIBC_2.2.5>
+      calls: A=0 B=1  call   *0xda4cb(%rip)        # 285d50 <free@GLIBC_2.2.5>
+      calls: A=0 B=1  call   *0xda50c(%rip)        # 285d50 <free@GLIBC_2.2.5>
+      calls: A=0 B=1  call   *0xda539(%rip)        # 285f70 <_DYNAMIC+0x438>
+      calls: A=0 B=1  call   *0xda560(%rip)        # 285d88 <_DYNAMIC+0x250>
+      calls: A=0 B=1  call   *0xda573(%rip)        # 285d88 <_DYNAMIC+0x250>
+      calls: A=0 B=1  call   *0xda583(%rip)        # 285d88 <_DYNAMIC+0x250>
+      calls: A=0 B=1  call   *0xda593(%rip)        # 285d88 <_DYNAMIC+0x250>
+      calls: A=0 B=1  call   *0xda5a0(%rip)        # 285f70 <_DYNAMIC+0x438>
+      calls: A=0 B=1  call   *0xda5a6(%rip)        # 285f70 <_DYNAMIC+0x438>
+      calls: A=0 B=1  call   *0xda613(%rip)        # 285d40 <malloc@GLIBC_2.2.5>
+      calls: A=0 B=1  call   *0xda615(%rip)        # 285d60 <memcpy@GLIBC_2.14>
+      calls: A=0 B=1  call   *0xda643(%rip)        # 285e28 <_DYNAMIC+0x2f0>
+      calls: A=0 B=1  call   *0xda656(%rip)        # 285d60 <memcpy@GLIBC_2.14>
+      calls: A=0 B=1  call   *0xda672(%rip)        # 285e28 <_DYNAMIC+0x2f0>
+      calls: A=0 B=1  call   *0xda680(%rip)        # 285f70 <_DYNAMIC+0x438>
+      calls: A=0 B=1  call   *0xda6c3(%rip)        # 285e28 <_DYNAMIC+0x2f0>
+      calls: A=0 B=1  call   *0xda703(%rip)        # 285f70 <_DYNAMIC+0x438>
+      calls: A=0 B=1  call   *0xda960(%rip)        # 285e28 <_DYNAMIC+0x2f0>
+      calls: A=0 B=1  call   *0xda964(%rip)        # 285d60 <memcpy@GLIBC_2.14>
+      calls: A=0 B=1  call   *0xda966(%rip)        # 285d40 <malloc@GLIBC_2.2.5>
+      calls: A=0 B=1  call   *0xda9a9(%rip)        # 285d60 <memcpy@GLIBC_2.14>
+      calls: A=0 B=1  call   *0xda9d7(%rip)        # 286168 <_DYNAMIC+0x630>
+      calls: A=0 B=1  call   *0xda9f5(%rip)        # 286168 <_DYNAMIC+0x630>
+      calls: A=0 B=1  call   *0xdaa39(%rip)        # 285d50 <free@GLIBC_2.2.5>
+      calls: A=0 B=1  call   *0xdaaca(%rip)        # 285d60 <memcpy@GLIBC_2.14>
+      calls: A=0 B=1  call   *0xdaad3(%rip)        # 285d40 <malloc@GLIBC_2.2.5>
+      calls: A=0 B=1  call   *0xdab16(%rip)        # 285d60 <memcpy@GLIBC_2.14>
+      calls: A=0 B=1  call   *0xdac12(%rip)        # 286160 <syscall@GLIBC_2.2.5>
+      calls: A=0 B=1  call   *0xdac84(%rip)        # 286168 <_DYNAMIC+0x630>
+      calls: A=0 B=1  call   *0xdadfa(%rip)        # 2862d0 <_DYNAMIC+0x798>
+      calls: A=0 B=1  call   *0xdae09(%rip)        # 285d40 <malloc@GLIBC_2.2.5>
+      calls: A=0 B=1  call   *0xdae09(%rip)        # 285d60 <memcpy@GLIBC_2.14>
+      calls: A=0 B=1  call   *0xdae8a(%rip)        # 286028 <bcmp@GLIBC_2.2.5>
+      calls: A=0 B=1  call   *0xdae8b(%rip)        # 286130 <_DYNAMIC+0x5f8>
+      calls: A=0 B=1  call   *0xdaefb(%rip)        # 285d60 <memcpy@GLIBC_2.14>
+      calls: A=0 B=1  call   *0xdaefd(%rip)        # 285d40 <malloc@GLIBC_2.2.5>
+      calls: A=0 B=1  call   *0xdaf40(%rip)        # 285d60 <memcpy@GLIBC_2.14>
+      calls: A=0 B=1  call   *0xdb091(%rip)        # 286ac0 <_DYNAMIC+0xf88>
+      calls: A=0 B=1  call   *0xdb0b2(%rip)        # 285d50 <free@GLIBC_2.2.5>
+      calls: A=0 B=1  call   *0xdb0f6(%rip)        # 285d50 <free@GLIBC_2.2.5>
+      calls: A=0 B=1  call   *0xdb12d(%rip)        # 286ac8 <_DYNAMIC+0xf90>
+      calls: A=0 B=1  call   *0xdb142(%rip)        # 285d50 <free@GLIBC_2.2.5>
+      calls: A=0 B=1  call   *0xdb1a3(%rip)        # 285d50 <free@GLIBC_2.2.5>
+      calls: A=0 B=1  call   *0xdb1b4(%rip)        # 286ac8 <_DYNAMIC+0xf90>
+      calls: A=0 B=1  call   *0xdb1d8(%rip)        # 286ac0 <_DYNAMIC+0xf88>
+      calls: A=0 B=1  call   *0xdb247(%rip)        # 286028 <bcmp@GLIBC_2.2.5>
+      calls: A=0 B=1  call   *0xdb25b(%rip)        # 286ac0 <_DYNAMIC+0xf88>
+      calls: A=0 B=1  call   *0xdb2b1(%rip)        # 285d50 <free@GLIBC_2.2.5>
+      calls: A=0 B=1  call   *0xdb2b7(%rip)        # 286130 <_DYNAMIC+0x5f8>
+      calls: A=0 B=1  call   *0xdb2c1(%rip)        # 285d50 <free@GLIBC_2.2.5>
+      calls: A=0 B=1  call   *0xdb340(%rip)        # 286b08 <_DYNAMIC+0xfd0>
+      calls: A=0 B=1  call   *0xdb35d(%rip)        # 285d40 <malloc@GLIBC_2.2.5>
+      calls: A=0 B=1  call   *0xdb360(%rip)        # 285d60 <memcpy@GLIBC_2.14>
+      calls: A=0 B=1  call   *0xdb419(%rip)        # 286b00 <_DYNAMIC+0xfc8>
+      calls: A=0 B=1  call   *0xdb4bd(%rip)        # 286130 <_DYNAMIC+0x5f8>
+      calls: A=0 B=1  call   *0xdb4e2(%rip)        # 285d40 <malloc@GLIBC_2.2.5>
+      calls: A=0 B=1  call   *0xdb4e5(%rip)        # 285d60 <memcpy@GLIBC_2.14>
+      calls: A=0 B=1  call   *0xdb52b(%rip)        # 286af8 <_DYNAMIC+0xfc0>
+      calls: A=0 B=1  call   *0xdb561(%rip)        # 285d50 <free@GLIBC_2.2.5>
+      calls: A=0 B=1  call   *0xdb58e(%rip)        # 286ac0 <_DYNAMIC+0xf88>
+      calls: A=0 B=1  call   *0xdb5ac(%rip)        # 285d40 <malloc@GLIBC_2.2.5>
+      calls: A=0 B=1  call   *0xdb5ae(%rip)        # 286028 <bcmp@GLIBC_2.2.5>
+      calls: A=0 B=1  call   *0xdb5b1(%rip)        # 285d60 <memcpy@GLIBC_2.14>
+      calls: A=0 B=1  call   *0xdb5b2(%rip)        # 286ab8 <_DYNAMIC+0xf80>
+      calls: A=0 B=1  call   *0xdb5c1(%rip)        # 286ae8 <_DYNAMIC+0xfb0>
+      calls: A=0 B=1  call   *0xdb5c8(%rip)        # 286ac0 <_DYNAMIC+0xf88>
+      calls: A=0 B=1  call   *0xdb60d(%rip)        # 286ac0 <_DYNAMIC+0xf88>
+      calls: A=0 B=1  call   *0xdb613(%rip)        # 286ab8 <_DYNAMIC+0xf80>
+      calls: A=0 B=1  call   *0xdb62c(%rip)        # 286ac0 <_DYNAMIC+0xf88>
+      calls: A=0 B=1  call   *0xdb68b(%rip)        # 286028 <bcmp@GLIBC_2.2.5>
+      calls: A=0 B=1  call   *0xdbb9e(%rip)        # 286160 <syscall@GLIBC_2.2.5>
+      calls: A=0 B=1  call   *0xdbd48(%rip)        # 2863a0 <_DYNAMIC+0x868>
+      calls: A=0 B=1  call   *0xdbe38(%rip)        # 2863a0 <_DYNAMIC+0x868>
+      calls: A=0 B=1  call   *0xdbe8b(%rip)        # 286ac0 <_DYNAMIC+0xf88>
+      calls: A=0 B=1  call   *0xdbe96(%rip)        # 286ac0 <_DYNAMIC+0xf88>
+      calls: A=0 B=1  call   *0xdbe9c(%rip)        # 286ab8 <_DYNAMIC+0xf80>
+      calls: A=0 B=1  call   *0xdbf28(%rip)        # 2863a0 <_DYNAMIC+0x868>
+      calls: A=0 B=1  call   *0xdbfa7(%rip)        # 2863a0 <_DYNAMIC+0x868>
+      calls: A=0 B=1  call   *0xdc287(%rip)        # 286ac8 <_DYNAMIC+0xf90>
+      calls: A=0 B=1  call   *0xdc2b3(%rip)        # 286ac8 <_DYNAMIC+0xf90>
+      calls: A=0 B=1  call   *0xdc385(%rip)        # 286ac8 <_DYNAMIC+0xf90>
+      calls: A=0 B=1  call   *0xdc504(%rip)        # 286ae0 <_DYNAMIC+0xfa8>
+      calls: A=3 B=2  dashmap::DashMap<K,V,S>::hash_u64
+   começo mod 64: A=0 B=0
+   voltas de laço (alvo mod 32): A=[] B=[]
+   saltos cruzando/terminando em fronteira de 32 B: A=32 B=19

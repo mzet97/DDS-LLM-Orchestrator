@@ -110,18 +110,30 @@ def main():
             if cs:
                 key = "agent_stats" if name == "agente" else "bench_stats"
                 extra = " ".join(f"{k}={v}" for k, v in last.get(key, {}).items())
+                # T-914-08b: só existe nas execuções com o diagnóstico dos outputs.
+                outs = (f" outputs_len={cs['outputs_len']} output_key_rejections={cs['output_key_rejections']}"
+                        + (f" output_keys_evicted={cs['output_keys_evicted']}" if "output_keys_evicted" in cs else "")
+                        if "output_key_rejections" in cs else "")
                 print(f"   {name} (instrumentado): tasks_len={cs.get('tasks_len')} tasks_rejected={cs.get('tasks_rejected')} "
                       f"tasks_evicted={cs.get('tasks_evicted')} cache_rejections={cs.get('cache_rejections')} "
-                      f"output_bytes_rejected={cs.get('output_bytes_rejected')} rss_kb={cs.get('rss_kb')} {extra}")
+                      f"rejections_by_kind={cs.get('rejections_by_kind', 'nenhuma')} "
+                      f"output_bytes_rejected={cs.get('output_bytes_rejected')} rss_kb={cs.get('rss_kb')}{(' ' + extra) if extra else ''}{outs}")
         if serie:
             pontos = sorted({ts for side in (agent_series, bench_series) for ts, _ in side.get("cache_stats", [])})
-            print("   série (segundo; tasks_len/recusas/RSS MiB):")
+            print("   série (segundo; tasks_len/recusas/RSS MiB [outputs_len/blocos recusados por teto de chaves]):")
             for ts in pontos:
                 cel = []
                 for side in (agent_series, bench_series):
                     cs = dict(side.get("cache_stats", [])).get(ts)
-                    cel.append("·" if cs is None else
-                               f"{cs.get('tasks_len')}/{int(cs.get('tasks_rejected', 0)) + int(cs.get('cache_rejections', 0))}/{int(cs.get('rss_kb', 0)) // 1024}")
+                    if cs is None:
+                        cel.append("·")
+                        continue
+                    c = (f"{cs.get('tasks_len')}/{int(cs.get('tasks_rejected', 0)) + int(cs.get('cache_rejections', 0))}/"
+                         f"{int(cs.get('rss_kb', 0)) // 1024}")
+                    if "output_key_rejections" in cs:
+                        kr = sum(int(v.split("=")[1]) for v in cs["output_key_rejections"].split(",") if "=" in v)
+                        c += f" [{cs.get('outputs_len')}/{kr}]"
+                    cel.append(c)
                 if t0 is not None:
                     print(f"     +{epoch(ts) - t0:6.2f}s  agente {cel[0]:>14}  bench {cel[1]:>14}")
         concl = set(concluded)

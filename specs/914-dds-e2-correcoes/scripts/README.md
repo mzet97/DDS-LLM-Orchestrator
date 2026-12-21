@@ -16,8 +16,8 @@ Regras que valem para todos:
 | Script | Para quê |
 |---|---|
 | `lan_coord.py` | coordenador único da fila de DDS: `status`; `run --vm 62 --label X --timeout N --dds --wait -- <script> <args>`; `log --vm 62 --label X`. A segunda execução `--dds` fica no lock até a primeira acabar e é recusada depois de 60 s. Histórico em `lan_queue.json`, ao lado do script |
-| `dev914.py` | edição no Windows, fmt/clippy na VM: `scripts` (envia `vm/*.sh`), `push` (`git diff HEAD` → `wip.patch`), `bundle` (commits → `ws-dev`), `unwip` (remove o `wip.patch`, para conferir o commit limpo), `fmt-pull`, `run` (fora da fila, só alvo sem DDS), `sh`, `fetch` |
-| `vm_fetch.py` | copia arquivos da VM (leitura; pula arquivos > 8 MB) |
+| `dev914.py` | edição no Windows, fmt/clippy na VM: `scripts` (envia `vm/*.sh` e `vm/*.py`), `push` (`git diff HEAD` → `wip.patch`; arquivo novo precisa de `git add -N`), `bundle` (commits → `ws-dev`; a base default é `origin/<branch>` — depois de um push direto, passe o commit em que as VMs estão: `bundle <commit>`), `unwip` (remove o `wip.patch`, para conferir o commit limpo), `fmt-pull`, `run` (fora da fila, só alvo sem DDS; os argumentos chegam sem expansão de `$`), `sh`. O `fetch` não funciona: use `vm_fetch.py` |
+| `vm_fetch.py` | copia arquivos da VM (leitura; pula arquivos > 8 MB): `vm_fetch.py <ip> <dir local> <caminho relativo ao home>...` |
 | `analyze_t01.py` | casa o JSONL do cliente com os logs do agente e do bench: desfechos, instante da primeira recusa, contadores finais, série por segundo (`--serie`) |
 | `recon_t01.py` | cadeia de eventos dos primeiros IDs com falha (envio, admissão, execução, leitura), IDs anonimizados |
 | `pack_evidence.py` | monta a pasta de evidência de uma execução: manifest, resumos, análises e somas SHA-256 de todos os brutos |
@@ -33,12 +33,14 @@ Regras que valem para todos:
 | `launch.sh` | inicia um script em sessão própria (`setsid nohup`), com o rótulo em `LABEL914` |
 | `fetch914.sh` | põe `ws-dev` no commit enviado por bundle |
 | `bins.sh` | compila `agent`, `dds-bench`, `orchestrator` e `studio-noded` (feature `dds`) numa árvore e num alvo próprios |
-| `check914.sh` | aplica o `wip.patch` e roda `cargo fmt --check` + clippy; deixa os arquivos formatados para buscar |
-| `test914.sh` | aplica o `wip.patch` e roda `cargo test` com os argumentos dados |
+| `check914.sh` | aplica o `wip.patch` e roda `cargo fmt --check` + clippy (`-D warnings`, `--all-targets`; default: `dds-dataspace`, `agent` e `benchmarks` com `--features dds`); deixa os arquivos formatados para buscar |
+| `test914.sh` | aplica o `wip.patch` e roda `cargo test` com os argumentos dados. A crate inteira com DDS roda como o gate do repositório: `-p <crate> --features dds --no-fail-fast -- --test-threads=1` (os testes de um binário em paralelo se atrapalham no mesmo domínio); para `agent`, construir antes o binário do orchestrator (`bins.sh ws-dev chk debug`) |
 | `t01_run.sh` | pares agente × `dds-bench` (E2, domínio 231), com amostragem de CPU/RSS; aceita `AGENT_BIN`, `BENCH_BIN`, `AGENT_SRC`, `BENCH_SRC` para as variantes de capacidade |
 | `cap914.sh` | worktree descartável com a capacidade de tasks trocada |
 | `hold914.sh` | segura a fila por N segundos sem abrir DDS (teste do coordenador) |
-| `bench914.sh` | um benchmark Criterion em release num alvo próprio, só em árvore limpa: `bench914.sh <árvore> <alvo> <bench> -- --save-baseline <nome>` (controle) ou `-- --baseline <nome>` (candidato) |
+| `bench914.sh` | um benchmark Criterion em release num alvo próprio, só em árvore limpa; os argumentos do Criterion vão direto, sem `--`: `bench914.sh <árvore> <alvo> <bench> --save-baseline <nome>` (controle) ou `--baseline <nome>` (candidato) |
+| `perfstat914.sh` | instruções, ciclos e desvios mal previstos de um benchmark Criterion por iteração, sob `perf stat` (pelo `sudo` quando o usuário não conta eventos; não muda configuração do sistema), duas rodadas por árvore: `perfstat914.sh <árvore> <filtro> [segundos]`. Chama o binário com `--bench`: sem essa bandeira o Criterion roda em modo de teste (uma iteração) |
+| `dis914.sh` | compara o código de máquina das funções que casam um padrão em dois binários: mesmas instruções ou não, alvos de `call` que mudaram, alinhamento de começo e de voltas de laço: `dis914.sh <binário A> <binário B> <padrão>` (caminho relativo = `$R/bin/`) |
 | `trace914.sh` | roda outro script da campanha com o rastreamento do CycloneDDS ligado (diagnóstico; o traço vai para `runs/<rótulo>/trace.log`): `trace914.sh <categorias\|-> <script> <args...>` |
 
 ## Como reproduzir a T01 (`REPORT.md` §1)
@@ -85,5 +87,10 @@ O E2 antes/depois usa os mesmos comandos da T01 com `bins.sh ws-dev dbg-t02 debu
 célula sai de `tabela_e2.py antes=<pasta> depois=<pasta> --md`.
 
 Controle de desempenho do caminho medido, em árvore limpa e antes de editá-lo:
-`lan_coord.py run --vm 62 --label b_ctrl --wait -- bench914.sh ws-dev bench cache_hotpath -- --save-baseline ctrl_<sha>`;
-o candidato usa `-- --baseline ctrl_<sha>`.
+`lan_coord.py run --vm 62 --label b_ctrl --wait -- bench914.sh ws-dev bench cache_hotpath --save-baseline ctrl_<sha>`;
+o candidato usa `--baseline ctrl_<sha>` (o `--` isolado é só o separador do `lan_coord.py`).
+
+Quando um benchmark muda sem o fonte do caminho ter mudado, separar código de colocação antes de concluir
+(`REPORT.md` §2.10): `perfstat914.sh <árvore> topic_caches_upsert_and_read_task 8` alternando as árvores, e
+`dis914.sh cache_hotpath-<árvore>-<sha> cache_hotpath-<outra>-<sha> 'TopicCaches::upsert_task$'` sobre as cópias
+em `$R/bin/` (o `perfstat914.sh` é quem as cria).
