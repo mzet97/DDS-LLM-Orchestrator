@@ -499,3 +499,29 @@ async fn stream_ativa_recebe_enquanto_outra_tem_backlog() {
     drop(hold);
     ds.shutdown().await.unwrap();
 }
+
+/// T-914-14: um `DataSpace` sem nenhuma `stream_*` que é esquecido
+/// (`std::mem::forget`, simulando SIGKILL como em `tests/monitor.rs` e
+/// `orchestrator/tests/qos_monitor.rs`) não pode deixar uma thread de
+/// `spawn_blocking` presa em `dds_waitset_wait(i64::MAX)` travando o
+/// encerramento do runtime Tokio.
+#[test]
+fn dataspace_esquecido_sem_stream_nao_trava_shutdown_do_runtime() {
+    const DOMAIN_FORGET: u32 = 206;
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let rt = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .expect("runtime");
+        rt.block_on(async {
+            let ds = DataSpace::new(DOMAIN_FORGET, DataSpace::STRENGTH_AGENT).unwrap();
+            std::mem::forget(ds);
+        });
+        drop(rt);
+        let _ = tx.send(());
+    });
+    rx.recv_timeout(Duration::from_secs(5))
+        .expect("runtime Tokio travou no shutdown por DataSpace sem stream esquecido");
+}

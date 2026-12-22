@@ -92,31 +92,48 @@ pub struct SharedWaitSet {
 }
 
 impl SharedWaitSet {
-    /// Cria o WaitSet compartilhado e o driver (1 task; 1 thread de
-    /// blocking-pool ocupada por ciclo de `wait_async`, não por stream).
+    /// Cria o WaitSet compartilhado; o driver (1 task; 1 thread de
+    /// blocking-pool por ciclo de `wait_async`) nasce sob demanda no primeiro
+    /// [`Self::register`].
+    ///
+    /// T-914-14: duas garantias combinadas:
+    /// 1. **Início sob demanda:** processos que nunca abrem `stream_*()` (ex.:
+    ///    `studio-node` só de presença, ou participantes simulando queda com
+    ///    `std::mem::forget(ds)` como `tests/monitor.rs` e
+    ///    `orchestrator/tests/qos_monitor.rs`) não criam task nem thread de
+    ///    blocking-pool presa em `dds_waitset_wait(i64::MAX)` — CPU 0% e
+    ///    shutdown do runtime Tokio sem travamento.
+    /// 2. **Auto-anexação (`SELF_COOKIE = 0`):** uma vez iniciado, o próprio
+    ///    WaitSet permanece anexado a si mesmo, então remover o último leitor
+    ///    nunca deixa `nentities == 0` (`dds_waitset.c` devolveria na hora,
+    ///    entrando em regime quente parado e gerando `PRECONDITION_NOT_MET`).
+    ///    O gatilho só é armado no `Drop` (`set_trigger(true)`).
     pub fn new(participant: &DomainParticipant) -> DdsResult<Arc<Self>> {
         let waitset = Arc::new(WaitSet::new(participant)?);
-        // T-914-14: o próprio WaitSet, anexado a si mesmo, é a entidade
-        // permanente. `dds_waitset_wait` não espera com zero entidades
-        // (`dds_waitset.c`: "Only wait/keep waiting when we have something to
-        // observe and there aren't any triggers yet") — devolve na hora, e o
-        // driver entrava em regime quente parado: ~440 wakeups/s (em debug) em
-        // todo processo sem nenhuma `stream_*` aberta (o `studio-node`, que só
-        // faz presença) e nas janelas entre a saída do último registro e a
-        // entrada do próximo. O gatilho do WaitSet é level-triggered e só é
-        // armado no encerramento (`set_trigger(true)` no `Drop`); até lá ele
-        // nunca aparece entre os cookies, e o driver bloqueia de verdade.
         waitset.attach(waitset.entity(), SELF_COOKIE)?;
-        let notifiers: Arc<DashMap<i64, Arc<Notify>>> = Arc::new(DashMap::new());
-        let driver_restarts = Arc::new(AtomicU64::new(0));
-        let driver_wakeups = Arc::new(AtomicU64::new(0));
-        let driver_hot_pauses = Arc::new(AtomicU64::new(0));
+        Ok(Arc::new(Self {
+            waitset,
+            next_cookie: AtomicI64::new(1),
+            notifiers: Arc::new(DashMap::new()),
+            driver: Mutex::new(None),
+            driver_restarts: Arc::new(AtomicU64::new(0)),
+            driver_wakeups: Arc::new(AtomicU64::new(0)),
+            driver_hot_pauses: Arc::new(AtomicU64::new(0)),
+            shutdown: ShutdownFlag::new(),
+        }))
+    }
 
-        let driver_waitset = Arc::clone(&waitset);
-        let driver_notifiers = Arc::clone(&notifiers);
-        let driver_restarts_task = Arc::clone(&driver_restarts);
-        let driver_wakeups_task = Arc::clone(&driver_wakeups);
-        let driver_hot_pauses_task = Arc::clone(&driver_hot_pauses);
+    /// Inicia o driver na primeira chamada a [`Self::register`] (idempotente).
+    fn ensure_driver_started(&self) {
+        let mut slot = self.driver.lock().unwrap_or_else(|e| e.into_inner());
+        if slot.is_some() || self.shutdown.is_set() {
+            return;
+        }
+        let driver_waitset = Arc::clone(&self.waitset);
+        let driver_notifiers = Arc::clone(&self.notifiers);
+        let driver_restarts_task = Arc::clone(&self.driver_restarts);
+        let driver_wakeups_task = Arc::clone(&self.driver_wakeups);
+        let driver_hot_pauses_task = Arc::clone(&self.driver_hot_pauses);
         let driver = tokio::spawn(async move {
             // Um `Err` de `wait_async` NÃO implica shutdown intencional: se o
             // WaitSet foi realmente deletado (`Drop for SharedWaitSet`), o
@@ -206,17 +223,7 @@ impl SharedWaitSet {
                 }
             }
         });
-
-        Ok(Arc::new(Self {
-            waitset,
-            next_cookie: AtomicI64::new(1),
-            notifiers,
-            driver: Mutex::new(Some(driver)),
-            driver_restarts,
-            driver_wakeups,
-            driver_hot_pauses,
-            shutdown: ShutdownFlag::new(),
-        }))
+        *slot = Some(driver);
     }
 
     /// Nº de wakeups bem-sucedidos do driver desde a criação deste
@@ -282,6 +289,7 @@ impl SharedWaitSet {
             self.notifiers.remove(&cookie);
             return Err(e);
         }
+        self.ensure_driver_started();
         Ok(Registration {
             waitset: Arc::clone(&self.waitset),
             notifiers: Arc::clone(&self.notifiers),
