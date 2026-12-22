@@ -15,14 +15,12 @@ VM_HOSTS=… VM_USER=… VM_PW=… python lan_coord.py run --vm 62 --label <rót
 - Repos: workspace abriu a campanha em `993c269` e a lib em `edf3751` (ambos iguais ao `origin`). **Enviados:**
   `05a7c2c` (Marco 1: T01 e T02 T-914-06/07) e `72505cf` (Marco 2: T-914-08, 08b, 08c e o fechamento da T02), em
   `origin/fix/review-2026-12-18`. **Locais, ainda não enviados:** `8822048` e `64f1803` (T04), `d637346` e `3940d1c`
-  (T03) e `19bad5a` (código da T05) — o próximo push é o marco "instrumento e CPU" (T05 e T06).
-- VMs `.61`–`.64` ligadas; campanha em `~/dds-e2-2026-12-21/`. `ws` = `993c269` (referência); `ws-dev` = commit em
-  desenvolvimento (hoje `19bad5a`, limpo, sem `wip.patch`) nas quatro. Binários de `19bad5a`: na `.63`,
-  `target/chk/debug/` (`b_t05_chk`); na `.62`, `target/dbg-instr/debug/` (`b_t05_e2`). Na `.62` há também o worktree
-  `ws-t03c` (`8822048` limpo, usado para o binário de controle da T03) e `bin/t03`, `bin/t03-ctrl` (binários do E2
-  alternado; o atalho `bin/t03-t03` aponta para `bin/t03`); ≈ 6 GB livres. Na `.63`: alvo `chk`; é lá que rodam check,
-  suíte sem DDS e suíte com DDS das crates (as execuções ficam em `runs/` da `.63`; E2 e bench ficam na `.62`), além de
-  `bin/t05-antes/` e `bin/t05-depois/` (sonda e `studio-noded` de cada estado da T05).
+  (T03), `19bad5a`, `d795c66`, `3168b41` e o commit de fechamento da T05 — o próximo push é o marco "instrumento e CPU"
+  (T05 + T06).
+- VMs `.61`–`.64` ligadas; campanha em `~/dds-e2-2026-12-21/`. `ws` = `993c269` (referência); `ws-dev` = `3168b41`
+  (limpo, sem `wip.patch`) nas quatro. Binários de `3168b41`: na `.63`, `target/chk/debug/` (`b_t05_chk2`) e
+  `bin/t05-depois/` (`b_t05_depois2`); na `.62`, `target/dbg-instr/debug/` (`b_t05_e2_2`). Na `.62` há também o worktree
+  `ws-t03c` (`8822048`) e `bin/t03`, `bin/t03-ctrl`; ≈ 6 GB livres. Na `.63`: alvo `chk` e `bin/t05-antes/`.
 - `studio-noded`: parado e **desabilitado** na `.61`, `.62` (unidade de sistema e de usuário) e `.64` (unidade de
   usuário), por decisão do autor. Reabilitar: `sudo systemctl enable --now studio-noded.service` e
   `XDG_RUNTIME_DIR=/run/user/1000 systemctl --user enable --now studio-noded.service`. **Nunca executar
@@ -58,27 +56,24 @@ VM_HOSTS=… VM_USER=… VM_PW=… python lan_coord.py run --vm 62 --label <rót
   `red_t03_4`; verde: `state_machine` 21, `reaper` 6 em série (tomada: 124 s sem terminal; ciclo com 5 000 tasks em
   418 ms), `agent` 89 e em série 110/0/1, sobre `d637346` limpo. E2 alternado (3 rodadas, mesmo `dds-bench`): 128 w
   shared 4 034 → 5 933 (+47%), 128 w per-worker 2 577 → 5 697 (+121%), 64 w sem diferença.
-- **T05 em fechamento:** sem nenhuma stream o WaitSet fica sem entidades e `dds_waitset_wait` não espera; o driver do
-  `SharedWaitSet` girava parado. Correção em `19bad5a` (o próprio WaitSet anexado a si mesmo, cookie 0). Vermelho
-  `red_t05_1` (7 passaram, 2 falharam: 228 e 220 wakeups em 500 ms); verde `grn_t05_waitset` 9 e, sobre o commit limpo,
-  `c05_waitset` 9; fmt + clippy 0/0 com o patch (`chk_t05_1`, `1b`, `1n`, `2`) e sobre o commit (`c05_chk`, `c05_chkb`,
-  `c05_chkn`). Antes × depois (`.63`, debug): sonda sem stream 11,0% → 0,0% de um núcleo, ~1 765 → ~1 troca de
-  contexto/s; `studio-node` de teste com DDS e zero streams 11,7% → 0,00–0,02%.
+- **T05 fechada** (§5): sem nenhuma stream o WaitSet fica sem entidades e `dds_waitset_wait` não espera; o driver
+  girava parado. Correção em `19bad5a` (auto-anexação `SELF_COOKIE = 0`) + `3168b41` (início sob demanda do driver no
+  primeiro `register()`, após o gate `c05_dataspace` detectar travamento de shutdown em `monitor.rs` com
+  `std::mem::forget(ds_b)`). Sobre `3168b41` limpo: fmt+clippy 0/0 (`c05_2_chk`, `chkb`, `chkn`), `dds-dataspace`
+  118/0/2, `agent` 110/0/1, `client` 14/0/0, `studio-node` 55/0/0, `orchestrator::qos_monitor` 2/0/0; sonda sem stream
+  11,0% → 0,0% (0 wakeups, 1 troca/s, 1ª entrega 175 µs, shutdown 150 µs); `studio-node` com DDS e zero streams 11,7% →
+  0,00–0,02% nas 3 janelas de 60 s (1 troca/s, shutdown 4 ms); E2 `t05_e2` 3 008, 5 939 e 5 711 sem erro nem timeout.
+  Evidência em `evidence/t05/`.
 - **Candidatos abertos:** no cliente, a admissão de terminais repetidos (T10); na lib, expor o status de ownership
   perdido do writer (`dds_get_ownership_lost_status`, P1-11) para o agente só republicar o terminal que perdeu a
   arbitragem; um strength entre o do cliente e o do agente para a expiração (§4.5).
 
 ## Próximos comandos
 
-1. T05 (T-914-13 e T-914-14), fechamento: a cadeia `chain_t05g.sh` roda em série — checks (`c05_chk`, `c05_chkb`,
-   `c05_chkn`: 0/0), `c05_waitset` (9) e as suítes `c05_dataspace`, `c05_agent`, `c05_client` e `c05_studio`
-   (`test914.sh -p <crate> --features dds --no-fail-fast -- --test-threads=1`), terminando no E2 `t05_e2` (`.62`,
-   `t01_run.sh ws-dev dbg-instr "w64:d12:shared w128:d12:shared w128:d12:per-worker"`, com as três variáveis
-   `*_STATS_EVERY_MS=1000`). Se a cadeia for interrompida, conferir `lan_coord.py status` e rodar os passos que faltam.
-   Depois: comparar o E2 com `t03_e2b` (3 008, 5 939 e 5 695 tarefas, sem erro nem timeout); fechar a seção 5 do
-   `REPORT.md` (minuta fora do repositório, com dois trechos a preencher: validação sobre o commit limpo e E2) e o
-   resumo da §0; copiar a evidência para `evidence/t05` (`vm_fetch.py` + `pack_runs.py`, das execuções `*t05*` da `.63`
-   e `b_t05_e2`/`t05_e2` da `.62`); `tasks.md` para `[x]`; `pack_scripts.py` (o `t05_914.sh` ainda não está em
-   `scripts/vm/`); `sweep914.py`; commit de fechamento.
-2. T06 (instrumento), T07, T08, T09, T10, testes finais, matriz em release e relatório — nesta ordem, cada tarefa com
-   o teste falhando antes e passando depois. Push ao fim do marco "instrumento e CPU".
+1. **T06 (T-914-15 e T-914-16):** iniciar com testes sintéticos vermelhos (`crates/benchmarks/tests/instrument_t06.rs`,
+   sem DDS), corrigir `status_samples` contado uma vez na leitura, contadores roteado/consumido/sem assinante/caixa
+   cheia/caixa fechada, desfechos mutuamente exclusivos, `instrument_version` retrocompatível, E2 `--e2-observe
+   status|stream`, E4 `--arm` no writer + `--e4-arrival open`, E5 tempos no evento terminal e TTFC/ICL da tentativa
+   terminal. Validar na `.63` e A/B curto na `.62`, fechar §6, e fazer **push do marco "instrumento e CPU"**.
+2. **T07 → T08 → T09 → T10 → testes finais → matriz em release → relatório final** — nesta ordem, cada tarefa com
+   vermelho → verde e evidência sanitizada.

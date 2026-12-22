@@ -1,0 +1,1 @@
+[waitset_backlog_probe] modo=vazio dominio=231 janela_ms=60000 wakeups=26328 wakeups_por_s=439 pausas_quentes=26295 restarts=0 registros=0 primeira_entrega_us=174 desligamento_us=130

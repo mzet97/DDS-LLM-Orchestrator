@@ -1,0 +1,15 @@
+   Compiling dds-contract v0.1.0 (<R>/ws-dev/crates/dds-contract)
+   Compiling dds-dataspace v0.1.0 (<R>/ws-dev/crates/dds-dataspace)
+   Compiling policy-engine v0.1.0 (<R>/ws-dev/crates/policy-engine)
+   Compiling llm-gateway v0.1.0 (<R>/ws-dev/crates/llm-gateway)
+   Compiling orchestrator v0.1.0 (<R>/ws-dev/crates/orchestrator)
+    Finished `test` profile [unoptimized] target(s) in 14.05s
+     Running tests/qos_monitor.rs (<R>/target/chk/debug/deps/qos_monitor-076b6398bb734667)
+
+running 2 tests
+test agente_morto_publica_liveliness_lost_violation ... ok
+test task_com_deadline_expirado_publica_violation_e_metric ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.08s
+
+TEST rc=0 em 16 s

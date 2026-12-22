@@ -1,0 +1,5 @@
+   Compiling dds-contract v0.1.0 (<R>/ws-dev/crates/dds-contract)
+   Compiling dds-dataspace v0.1.0 (<R>/ws-dev/crates/dds-dataspace)
+   Compiling studio-node v0.1.0 (<R>/ws-dev/crates/studio-node)
+    Finished `dev` profile [unoptimized] target(s) in 10.38s
+BUILD debug rc=0 em 11 s

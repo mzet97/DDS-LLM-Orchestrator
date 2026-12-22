@@ -1,0 +1,7 @@
+janela=1 cpu_processo=0.000s em 60.15s (0.00% de um nucleo)
+janela=1 trocas_contexto=87 em 60.15s (1/s)
+janela=2 cpu_processo=0.000s em 60.16s (0.00% de um nucleo)
+janela=2 trocas_contexto=86 em 60.16s (1/s)
+janela=3 cpu_processo=0.010s em 60.15s (0.02% de um nucleo)
+janela=3 trocas_contexto=83 em 60.15s (1/s)
+desligamento: rc=143 em 0.004s (SIGTERM)

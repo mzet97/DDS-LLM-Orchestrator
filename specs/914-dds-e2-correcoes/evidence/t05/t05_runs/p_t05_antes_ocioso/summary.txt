@@ -1,0 +1,5 @@
+variante=antes modo=ocoso janela_ms=60000 rc=0
+cpu_processo=0.080s em 57.56s (0.1% de um nucleo)
+trocas_contexto=191 em 57.56s (3/s)
+threads=10
+sonda: modo=ocoso dominio=231 janela_ms=60000 wakeups=296 wakeups_por_s=5 pausas_quentes=0 restarts=0 registros=1 primeira_entrega_us=982 desligamento_us=198

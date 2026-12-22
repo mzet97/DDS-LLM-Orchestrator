@@ -1,0 +1,160 @@
+Execuções da fase 914 baixadas da VM (resumo; os arquivos de cada diretório são os originais da VM,
+com o diretório raiz da campanha trocado por <R> e os logs renomeados para *_log.txt, porque o repositório
+ignora *.log). Colunas: rótulo | VM | commit | estado da árvore
+(limpa = sem patch; +patch = sha256 do `git diff HEAD` aplicado) | início → fim (UTC) | resultado | rustc.
+Abaixo de cada execução vêm as linhas principais do log.
+
+b_t05_antes | .63 | d637346 | +patch dbd764e97b4e (215 linhas) | 2026-12-22T02:26:41.274Z → 2026-12-22T02:27:05.243Z | BUILD debug rc=0 binarios em bin/t05-antes | rustc 1.95.0 (59807616e 2026-04-14)
+    BUILD debug rc=0 em 23 s
+b_t05_chk | .63 | 19bad5a | limpa | 2026-12-22T07:50:45.137Z → 2026-12-22T07:51:01.023Z | BUILD debug rc=0 | rustc 1.95.0 (59807616e 2026-04-14) cargo_na_arvore=cargo 1.95.0 (f2d3ce0bd 2026-03-21)
+    BUILD debug rc=0 em 15 s alvo=2.3G
+b_t05_chk2 | .63 | 3168b41 | limpa | 2026-12-22T08:17:49.657Z → 2026-12-22T08:18:05.027Z | BUILD debug rc=0 | rustc 1.95.0 (59807616e 2026-04-14) cargo_na_arvore=cargo 1.95.0 (f2d3ce0bd 2026-03-21)
+    BUILD debug rc=0 em 15 s alvo=2.3G
+b_t05_depois | .63 | d637346 | +patch 4c1b4d889c9b (317 linhas) | 2026-12-22T02:39:53.429Z → 2026-12-22T02:40:09.728Z | BUILD debug rc=0 binarios em bin/t05-depois | rustc 1.95.0 (59807616e 2026-04-14)
+    BUILD debug rc=0 em 16 s
+b_t05_depois2 | .63 | 3168b41 | limpa | 2026-12-22T08:18:11.590Z → 2026-12-22T08:18:22.449Z | BUILD debug rc=0 binarios em bin/t05-depois | rustc 1.95.0 (59807616e 2026-04-14)
+    BUILD debug rc=0 em 11 s
+b_t05_e2 | .62 | 19bad5a | limpa | 2026-12-22T07:50:45.103Z → 2026-12-22T07:50:59.541Z | BUILD debug rc=0 | rustc 1.95.0 (59807616e 2026-04-14) cargo_na_arvore=cargo 1.95.0 (f2d3ce0bd 2026-03-21)
+    BUILD debug rc=0 em 14 s alvo=779M
+b_t05_e2_2 | .62 | 3168b41 | limpa | 2026-12-22T08:17:39.142Z → 2026-12-22T08:17:52.365Z | BUILD debug rc=0 | rustc 1.95.0 (59807616e 2026-04-14) cargo_na_arvore=cargo 1.95.0 (f2d3ce0bd 2026-03-21)
+    BUILD debug rc=0 em 13 s alvo=779M
+c05_2_agent | .63 | 3168b41 | limpa | 2026-12-22T08:22:12.526Z → 2026-12-22T08:26:07.092Z | TEST rc=0 | rustc 1.95.0 (59807616e 2026-04-14)
+    test result: ok. 89 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.14s
+    test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+    test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+    test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.13s
+    test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 8.81s
+    test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.10s
+    test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.28s
+    test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.16s
+    test result: ok. 1 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 2.60s
+    test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.29s
+    test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 117.62s
+    test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 43.20s
+    test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.43s
+    test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 22.16s
+    test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.27s
+    test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+    TEST rc=0 em 235 s
+c05_2_chk | .63 | 3168b41 | limpa | 2026-12-22T08:18:28.218Z → 2026-12-22T08:18:42.332Z | fmt_rc=0 clippy_rc=0 | rustc 1.95.0 (59807616e 2026-04-14)
+    FMT rc=0; CLIPPY rc=0; 14 s
+c05_2_chkb | .63 | 3168b41 | limpa | 2026-12-22T08:18:50.201Z → 2026-12-22T08:19:04.142Z | fmt_rc=0 clippy_rc=0 | rustc 1.95.0 (59807616e 2026-04-14)
+    FMT rc=0; CLIPPY rc=0; 14 s
+c05_2_chkn | .63 | 3168b41 | limpa | 2026-12-22T08:19:11.817Z → 2026-12-22T08:19:25.681Z | fmt_rc=0 clippy_rc=0 | rustc 1.95.0 (59807616e 2026-04-14)
+    FMT rc=0; CLIPPY rc=0; 13 s
+c05_2_client | .63 | 3168b41 | limpa | 2026-12-22T08:26:26.514Z → 2026-12-22T08:26:50.616Z | TEST rc=0 | rustc 1.95.0 (59807616e 2026-04-14)
+    test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+    test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+    test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+    test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+    test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.37s
+    test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+    TEST rc=0 em 24 s
+c05_2_dataspace | .63 | 3168b41 | limpa | 2026-12-22T08:19:50.951Z → 2026-12-22T08:21:55.002Z | TEST rc=0 | rustc 1.95.0 (59807616e 2026-04-14)
+    test result: ok. 42 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 1.66s
+    test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.47s
+    test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.74s
+    test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 21.82s
+    test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.13s
+    test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.26s
+    test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 25.29s
+    test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.06s
+    test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.59s
+    test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.71s
+    test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+    test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.41s
+    test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.09s
+    test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+    test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.83s
+    test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+    test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+    test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+    test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+    test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.56s
+    test result: ok. 19 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 32.66s
+    test result: ok. 0 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s
+    TEST rc=0 em 123 s
+c05_2_qosmon | .63 | 3168b41 | limpa | 2026-12-22T08:27:33.934Z → 2026-12-22T08:27:50.402Z | TEST rc=0 | rustc 1.95.0 (59807616e 2026-04-14)
+    test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.08s
+    TEST rc=0 em 16 s
+c05_2_studio | .63 | 3168b41 | limpa | 2026-12-22T08:27:05.049Z → 2026-12-22T08:27:17.383Z | TEST rc=0 | rustc 1.95.0 (59807616e 2026-04-14)
+    test result: ok. 32 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.11s
+    test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+    test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+    test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.43s
+    test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+    TEST rc=0 em 12 s
+c05_chk | .63 | 19bad5a | limpa | 2026-12-22T07:54:14.527Z → 2026-12-22T07:54:27.885Z | fmt_rc=0 clippy_rc=0 | rustc 1.95.0 (59807616e 2026-04-14)
+    FMT rc=0; CLIPPY rc=0; 13 s
+c05_chkb | .63 | 19bad5a | limpa | 2026-12-22T07:54:36.450Z → 2026-12-22T07:54:49.950Z | fmt_rc=0 clippy_rc=0 | rustc 1.95.0 (59807616e 2026-04-14)
+    FMT rc=0; CLIPPY rc=0; 13 s
+c05_chkn | .63 | 19bad5a | limpa | 2026-12-22T07:54:58.133Z → 2026-12-22T07:55:12.203Z | fmt_rc=0 clippy_rc=0 | rustc 1.95.0 (59807616e 2026-04-14)
+    FMT rc=0; CLIPPY rc=0; 14 s
+c05_dataspace | .63 | 19bad5a | limpa | 2026-12-22T07:55:49.033Z → 2026-12-22T08:15:04.220Z | TEST rc=101 | rustc 1.95.0 (59807616e 2026-04-14)
+    test result: ok. 42 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 1.68s
+    test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.54s
+    test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.77s
+    test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 22.04s
+    test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.14s
+    test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.27s
+    test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 25.29s
+    test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.60s
+    test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.71s
+    test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+    test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.41s
+    test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.08s
+    test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+    test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.84s
+    test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+    test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+    test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+    test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+    test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.57s
+    test result: ok. 19 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 32.70s
+    test result: ok. 0 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s
+    error: 1 target failed:
+    TEST rc=101 em 1155 s
+c05_waitset | .63 | 19bad5a | limpa | 2026-12-22T07:55:20.732Z → 2026-12-22T07:55:36.654Z | TEST rc=0 | rustc 1.95.0 (59807616e 2026-04-14)
+    test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.40s
+    TEST rc=0 em 16 s
+chk_t05_1 | .63 | d637346 | +patch 4c1b4d889c9b (317 linhas) | 2026-12-22T02:37:31.352Z → 2026-12-22T02:38:08.608Z | fmt_rc=0 clippy_rc=0 | rustc 1.95.0 (59807616e 2026-04-14)
+    FMT rc=0; CLIPPY rc=0; 32 s
+chk_t05_1b | .63 | d637346 | +patch 4c1b4d889c9b (317 linhas) | 2026-12-22T02:38:13.906Z → 2026-12-22T02:38:51.425Z | fmt_rc=0 clippy_rc=0 | rustc 1.95.0 (59807616e 2026-04-14)
+    FMT rc=0; CLIPPY rc=0; 36 s
+chk_t05_1n | .63 | d637346 | +patch 4c1b4d889c9b (317 linhas) | 2026-12-22T02:38:57.784Z → 2026-12-22T02:39:09.508Z | fmt_rc=0 clippy_rc=0 | rustc 1.95.0 (59807616e 2026-04-14)
+    FMT rc=0; CLIPPY rc=0; 11 s
+chk_t05_2 | .63 | d637346 | +patch 1b758d1ba670 (318 linhas) | 2026-12-22T07:48:15.315Z → 2026-12-22T07:48:30.327Z | fmt_rc=0 clippy_rc=0 | rustc 1.95.0 (59807616e 2026-04-14)
+    FMT rc=0; CLIPPY rc=0; 15 s
+chk_t05_lazy | .63 | 19bad5a | +patch 2c5b04fa732a (135 linhas) | 2026-12-22T08:15:38.743Z → 2026-12-22T08:15:52.765Z | fmt_rc=0 clippy_rc=0 | rustc 1.95.0 (59807616e 2026-04-14)
+    FMT rc=0; CLIPPY rc=0; 13 s
+chk_t05_r | .63 | d637346 | +patch 6cea65a80715 (215 linhas) | 2026-12-22T02:20:44.793Z → 2026-12-22T02:21:46.406Z | fmt_rc=0 clippy_rc=101 | rustc 1.95.0 (59807616e 2026-04-14)
+    error[E0308]: mismatched types
+    error[E0308]: mismatched types
+    error: could not compile `dds-dataspace` (example "waitset_backlog_probe") due to 2 previous errors
+    FMT rc=0; CLIPPY rc=101; 49 s
+chk_t05_r2 | .63 | d637346 | +patch dbd764e97b4e (215 linhas) | 2026-12-22T02:24:48.470Z → 2026-12-22T02:25:00.038Z | fmt_rc=0 clippy_rc=0 | rustc 1.95.0 (59807616e 2026-04-14)
+    FMT rc=0; CLIPPY rc=0; 12 s
+grn_t05_lazy | .63 | 19bad5a | +patch 2c5b04fa732a (135 linhas) | 2026-12-22T08:16:15.709Z → 2026-12-22T08:16:37.828Z | TEST rc=0 | rustc 1.95.0 (59807616e 2026-04-14)
+    test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.05s
+    test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.40s
+    TEST rc=0 em 22 s
+grn_t05_waitset | .63 | d637346 | +patch 4c1b4d889c9b (317 linhas) | 2026-12-22T02:39:15.076Z → 2026-12-22T02:39:34.569Z | TEST rc=0 | rustc 1.95.0 (59807616e 2026-04-14)
+    test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.40s
+    TEST rc=0 em 19 s
+p_t05_antes_ocioso | .63 | d637346 | +patch dbd764e97b4e (215 linhas) | 2026-12-22T02:28:41.683Z → 2026-12-22T02:29:42.739Z | sonda rc=0 | rustc 1.96.0 (ac68faa20 2026-05-25)
+p_t05_antes_vazio | .63 | d637346 | +patch dbd764e97b4e (215 linhas) | 2026-12-22T02:27:21.998Z → 2026-12-22T02:28:23.154Z | sonda rc=0 | rustc 1.96.0 (ac68faa20 2026-05-25)
+p_t05_antes_vazio2 | .63 | d637346 | +patch 4c1b4d889c9b (317 linhas) | 2026-12-22T02:43:02.372Z → 2026-12-22T02:44:03.259Z | sonda rc=0 | rustc 1.96.0 (ac68faa20 2026-05-25)
+p_t05_depois2_vazio | .63 | 3168b41 | limpa | 2026-12-22T08:28:02.293Z → 2026-12-22T08:29:03.091Z | sonda rc=0 | rustc 1.96.0 (ac68faa20 2026-05-25)
+p_t05_depois_ocioso | .63 | d637346 | +patch 4c1b4d889c9b (317 linhas) | 2026-12-22T02:41:42.635Z → 2026-12-22T02:42:43.704Z | sonda rc=0 | rustc 1.96.0 (ac68faa20 2026-05-25)
+p_t05_depois_vazio | .63 | d637346 | +patch 4c1b4d889c9b (317 linhas) | 2026-12-22T02:40:22.491Z → 2026-12-22T02:41:23.475Z | sonda rc=0 | rustc 1.96.0 (ac68faa20 2026-05-25)
+red_t05_1 | .63 | d637346 | +patch dbd764e97b4e (215 linhas) | 2026-12-22T02:25:05.653Z → 2026-12-22T02:25:31.012Z | TEST rc=101 | rustc 1.95.0 (59807616e 2026-04-14)
+    test registro_apos_ociosidade_entrega_e_remocao_volta_a_ociosidade ... FAILED
+    test sem_nenhum_stream_o_driver_nao_gira ... FAILED
+    test result: FAILED. 7 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.47s
+    error: test failed, to rerun pass `-p dds-dataspace --test shared_waitset`
+    TEST rc=101 em 26 s
+s_t05_antes_dds_zero | .63 | d637346 | +patch dbd764e97b4e (215 linhas) | 2026-12-22T02:33:13.668Z → 2026-12-22T02:36:18.146Z | 3 janelas de 60s (antes, dds_zero) | rustc 1.96.0 (ac68faa20 2026-05-25)
+s_t05_antes_sem_dds | .63 | d637346 | +patch dbd764e97b4e (215 linhas) | 2026-12-22T02:30:01.565Z → 2026-12-22T02:33:05.395Z | 3 janelas de 60s (antes, sem_dds) | rustc 1.96.0 (ac68faa20 2026-05-25)
+s_t05_depois2_dds_zero | .63 | 3168b41 | limpa | 2026-12-22T08:29:22.020Z → 2026-12-22T08:32:26.452Z | 3 janelas de 60s (depois, dds_zero) | rustc 1.96.0 (ac68faa20 2026-05-25)
+s_t05_depois_dds_zero | .63 | d637346 | +patch 4c1b4d889c9b (317 linhas) | 2026-12-22T02:47:34.770Z → 2026-12-22T02:50:39.155Z | 3 janelas de 60s (depois, dds_zero) | rustc 1.96.0 (ac68faa20 2026-05-25)
+s_t05_depois_sem_dds | .63 | d637346 | +patch 4c1b4d889c9b (317 linhas) | 2026-12-22T02:44:22.243Z → 2026-12-22T02:47:26.188Z | 3 janelas de 60s (depois, sem_dds) | rustc 1.96.0 (ac68faa20 2026-05-25)

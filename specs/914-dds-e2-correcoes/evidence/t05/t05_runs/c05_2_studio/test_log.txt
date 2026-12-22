@@ -1,0 +1,95 @@
+   Compiling serde v1.0.230
+   Compiling dds-contract v0.1.0 (<R>/ws-dev/crates/dds-contract)
+   Compiling serde_urlencoded v0.7.1
+   Compiling orch-common v0.1.0 (<R>/ws-dev/crates/orch-common)
+   Compiling studio-core v0.1.0 (<R>/ws-dev/crates/studio-core)
+   Compiling axum v0.7.9
+   Compiling dds-dataspace v0.1.0 (<R>/ws-dev/crates/dds-dataspace)
+   Compiling studio-node v0.1.0 (<R>/ws-dev/crates/studio-node)
+    Finished `test` profile [unoptimized] target(s) in 11.26s
+     Running unittests src/lib.rs (<R>/target/chk/debug/deps/studio_node-622ad6e51fac9171)
+
+running 32 tests
+test actuator::tests::fake_records_calls_in_order ... ok
+test catalog_auth::tests::append_failure_rolls_back_memory_to_journal_state ... ok
+test catalog_auth::tests::corrupt_journal_fails_fast ... ok
+test catalog_auth::tests::failed_sync_truncates_line_so_replay_ignores_it ... ok
+test catalog_auth::tests::journal_rebuilds_across_restart ... ok
+test catalog_auth::tests::stale_base_is_rejected_before_effects ... ok
+test operations::tests::load_missing_file_is_storage_error ... ok
+test operations::tests::log_retains_only_last_max_records ... ok
+test operations::tests::reconcile_returns_none_for_unknown_id ... ok
+test operations::tests::repeated_bootstrap_applies_once ... ok
+test operations::tests::same_id_with_distinct_payload_is_refused ... ok
+test operations::tests::save_and_load_round_trip_preserves_log ... ok
+test operations::tests::service_outside_own_scope_is_refused ... ok
+test operations::tests::wanted_tracks_latest_set_service_in_order ... ok
+test presence::tests::advertised_url_prefers_public_override ... ok
+test presence::tests::dds_domain_env_resolves_presence_on_off ... ok
+test presence::tests::default_node_id_derives_from_public_url ... ok
+test presence::tests::env_constant_is_stable ... ok
+test presence::tests::heartbeat_is_five_seconds_under_ten_second_lease ... ok
+test presence::tests_dds::presence_sample_stamps_identity_and_fresh_last_seen_ns ... ok
+test probe::tests::fake_reports_configured_states ... ok
+test probe::tests::systemd_probe_answers_without_panic ... ok
+test protocol::tests::accepts_same_version ... ok
+test protocol::tests::envelope_survives_json_wire ... ok
+test protocol::tests::node_newer_accepts_older_peer_on_same_major ... ok
+test protocol::tests::refuses_newer_peer_and_distinct_major ... ok
+test storage::tests::json_storage_roundtrip ... ok
+test storage::tests::migration_from_json_is_non_destructive_and_idempotent ... ok
+test storage::tests::migration_imports_state_without_executing ... ok
+test storage::tests::sqlite_corrupted_db_fails_fast ... ok
+test storage::tests::sqlite_retention_window_survives_reload ... ok
+test storage::tests::sqlite_roundtrip_preserves_state_and_order ... ok
+
+test result: ok. 32 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.11s
+
+     Running unittests src/main.rs (<R>/target/chk/debug/deps/studio_noded-c067dd822273ceb7)
+
+running 6 tests
+test tests::env_override_wins_over_home_default ... ok
+test tests::home_derives_xdg_default_path ... ok
+test tests::missing_home_falls_back_to_volatile_with_reason ... ok
+test tests::parse_bind_blank_falls_back_to_localhost ... ok
+test tests::parse_bind_honors_explicit_ips ... ok
+test tests::parse_bind_rejects_garbage ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/auth.rs (<R>/target/chk/debug/deps/auth-c2ea879d06388303)
+
+running 6 tests
+test tests::prefixo_diferente_de_bearer_e_401 ... ok
+test tests::rota_protegida_com_token_errado_e_401 ... ok
+test tests::rota_protegida_com_token_valido_passa ... ok
+test tests::rota_protegida_sem_token_e_401 ... ok
+test tests::sem_token_configurado_tudo_passa_localhost ... ok
+test tests::versao_fica_aberta_sem_token ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/server_api.rs (<R>/target/chk/debug/deps/server_api-d303795a0a5deaf6)
+
+running 11 tests
+test tests::actuation_is_idempotent_and_scoped ... ok
+test tests::apply_persists_log_and_reloads_after_restart ... ok
+test tests::concurrent_opposite_actuations_converge_to_latest_intention ... ok
+test tests::conflicting_payload_returns_409_without_overwrite ... ok
+test tests::foreign_service_returns_403 ... ok
+test tests::incompatible_peer_protocol_returns_400 ... ok
+test tests::reconcile_finds_applied_and_misses_unknown ... ok
+test tests::repeated_apply_on_same_state_returns_already_applied ... ok
+test tests::services_show_wanted_vs_active_without_effects ... ok
+test tests::shared_catalog_enforces_revision_tombstone_and_cursor ... ok
+test tests::version_endpoint_announces_node_protocol ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.43s
+
+   Doc-tests studio_node
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+TEST rc=0 em 12 s

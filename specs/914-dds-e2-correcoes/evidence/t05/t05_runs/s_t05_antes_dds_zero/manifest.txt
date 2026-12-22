@@ -1,0 +1,21 @@
+label=s_t05_antes_dds_zero
+inicio_utc=2026-12-22T02:33:13.668Z
+descricao=studio-node de teste (antes, dds_zero): 3 janelas de 60 s
+dominio_dds=231
+vm_kernel=Linux 6.8.0-155-generic
+vm_cpu=QEMU Virtual CPU version 2.5+ nproc=8
+vm_mem_mb=2406 disco_livre=16G
+rustc_vm_default=rustc 1.96.0 (ac68faa20 2026-05-25)
+cargo_vm_default=cargo 1.96.0 (30a34c682 2026-05-25)
+cmake=cmake version 3.28.3
+cc=cc (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0
+src=<R>/ws-dev
+git_head=d637346fed1362b695c78ed3506612ae4ad67fcd
+git_branch=HEAD
+diff_sha256=dbd764e97b4ebf0fc4ffbd5ee00fc8e0c16bf2c116de12300ddb45152989e04d
+diff_linhas=215
+lockfile_sha256=c3b085676edd6c3a94b3067f5ca11e0cd57bbf044a807c44bab8af207768102a
+binario=<R>/bin/t05-antes/studio-noded sha256=8a5eb3f6e0f4e6ff2022c8e3c045cb2935e7c04c61211b3b74d225ebc183626a NEEDED_ddsc=0
+fim_utc=2026-12-22T02:36:18.146Z
+rc=0
+resultado=3 janelas de 60s (antes, dds_zero)

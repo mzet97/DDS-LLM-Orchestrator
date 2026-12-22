@@ -42,6 +42,7 @@ Regras que valem para todos:
 | `perfstat914.sh` | instruções, ciclos e desvios mal previstos de um benchmark Criterion por iteração, sob `perf stat` (pelo `sudo` quando o usuário não conta eventos; não muda configuração do sistema), duas rodadas por árvore: `perfstat914.sh <árvore> <filtro> [segundos]`. Chama o binário com `--bench`: sem essa bandeira o Criterion roda em modo de teste (uma iteração). O Criterion roda dentro de `runs/<rótulo>/` (dados em `criterion/`, propriedade devolvida ao usuário no fim): sob `sudo` ele gravaria `target/criterion` da árvore como root |
 | `dis914.sh` | compara o código de máquina das funções que casam um padrão em dois binários: mesmas instruções ou não, alvos de `call` que mudaram, alinhamento de começo e de voltas de laço: `dis914.sh <binário A> <binário B> <padrão>` (caminho relativo = `$R/bin/`) |
 | `trace914.sh` | roda outro script da campanha com o rastreamento do CycloneDDS ligado (diagnóstico; o traço vai para `runs/<rótulo>/trace.log`): `trace914.sh <categorias\|-> <script> <args...>` |
+| `t05_914.sh` | T05 (`SharedWaitSet` em repouso): `build <antes\|depois>` compila sonda e `studio-noded` da árvore da campanha; `probe <variante> <vazio\|ocioso\|drenado\|backlog> <janela_ms>` e `studio <variante> <sem_dds\|dds_zero> <janelas> <segundos>` medem CPU (`/proc`, todas as threads), trocas de contexto (`/proc/<pid>/task/*/status`), primeira entrega e desligamento |
 
 ## Como reproduzir a T01 (`REPORT.md` §1)
 
@@ -117,3 +118,16 @@ python lan_coord.py run --vm 62 --label b_cand --wait -- bins.sh ws-dev dbg-inst
 Cada rodada é um `t01_run.sh` pela fila com `AGENT_BIN=$R/bin/<variante>/agent BENCH_BIN=$R/bin/<variante>/dds-bench
 AGENT_SRC=$R/<árvore> BENCH_SRC=$R/<árvore>`, alternando as variantes; a tabela sai de `tabela_e2.py` sobre as pastas
 empacotadas.
+
+## Como reproduzir a T05 (`REPORT.md` §5)
+
+Na `.63` (com `ws-dev` no commit alvo):
+
+```
+python dev914.py run --vm 63 --label b_t05_depois -- t05_914.sh build depois
+python lan_coord.py run --vm 63 --label p_t05_depois_vazio --timeout 300 --dds --wait -- t05_914.sh probe depois vazio 60000
+python lan_coord.py run --vm 63 --label s_t05_depois_dds_zero --timeout 400 --dds --wait -- t05_914.sh studio depois dds_zero 3 60
+python lan_coord.py run --vm 63 --label c05_dataspace --timeout 1800 --dds --wait -- test914.sh -p dds-dataspace --features dds --no-fail-fast -- --test-threads=1
+```
+
+Nunca executar o `studio-noded` de produção instalado fora da campanha (`t05_914.sh studio` usa sempre `$R/bin/t05-<variante>/studio-noded`).

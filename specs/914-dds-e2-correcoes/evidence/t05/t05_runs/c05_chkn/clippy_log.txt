@@ -1,0 +1,23 @@
+   Compiling dds-contract v0.1.0 (<R>/ws-dev/crates/dds-contract)
+    Checking orch-common v0.1.0 (<R>/ws-dev/crates/orch-common)
+    Checking tinytemplate v1.2.1
+    Checking tower-http v0.6.11
+    Checking hyper-tls v0.6.0
+    Checking tracing-subscriber v0.3.23
+    Checking qos-nfcm v0.1.0 (<R>/ws-dev/crates/qos-nfcm)
+    Checking axum v0.7.9
+    Checking chrono v0.4.45
+    Checking criterion v0.5.1
+    Checking studio-core v0.1.0 (<R>/ws-dev/crates/studio-core)
+    Checking reqwest v0.12.28
+    Checking openrouter v0.1.0 (<R>/ws-dev/crates/openrouter)
+    Checking dds-dataspace v0.1.0 (<R>/ws-dev/crates/dds-dataspace)
+    Checking studio-node v0.1.0 (<R>/ws-dev/crates/studio-node)
+    Checking workflow-engine v0.1.0 (<R>/ws-dev/crates/workflow-engine)
+    Checking policy-engine v0.1.0 (<R>/ws-dev/crates/policy-engine)
+    Checking client v0.1.0 (<R>/ws-dev/crates/client)
+    Checking benchmarks v0.1.0 (<R>/ws-dev/crates/benchmarks)
+    Checking llm-gateway v0.1.0 (<R>/ws-dev/crates/llm-gateway)
+    Checking agent v0.1.0 (<R>/ws-dev/crates/agent)
+    Checking orchestrator v0.1.0 (<R>/ws-dev/crates/orchestrator)
+    Finished `dev` profile [unoptimized] target(s) in 11.85s

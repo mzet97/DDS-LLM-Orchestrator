@@ -1,8 +1,8 @@
 # Relatório da fase 914 — correções e testes do DDS-LLM em Rust nas VMs
 
 **Estado:** em andamento. Seções fechadas até aqui: §1 (T01), §2 (T02: T-914-06, T-914-07, T-914-08, T-914-08b e
-T-914-08c), §3 (T04: T-914-09 e T-914-10) e §4 (T03: T-914-11 e T-914-12). Cada seção só entra com
-evidência rodada; previsão e resultado histórico são identificados como tal. Caminhos de evidência são relativos a esta
+T-914-08c), §3 (T04: T-914-09 e T-914-10), §4 (T03: T-914-11 e T-914-12) e §5 (T05: T-914-13 e T-914-14). Cada seção
+só entra com evidência rodada; previsão e resultado histórico são identificados como tal. Caminhos de evidência são relativos a esta
 pasta (`evidence/`); os logs e JSONL brutos ficam nas VMs, em `~/dds-e2-2026-12-21/runs/<rótulo>/`, identificados por
 soma SHA-256 no `SHA256SUMS.txt` de cada execução. Nas cópias versionadas, `<HOME>` substitui o diretório pessoal do
 usuário da VM e `<LAN>` os endereços da rede local.
@@ -41,6 +41,16 @@ usuário da VM e `<LAN>` os endereços da rede local.
   (`red_t03_4`). O agente também parou de reescrever o terminal cuja chave já saiu do cache local. No E2 de debug,
   alternando três vezes o mesmo `dds-bench`, as células de 128 workers sobem da mediana 4 034 para 5 933 tarefas em
   shared (+47%) e de 2 577 para 5 697 em per-worker (+121%); a 64 workers não há diferença.
+- **T05 — `SharedWaitSet` para de girar sem streams e inicia o driver sob demanda** (§5). Sem nenhuma stream
+  registrada, `dds_waitset_wait` devolvia na hora (`nentities == 0`) e o driver girava a ~440 wakeups/s (11,0% de um
+  núcleo na sonda; 11,7% no `studio-node` de teste com DDS e zero streams). A correção (`19bad5a` + `3168b41`) combina
+  auto-anexação (`SELF_COOKIE = 0`) com início sob demanda do driver no primeiro `register()` — o gate `c05_dataspace`
+  sobre `19bad5a` pegou um travamento de shutdown no teste `monitor::liveliness_changed_fires_on_join_and_drop`
+  (`std::mem::forget(ds_b)` em `DataSpace` sem stream deixando uma thread de `spawn_blocking` em `i64::MAX`), eliminado
+  pelo início sob demanda. Depois (`3168b41`): sonda sem stream em 0,0% (0 wakeups, 1 troca/s), `studio-node` com DDS e
+  zero streams em 0,00–0,02% nas 3 janelas de 60 s (1 troca/s, shutdown 4 ms), `dds-dataspace` 118/0/2, `agent`
+  110/0/1, `client` 14/0/0, `studio-node` 55/0/0, `qos_monitor` 2/0/0 e E2 `t05_e2` sem erro nem timeout (3 008, 5 939
+  e 5 711 tarefas).
 - **Aberto a partir da T02:** a republicação do terminal recria chave de tarefa que já saiu do cache, e cada recriação
   custa uma varredura (§2.9). No agente a T03 fechou o caso (§4.3); no cliente as recriações continuam, só que menos
   (§4.5) — candidato a T10. A diferença de vazão no E2 de debug entre o diagnóstico e a correção de 08b (4 302 contra
@@ -736,3 +746,128 @@ agente e uma amostra nova na malha, recebida e admitida pelo cliente.
   bloqueia. Não foi medido em release nem com o republisher cheio de entradas não visíveis por vários ciclos.
 - **"Versão" da task.** O IDL não tem campo de versão: a identidade da tentativa é `retry_count`, e é ela que as regras
   comparam.
+
+## 5. T05 — CPU ociosa e ciclo de vida do WaitSet
+
+### 5.1 O que havia
+
+- **O driver girava parado.** Cada `DataSpace` tem um `WaitSet` compartilhado por todos os `stream_*()`, com um driver
+  (uma task em laço de `wait_async`) que notifica o consumidor de cada leitor disparado. Sem nenhuma stream registrada,
+  o WaitSet fica sem entidades — e `dds_waitset_wait` não espera nesse caso (`dds_waitset.c`, laço
+  `while (ws->nentities > 0 && ws->ntriggered == 0 …)`, com o comentário "Only wait/keep waiting when we have something
+  to observe"): devolve na hora. O driver entrava no regime quente (oito voltas imediatas, depois pausas de 250 µs a
+  1 ms) **sem nada para entregar**. Era o estado permanente de todo processo que só faz presença, como o `studio-node`,
+  e toda janela entre a saída do último registro e a entrada do próximo.
+- **Medido antes da correção** (`.63`, debug, domínio 231; sonda `waitset_backlog_probe` e instância de teste do
+  `studio-node`, §5.4): 439–440 wakeups/s e 11,0% de um núcleo sem nenhuma stream; `studio-node` com DDS e zero
+  streams em 11,7% de um núcleo, com ~1 760 trocas de contexto por segundo — contra 0,00% do mesmo binário sem DDS.
+- **O mesmo estado era o que `driver_restarts` contornava.** O contador existe como rede de segurança para a corrida
+  "waitset momentaneamente sem entidades" (`PRECONDITION_NOT_MET`), que matava o driver em silêncio. Em repouso, esse
+  estado não era momentâneo: era o regime de trabalho.
+
+### 5.2 O que mudou (`19bad5a` + `3168b41`, T-914-13 e T-914-14)
+
+Duas mudanças complementares em `crates/dds-dataspace/src/dispatch.rs`:
+
+1. **Auto-anexação (`19bad5a`):** `SharedWaitSet::new` anexa o **próprio WaitSet a si mesmo**, com o cookie 0 (fora da
+   faixa dos leitores, que começa em 1). O gatilho de um WaitSet é *level-triggered* e só muda com
+   `dds_waitset_set_trigger`; o `Drop` já o arma (`set_trigger(true)`) para acordar o driver no encerramento. Até lá o
+   cookie 0 nunca aparece entre os resultados e o driver bloqueia de verdade; quando aparece, o laço o ignora. Como o
+   WaitSet nunca mais fica sem entidades, a corrida de `PRECONDITION_NOT_MET` deixa de ter onde acontecer e o teste de
+   registro e liberação concorrentes passou a exigir `driver_restarts == 0`.
+2. **Início sob demanda do driver (`3168b41`):** o gate `c05_dataspace` sobre `19bad5a` revelou um travamento real de
+   shutdown no teste `tests/monitor.rs::liveliness_changed_fires_on_join_and_drop` (preso >15 min em
+   `futex_wait_queue`). O teste cria um `DataSpace` (`ds_b`) que nunca abre nenhuma `stream_*()` e chama
+   `std::mem::forget(ds_b)` para simular `SIGKILL` (mesmo padrão de `orchestrator/tests/qos_monitor.rs`). Como `19bad5a`
+   já iniciava o driver em `SharedWaitSet::new` com `wait_async(i64::MAX)`, a thread de `spawn_blocking` ficava bloqueada
+   para sempre em `dds_waitset_wait` impedindo o `Drop` do runtime Tokio. Em `3168b41`, `SharedWaitSet::new` inicia
+   `driver = None` e `ensure_driver_started()` lança o driver apenas no primeiro `register()`. Processos sem `stream_*`
+   não criam task nem thread de blocking-pool; uma vez iniciado, `SELF_COOKIE = 0` mantém o bloqueio sem giro mesmo após
+   a remoção do último leitor.
+
+### 5.3 Teste falhando antes, passando depois
+
+| Vermelho | Árvore | O que falhou |
+|---|---|---|
+| `red_t05_1` — arquivo `shared_waitset`, DDS real, em série (`.63`) | `d637346` + os testes e a sonda, **sem** a correção (hash `dbd764e9…`) | 7 passaram, 2 falharam: `sem_nenhum_stream_o_driver_nao_gira` ("driver girou sem nenhuma entidade anexada: 228 wakeups em 500 ms — 221 pausas") e `registro_apos_ociosidade_entrega_e_remocao_volta_a_ociosidade` ("driver voltou a girar depois da remoção do último reader": 220 wakeups em 500 ms) |
+| `c05_dataspace` — suíte `dds-dataspace` em série (`.63`) | `19bad5a` (auto-anexação sem início sob demanda) | `tests/monitor.rs::liveliness_changed_fires_on_join_and_drop` travou >15 min em `futex_wait_queue` no `Drop` do runtime Tokio (`std::mem::forget(ds_b)` com thread de `spawn_blocking` bloqueada em `wait_async(i64::MAX)`) |
+
+Quatro testes novos em `tests/shared_waitset.rs`, um domínio por teste:
+
+| Teste | Domínio | O que exige |
+|---|---|---|
+| `sem_nenhum_stream_o_driver_nao_gira` | 209 | com zero registros, 500 ms sem nenhum wakeup nem pausa quente |
+| `registro_apos_ociosidade_entrega_e_remocao_volta_a_ociosidade` | 208 | depois de 500 ms parado, um registro novo recebe a primeira amostra em menos de 500 ms; com o leitor removido, 500 ms sem nenhum wakeup |
+| `rajada_acima_de_64_registros_entrega_a_todos` | 207 | 70 streams — mais do que o buffer de 64 cookies de `wait_async` — recebem todas a mesma amostra: as que sobram no buffer continuam disparadas e vêm na volta seguinte |
+| `dataspace_esquecido_sem_stream_nao_trava_shutdown_do_runtime` | 206 | `DataSpace` sem stream esquecido via `std::mem::forget` não trava o `Drop` do runtime Tokio (limite 5 s) |
+
+### 5.4 Antes e depois
+
+Mesma VM (`.63`), debug, rustc 1.95.0, domínio 231; ligações estáticas (`NEEDED_ddsc=0`). O "antes" são os binários
+construídos sobre `d637346` com os testes e a sonda novos, sem a correção (probe sha `75086ccc…`, `studio-noded` sha
+`8a5eb3f6…`); o "depois" final é sobre `3168b41` limpo (probe sha `b2eb9456…`, `studio-noded` sha `3d9d7007…`; a rodada
+anterior `19bad5a` — `d47829af…`/`3a4b3aa0…` — também fica arquivada em `evidence/t05/t05_runs`). A CPU é `utime+stime`
+de todas as threads do processo, lida em `/proc`.
+
+| Condição | Antes (`d637346`) | Depois (`3168b41`, `19bad5a` p/ ocioso/sem DDS) |
+|---|---|---|
+| **Sonda, nenhuma stream** (60 s) — CPU do processo | **11,0%** · 11,0% de um núcleo | **0,0%** (`p_t05_depois2_vazio`) |
+| — wakeups do driver | 26 328 (439/s) · 26 399 (440/s) | **0** |
+| — pausas quentes | 26 295 · 26 319 | **0** |
+| — trocas de contexto | ~1 765/s | **~1/s** (31 em 57,59 s) |
+| — primeira entrega depois do repouso | 174 µs · 177 µs | 175 µs |
+| — desligamento | 130 µs · 144 µs | 150 µs |
+| **Sonda, uma stream ociosa** (60 s) — CPU | 0,1% | 0,2% (`p_t05_depois_ocioso`) |
+| — wakeups do driver | 296 (5/s) | 289 (5/s) |
+| — trocas de contexto | ~3/s | ~34/s |
+| — primeira entrega depois do repouso | 982 µs | 1 190 µs |
+| — desligamento | 198 µs | 254 µs |
+| **`studio-node` de teste, sem DDS** (3 janelas de 60 s) | 0,00% · 0,00% · 0,00%; nenhuma troca | 0,00% · 0,00% · 0,00%; nenhuma troca |
+| **`studio-node` de teste, com DDS e zero streams** (3 janelas de 60 s) — CPU | **11,80% · 11,67% · 11,77%** | **0,00% · 0,02% · 0,00%** (`s_t05_depois2_dds_zero`) |
+| — trocas de contexto | ~1 759/s · ~1 768/s · ~1 761/s | **~1/s** nas três (87, 90, 88 em 60 s) |
+| — desligamento (SIGTERM) | 3 ms sem DDS · 6 ms com DDS | 3 ms · **4 ms** |
+
+Duas leituras da tabela. (1) A condição sem stream é a que a correção elimina: o processo parado deixa de consumir CPU
+e de trocar contexto, a primeira amostra depois do repouso segue em ~175 µs (incluindo o spawn sob demanda do driver) e
+o desligamento do runtime não trava mesmo sem `Drop`. (2) Com uma stream ociosa nada mudou de relevante: o driver já
+bloqueava e continua a acordar ~5 vezes por segundo nas duas versões (§5.6).
+
+A primeira execução "antes, nenhuma stream" mediu 0 trocas de contexto por defeito do script — `/proc/<pid>/status` só
+traz as da thread principal. O script passou a somar `/proc/<pid>/task/*/status` e a medição foi repetida
+(`p_t05_antes_vazio2`, a segunda coluna de "Antes").
+
+### 5.5 Verde e validação sobre o commit limpo (`3168b41`)
+
+Evidência empacotada em `evidence/t05/t05_runs` (41 execuções, `INDEX.txt` + `SHA256SUMS.txt`):
+
+- **fmt + clippy (`--all-targets`, `-D warnings`):** 0 / 0 com `dds` (`c05_2_chk`, `c05_2_chkb`) e sem `dds`
+  (`c05_2_chkn`) cobrindo `dds-dataspace`, `agent`, `benchmarks`, `client`, `llm-gateway`, `studio-node` e
+  `orchestrator`.
+- **Suítes completas em série pela fila (`--features dds --no-fail-fast -- --test-threads=1`, `.63`):**
+  - `dds-dataspace` (`c05_2_dataspace`, 22 binários): **118 passaram, 0 falhas, 2 ignorados** em 123 s (`monitor` 2/0/0
+    em 6,06 s; `shared_waitset` 10/0/0 em 6,41 s; antes da T05 eram 114/0/2 + 4 testes novos = 118/0/2).
+  - `agent` (`c05_2_agent`, 16 binários): **110 passaram, 0 falhas, 1 ignorado** em 235 s.
+  - `client` (`c05_2_client`, 6 binários): **14 passaram, 0 falhas, 0 ignorados** em 24 s.
+  - `studio-node` (`c05_2_studio`, 5 binários): **55 passaram, 0 falhas, 0 ignorados** em 12 s.
+  - `orchestrator::qos_monitor` (`c05_2_qosmon`): **2 passaram, 0 falhas, 0 ignorados** em 2,08 s (confirma o segundo
+    teste com `std::mem::forget` sem travamento).
+- **E2 de regressão (`t05_e2`, `.62`, `3168b41`, `difflinhas=0`, domínio 231, seed 7; `evidence/t05/t05_e2`):**
+  - `64 w × 12 s shared`: **3 008 / 3 008 ok**, 0 erros, 0 timeouts, 0 recusas, janela 14,7 s (`t03_e2b`: 3 008).
+  - `128 w × 12 s shared`: **5 939 / 5 939 ok**, 0 erros, 0 timeouts, 0 recusas, janela 14,7 s (`t03_e2b`: 5 939).
+  - `128 w × 12 s per-worker`: **5 711 / 5 711 ok**, 0 erros, 0 timeouts, 0 recusas, janela 14,8 s (`t03_e2b`: 5 695).
+
+### 5.6 Limites
+
+- **Medido em debug, numa VM.** Os 11% do "antes" e o 0,00–0,02% do "depois" valem para a build de debug da `.63`; a
+  matriz em release (T-914-22) repete a linha "Repouso e retomada".
+- **Uma stream ociosa ainda acorda o driver ~5 vezes por segundo** (0,1–0,2% de um núcleo), antes e depois, e a taxa de
+  trocas de contexto nessa condição foi de ~3/s antes e ~34/s depois, em uma execução cada. A causa dos 5 wakeups/s não
+  foi investigada.
+- **`DataSpace` com stream ativa que seja `std::mem::forget`ado.** O início sob demanda resolve todos os casos sem
+  stream (os únicos do workspace). Se um chamador abrir uma `stream_*` e depois vazar o `DataSpace` com `mem::forget`,
+  o driver já iniciado continuaria bloqueado em `wait_async(i64::MAX)` (sem `Drop` para armar `set_trigger(true)`).
+- **A correção vale para o código da branch.** O `studio-noded` instalado nas VMs é o binário de outubro (63% de um
+  núcleo na medição de 2026-12-20); continua parado e desabilitado no boot por decisão do autor. Reabilitar o serviço
+  só com um binário construído a partir de `3168b41` ou posterior.
+- **`driver_restarts` continua exposto.** Passar a crescer é sinal de outro erro em `wait_async`, não da corrida de
+  entidades.
