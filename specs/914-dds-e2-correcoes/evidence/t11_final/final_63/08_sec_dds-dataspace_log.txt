@@ -1,0 +1,5 @@
+   Compiling dds-contract v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/dds-contract)
+    Checking cyclonedds v3.1.2
+    Checking orch-common v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/orch-common)
+    Checking dds-dataspace v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/dds-dataspace)
+    Finished `dev` profile [unoptimized] target(s) in 6.91s

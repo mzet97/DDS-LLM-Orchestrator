@@ -144,6 +144,7 @@ impl ClientChatTransport {
             client_id: self.client_id.clone(),
             dds_domain: self.domain,
             timeout_ms: (timeout_s * 1000.0) as u64,
+            event_channel_capacity: client::DEFAULT_EVENT_CHANNEL_CAPACITY,
         };
         let factory = DdsClient::new(config.clone());
         let mut task = factory.create_task("", payload, 5, false);

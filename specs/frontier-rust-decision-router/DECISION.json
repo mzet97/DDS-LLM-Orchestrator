@@ -1,0 +1,24 @@
+{
+  "decision": "BLOCKED_WITH_IMPLEMENTED_CANDIDATE",
+  "date": "2026-12-08",
+  "candidate": "crates/decision-router (Rust, gpt-6-luna via Responses, shadow default)",
+  "ready_shadow": true,
+  "ready_active": false,
+  "blockers": [
+    "Aprovação do orientador (Opção A / enquadramento RQ5) pendente — REUNIAO_ORIENTADOR_2026-12-08.md:156-168",
+    "A1 humano sem adjudicação (gold PENDENTE; harness em eval.rs pronto)",
+    "Nenhuma chamada live autorizada executada: LIVE_API_NOT_TESTED",
+    "Árvore git pré-existente suja em arquivos congelados — nenhum commit/tag criado por esta entrega"
+  ],
+  "gates_passed": [
+    "cargo test -p decision-router (offline): 38 passed (incl. digest pin, vetor golden, fake-server HTTP)",
+    "cargo test -p decision-router --features dds --test dds_loopback: loopback DDS real verde",
+    "cargo clippy -p decision-router --all-targets [--features dds]: 0 warnings",
+    "cargo build -p decision-router --features dds (CYCLONEDDS_STATIC=1): verde",
+    "smoke --intent-json (mock): DECIDED com questions_digest=3f8d8974f77130ce58899bdf98ce33d5ef41753022bb455cfaa8cca7418ad35a no audit"
+  ],
+  "gates_failed_preexisting": [
+    "workflow-engine journal::tests::reopen_after_drop_keeps_decisions_and_lock_is_reusable falha no Windows (proc_alive usa /proc — journal.rs:521-524); pré-existente, Linux CI é o ambiente de referência"
+  ],
+  "promotion": "nunca automática; M7 exige os 3 primeiros bloqueios resolvidos"
+}

@@ -1,0 +1,28 @@
+   Compiling dds-contract v0.1.0 (<R>/ws-dev/crates/dds-contract)
+   Compiling dds-dataspace v0.1.0 (<R>/ws-dev/crates/dds-dataspace)
+   Compiling policy-engine v0.1.0 (<R>/ws-dev/crates/policy-engine)
+   Compiling llm-gateway v0.1.0 (<R>/ws-dev/crates/llm-gateway)
+   Compiling orchestrator v0.1.0 (<R>/ws-dev/crates/orchestrator)
+    Finished `test` profile [unoptimized] target(s) in 32.17s
+     Running tests/reaper.rs (<R>/target/chk/debug/deps/reaper-bd0f5168a6343f76)
+
+running 1 test
+test t914_tentativa_tomada_nao_vira_terminal has been running for over 60 seconds
+test t914_tentativa_tomada_nao_vira_terminal ... FAILED
+
+failures:
+
+---- t914_tentativa_tomada_nao_vira_terminal stdout ----
+
+thread 't914_tentativa_tomada_nao_vira_terminal' (155119) panicked at crates/orchestrator/tests/reaper.rs:389:5:
+tentativa tomada não pode virar terminal: Some((4, "REASSIGN_NOT_VISIBLE"))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    t914_tentativa_tomada_nao_vira_terminal
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 5 filtered out; finished in 122.26s
+
+error: test failed, to rerun pass `-p orchestrator --test reaper`
+TEST rc=101 em 155 s

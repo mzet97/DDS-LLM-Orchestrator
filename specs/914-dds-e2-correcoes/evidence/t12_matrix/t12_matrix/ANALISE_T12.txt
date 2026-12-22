@@ -1,0 +1,75 @@
+=== 1. A/B PRINCIPAL (5 PARES ALTERNADOS, MESMO INSTRUMENTO dds-bench v2) ===
+
+--- w=16 (populacao latencias: ok fora de warmup) ---
+  r1 ctrl: tot=752 (sem_warm=624) ok=752 st={'ok': 752} wall=14.57s tput=51.6/s p50=308.0 p95=310.5 p99=311.4 acpu=1.43s bcpu=0.93s cpu/ok=3.14ms arss=39.9MB brss=23.2MB
+  r1 cand: tot=752 (sem_warm=624) ok=752 st={'ok': 752} wall=14.57s tput=51.6/s p50=308.1 p95=310.5 p99=311.7 acpu=1.36s bcpu=0.86s cpu/ok=2.95ms arss=40.0MB brss=23.3MB
+  r2 ctrl: tot=752 (sem_warm=624) ok=752 st={'ok': 752} wall=14.58s tput=51.6/s p50=308.1 p95=310.4 p99=311.6 acpu=1.44s bcpu=0.94s cpu/ok=3.16ms arss=39.9MB brss=23.4MB
+  r2 cand: tot=752 (sem_warm=624) ok=752 st={'ok': 752} wall=14.59s tput=51.5/s p50=308.1 p95=310.5 p99=311.5 acpu=1.44s bcpu=0.92s cpu/ok=3.14ms arss=39.8MB brss=23.3MB
+  r3 ctrl: tot=752 (sem_warm=624) ok=752 st={'ok': 752} wall=14.59s tput=51.5/s p50=308.1 p95=310.5 p99=311.1 acpu=1.42s bcpu=0.91s cpu/ok=3.10ms arss=40.0MB brss=23.4MB
+  r3 cand: tot=752 (sem_warm=624) ok=752 st={'ok': 752} wall=14.56s tput=51.7/s p50=308.0 p95=310.7 p99=311.7 acpu=1.34s bcpu=0.83s cpu/ok=2.89ms arss=40.1MB brss=23.3MB
+  r4 ctrl: tot=752 (sem_warm=624) ok=752 st={'ok': 752} wall=14.57s tput=51.6/s p50=307.8 p95=310.1 p99=310.9 acpu=1.38s bcpu=0.91s cpu/ok=3.05ms arss=39.9MB brss=23.2MB
+  r4 cand: tot=752 (sem_warm=624) ok=752 st={'ok': 752} wall=15.08s tput=49.9/s p50=307.6 p95=309.9 p99=310.7 acpu=1.36s bcpu=0.82s cpu/ok=2.90ms arss=41.2MB brss=23.1MB
+  r5 ctrl: tot=752 (sem_warm=624) ok=752 st={'ok': 752} wall=14.57s tput=51.6/s p50=308.1 p95=310.7 p99=311.7 acpu=1.34s bcpu=0.84s cpu/ok=2.90ms arss=40.0MB brss=23.2MB
+  r5 cand: tot=752 (sem_warm=624) ok=752 st={'ok': 752} wall=14.58s tput=51.6/s p50=308.0 p95=310.5 p99=311.9 acpu=1.42s bcpu=0.88s cpu/ok=3.06ms arss=40.0MB brss=23.2MB
+  MEDIANA vazao_util(/s): ctrl=51.60 [51.55..51.62, span=0.07] | cand=51.57 [49.86..51.66] | diff_med=-0.03 (pos=2/5 neg=3/5)
+  MEDIANA p50(ms): ctrl=308.07 [307.83..308.13, span=0.30] | cand=308.04 [307.62..308.08] | diff_med=-0.05 (pos=1/5 neg=4/5)
+  MEDIANA p99(ms): ctrl=311.39 [310.95..311.74, span=0.79] | cand=311.68 [310.68..311.86] | diff_med=+0.12 (pos=3/5 neg=2/5)
+  MEDIANA cpu_total_por_ok(ms): ctrl=3.10 [2.90..3.16, span=0.27] | cand=2.95 [2.89..3.14] | diff_med=-0.15 (pos=1/5 neg=4/5)
+  MEDIANA agent_rss_pico(MB): ctrl=39.92 [39.86..39.99, span=0.14] | cand=40.04 [39.79..41.18] | diff_med=+0.06 (pos=4/5 neg=1/5)
+  MEDIANA bench_rss_pico(MB): ctrl=23.24 [23.16..23.43, span=0.26] | cand=23.26 [23.11..23.32] | diff_med=-0.05 (pos=1/5 neg=4/5)
+  ctrl_full (993c269+993c269): tot=752 (sem_warm=624) ok=752 st={'ok': 752} wall=14.60s tput=51.5/s p50=307.9 p99=310.9 acpu=1.42s bcpu=0.92s arss=39.8MB brss=23.2MB
+
+--- w=64 (populacao latencias: ok fora de warmup) ---
+  r1 ctrl: tot=2112 (sem_warm=1600) ok=2048 st={'ok': 2048, 'timeout': 64} wall=40.14s tput=51.0/s p50=309.6 p95=312.1 p99=312.7 acpu=4.41s bcpu=2.57s cpu/ok=3.41ms arss=109.1MB brss=51.7MB
+  r1 cand: tot=3008 (sem_warm=2496) ok=3008 st={'ok': 3008} wall=15.07s tput=199.6/s p50=309.4 p95=312.0 p99=313.3 acpu=4.13s bcpu=2.45s cpu/ok=2.19ms arss=121.3MB brss=60.3MB
+  r2 ctrl: tot=2112 (sem_warm=1600) ok=2048 st={'ok': 2048, 'timeout': 64} wall=40.51s tput=50.6/s p50=309.2 p95=311.8 p99=312.8 acpu=3.95s bcpu=2.32s cpu/ok=3.06ms arss=108.8MB brss=51.7MB
+  r2 cand: tot=3008 (sem_warm=2496) ok=3008 st={'ok': 3008} wall=15.06s tput=199.7/s p50=309.3 p95=312.0 p99=313.2 acpu=4.08s bcpu=2.38s cpu/ok=2.15ms arss=120.9MB brss=60.2MB
+  r3 ctrl: tot=2112 (sem_warm=1600) ok=2048 st={'ok': 2048, 'timeout': 64} wall=40.50s tput=50.6/s p50=309.4 p95=312.3 p99=313.2 acpu=3.95s bcpu=2.35s cpu/ok=3.08ms arss=108.9MB brss=52.2MB
+  r3 cand: tot=3008 (sem_warm=2496) ok=3008 st={'ok': 3008} wall=15.08s tput=199.5/s p50=309.4 p95=312.1 p99=313.1 acpu=4.21s bcpu=2.51s cpu/ok=2.23ms arss=121.2MB brss=59.2MB
+  r4 ctrl: tot=2112 (sem_warm=1600) ok=2048 st={'ok': 2048, 'timeout': 64} wall=40.53s tput=50.5/s p50=309.3 p95=312.0 p99=313.1 acpu=4.07s bcpu=2.42s cpu/ok=3.17ms arss=109.4MB brss=51.8MB
+  r4 cand: tot=3008 (sem_warm=2496) ok=3008 st={'ok': 3008} wall=15.07s tput=199.7/s p50=309.4 p95=312.0 p99=313.1 acpu=4.09s bcpu=2.40s cpu/ok=2.16ms arss=121.4MB brss=60.1MB
+  r5 ctrl: tot=2112 (sem_warm=1600) ok=2048 st={'ok': 2048, 'timeout': 64} wall=40.09s tput=51.1/s p50=309.2 p95=311.9 p99=312.6 acpu=4.17s bcpu=2.42s cpu/ok=3.22ms arss=109.6MB brss=52.0MB
+  r5 cand: tot=3008 (sem_warm=2496) ok=3008 st={'ok': 3008} wall=15.12s tput=198.9/s p50=309.5 p95=312.0 p99=313.2 acpu=4.53s bcpu=2.65s cpu/ok=2.39ms arss=121.7MB brss=60.2MB
+  MEDIANA vazao_util(/s): ctrl=50.56 [50.52..51.08, span=0.56] | cand=199.59 [198.92..199.67] | diff_med=+148.91 (pos=5/5 neg=0/5)
+  MEDIANA p50(ms): ctrl=309.34 [309.18..309.60, span=0.42] | cand=309.40 [309.26..309.54] | diff_med=+0.04 (pos=4/5 neg=1/5)
+  MEDIANA p99(ms): ctrl=312.76 [312.65..313.20, span=0.55] | cand=313.23 [313.07..313.30] | diff_med=+0.46 (pos=4/5 neg=1/5)
+  MEDIANA cpu_total_por_ok(ms): ctrl=3.17 [3.06..3.41, span=0.35] | cand=2.19 [2.15..2.39] | diff_med=-0.91 (pos=0/5 neg=5/5)
+  MEDIANA agent_rss_pico(MB): ctrl=109.08 [108.75..109.56, span=0.81] | cand=121.31 [120.89..121.75] | diff_med=+12.18 (pos=5/5 neg=0/5)
+  MEDIANA bench_rss_pico(MB): ctrl=51.76 [51.72..52.17, span=0.45] | cand=60.17 [59.16..60.33] | diff_med=+8.32 (pos=5/5 neg=0/5)
+  ctrl_full (993c269+993c269): tot=2112 (sem_warm=1600) ok=2048 st={'ok': 2048, 'timeout': 64} wall=40.11s tput=51.1/s p50=309.3 p99=313.3 acpu=4.34s bcpu=2.51s arss=109.0MB brss=52.1MB
+
+--- w=128 (populacao latencias: ok fora de warmup) ---
+  r1 ctrl: tot=2176 (sem_warm=1152) ok=2048 st={'ok': 2048, 'timeout': 128} wall=35.41s tput=57.8/s p50=309.8 p95=312.5 p99=314.0 acpu=3.48s bcpu=1.96s cpu/ok=2.66ms arss=111.9MB brss=53.0MB
+  r1 cand: tot=6016 (sem_warm=4992) ok=6016 st={'ok': 6016} wall=15.06s tput=399.4/s p50=309.9 p95=312.7 p99=314.4 acpu=6.59s bcpu=3.79s cpu/ok=1.73ms arss=199.4MB brss=97.9MB
+  r2 ctrl: tot=2176 (sem_warm=1152) ok=2048 st={'ok': 2048, 'timeout': 128} wall=35.37s tput=57.9/s p50=309.7 p95=312.5 p99=313.2 acpu=3.32s bcpu=1.87s cpu/ok=2.53ms arss=110.9MB brss=52.6MB
+  r2 cand: tot=6016 (sem_warm=4992) ok=6016 st={'ok': 6016} wall=15.06s tput=399.4/s p50=310.2 p95=312.9 p99=314.0 acpu=6.89s bcpu=3.94s cpu/ok=1.80ms arss=201.7MB brss=98.1MB
+  r3 ctrl: tot=2176 (sem_warm=1152) ok=2048 st={'ok': 2048, 'timeout': 128} wall=35.17s tput=58.2/s p50=310.0 p95=312.8 p99=314.0 acpu=3.19s bcpu=1.83s cpu/ok=2.45ms arss=111.0MB brss=53.2MB
+  r3 cand: tot=5513 (sem_warm=4489) ok=5513 st={'ok': 5513} wall=15.12s tput=364.6/s p50=310.2 p95=435.4 p99=1248.0 acpu=5.83s bcpu=3.41s cpu/ok=1.68ms arss=186.6MB brss=90.8MB
+  r4 ctrl: tot=2176 (sem_warm=1152) ok=2048 st={'ok': 2048, 'timeout': 128} wall=35.12s tput=58.3/s p50=309.9 p95=312.2 p99=313.3 acpu=3.15s bcpu=1.78s cpu/ok=2.41ms arss=111.7MB brss=53.2MB
+  r4 cand: tot=5881 (sem_warm=4857) ok=5881 st={'ok': 5881} wall=15.18s tput=387.3/s p50=310.7 p95=442.8 p99=535.7 acpu=6.58s bcpu=3.84s cpu/ok=1.77ms arss=198.3MB brss=96.4MB
+  r5 ctrl: tot=2176 (sem_warm=1152) ok=2048 st={'ok': 2048, 'timeout': 128} wall=35.45s tput=57.8/s p50=310.4 p95=313.0 p99=314.6 acpu=3.07s bcpu=1.73s cpu/ok=2.34ms arss=110.7MB brss=53.1MB
+  r5 cand: tot=5890 (sem_warm=4866) ok=5890 st={'ok': 5890} wall=15.08s tput=390.7/s p50=310.7 p95=357.3 p99=426.1 acpu=6.61s bcpu=3.82s cpu/ok=1.77ms arss=198.8MB brss=96.2MB
+  MEDIANA vazao_util(/s): ctrl=57.89 [57.77..58.32, span=0.55] | cand=390.67 [364.59..399.40] | diff_med=+332.90 (pos=5/5 neg=0/5)
+  MEDIANA p50(ms): ctrl=309.93 [309.69..310.36, span=0.67] | cand=310.25 [309.94..310.75] | diff_med=+0.39 (pos=5/5 neg=0/5)
+  MEDIANA p99(ms): ctrl=313.97 [313.24..314.56, span=1.31] | cand=426.09 [314.01..1247.98] | diff_med=+111.53 (pos=5/5 neg=0/5)
+  MEDIANA cpu_total_por_ok(ms): ctrl=2.45 [2.34..2.66, span=0.31] | cand=1.77 [1.68..1.80] | diff_med=-0.73 (pos=0/5 neg=5/5)
+  MEDIANA agent_rss_pico(MB): ctrl=111.00 [110.65..111.88, span=1.23] | cand=198.79 [186.57..201.69] | diff_med=+87.56 (pos=5/5 neg=0/5)
+  MEDIANA bench_rss_pico(MB): ctrl=53.09 [52.62..53.24, span=0.62] | cand=96.43 [90.79..98.05] | diff_med=+43.19 (pos=5/5 neg=0/5)
+  ctrl_full (993c269+993c269): tot=2176 (sem_warm=1152) ok=2048 st={'ok': 2048, 'timeout': 128} wall=37.13s tput=55.2/s p50=310.5 p99=671.3 acpu=3.18s bcpu=1.72s arss=111.1MB brss=53.4MB
+
+=== 2. SUSTENTADO (>= 90 s e >= 10 000 IDs DISTINTOS) ===
+  sust_w64_d95: tot=23614 distinct_ids=23614 sem_warm=19646 ok=23614 st={'ok': 23614} wall=115.24s tput=204.9/s p50=309.2 p95=311.8 p99=313.1
+    agent RSS: t30=253.0MB t90=745.4MB delta=+492.4MB (+194.6%) pico=936.6MB | acpu=50.27s
+    bench RSS: t30=113.2MB t90=311.2MB delta=+198.0MB (+174.9%) pico=392.1MB | bcpu=27.47s
+    janelas_10s_ok: w0=2112 w1=2048 w2=2064 w3=2079 w4=2073 w5=2063 w6=2065 w7=2077 w8=2068 w9=2068 w10=2065 w11=832
+  sust_w128_d95: tot=47074 distinct_ids=47074 sem_warm=39138 ok=47074 st={'ok': 47074} wall=116.24s tput=405.0/s p50=309.9 p95=312.9 p99=321.3
+    agent RSS: t30=408.5MB t90=1185.6MB delta=+777.1MB (+190.2%) pico=1494.3MB | acpu=74.62s
+    bench RSS: t30=190.9MB t90=534.9MB delta=+344.1MB (+180.3%) pico=783.4MB | bcpu=39.44s
+    janelas_10s_ok: w0=4224 w1=4096 w2=4113 w3=4117 w4=4168 w5=4125 w6=4118 w7=4110 w8=4113 w9=4115 w10=4115 w11=1660
+
+=== 3. SOBRECARGA E FALHA ===
+  ov_cap_reject: tot=480 distinct_ids=480 ok=384 st={'ok': 384, 'timeout': 96} wall=10.41s 
+  ov_slow_reader: tot=624 distinct_ids=624 ok=624 st={'ok': 624} wall=21.89s 
+  ov_deadline_expired: tot=8 distinct_ids=8 ok=0 st={'timeout': 8} wall=10.04s orch_deadline_expired=8 orch_reassigned=0
+  ov_kill9_restart: tot=334 distinct_ids=334 ok=325 st={'ok': 325, 'timeout': 9} wall=33.75s orch_deadline_expired=0 orch_reassigned=39
+  ov_ack_1ms: tot=384 distinct_ids=384 ok=384 st={'ok': 384} wall=7.45s 

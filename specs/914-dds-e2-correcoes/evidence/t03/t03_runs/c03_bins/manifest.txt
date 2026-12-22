@@ -1,0 +1,25 @@
+label=c03_bins
+inicio_utc=2026-12-22T02:05:04.260Z
+descricao=build debug dos binarios em ws-dev
+dominio_dds=-
+vm_kernel=Linux 6.8.0-155-generic
+vm_cpu=QEMU Virtual CPU version 2.5+ nproc=8
+vm_mem_mb=2407 disco_livre=16G
+rustc_vm_default=rustc 1.96.0 (ac68faa20 2026-05-25)
+cargo_vm_default=cargo 1.96.0 (30a34c682 2026-05-25)
+cmake=cmake version 3.28.3
+cc=cc (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0
+src=<R>/ws-dev
+git_head=d637346fed1362b695c78ed3506612ae4ad67fcd
+git_branch=HEAD
+diff_sha256=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+diff_linhas=0
+lockfile_sha256=c3b085676edd6c3a94b3067f5ca11e0cd57bbf044a807c44bab8af207768102a
+rustc_na_arvore=rustc 1.95.0 (59807616e 2026-04-14) cargo_na_arvore=cargo 1.95.0 (f2d3ce0bd 2026-03-21)
+binario=<R>/target/chk/debug/agent sha256=d8e131a324a45cbb2334e8441046b65451ff9e9d014fdf3c26b7995811d10aae NEEDED_ddsc=0
+binario=<R>/target/chk/debug/dds-bench sha256=7cb799c60a8ddcd11b7f2d020352b88d209f5279546db67a741d0fcc26ff15e7 NEEDED_ddsc=0
+binario=<R>/target/chk/debug/orchestrator sha256=8ad05f4e5b8fa9ef9a285a00493c66573cafb2da85b248dc1da118db3c4e1948 NEEDED_ddsc=0
+binario=<R>/target/chk/debug/studio-noded sha256=8a139ec0a7907635d704b41b844242011c6f592fbcdca9cb0834ebab81272efa NEEDED_ddsc=0
+fim_utc=2026-12-22T02:05:33.030Z
+rc=0
+resultado=BUILD debug rc=0

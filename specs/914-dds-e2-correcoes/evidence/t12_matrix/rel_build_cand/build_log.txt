@@ -1,0 +1,12 @@
+   Compiling dds-contract v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/dds-contract)
+   Compiling dds-dataspace v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/dds-dataspace)
+   Compiling policy-engine v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/policy-engine)
+   Compiling client v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/client)
+   Compiling workflow-engine v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/workflow-engine)
+   Compiling studio-node v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/studio-node)
+   Compiling benchmarks v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/benchmarks)
+   Compiling llm-gateway v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/llm-gateway)
+   Compiling agent v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/agent)
+   Compiling orchestrator v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/orchestrator)
+    Finished `release` profile [optimized] target(s) in 1m 00s
+BUILD release rc=0 em 60 s alvo=663M

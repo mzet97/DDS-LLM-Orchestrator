@@ -1,0 +1,82 @@
+// CloudInferenceV2.idl
+// Overlay ADITIVO do Cloud Inference Plane (Fase 1 — Cloud-Native DDS-First).
+//
+// Módulo IDL: dds_llm_cloud_v2. AUTOCONTIDO (compilado separadamente pelo
+// cyclonedds-build). NENHUM struct, campo ou tópico de OrchestratorDDS.idl ou
+// OrchestratorV4.idl é alterado — os 19 tópicos canônicos permanecem congelados.
+//
+// Motivo do overlay: suportar streaming, function calling (tools / tool_calls),
+// metadados de provedor cloud (generation_id, provider_used, cost_microusd com
+// distinção explícita de custo desconhecido) e status de saúde/circuit breaker
+// do LLM Gateway sobre o barramento DDS.
+
+module dds_llm_cloud_v2 {
+
+    // Tópico LLM.CloudRequest (keyless — correlacionado por request_id).
+    // Publicado por: Agentes Rust (e opcionalmente planners).
+    // Assinado por: LLM Gateway (Cloud Inference Plane).
+    struct CloudInferenceRequest {
+        string request_id;              // Identificador único da tentativa/turno
+        string task_id;                 // Task UUID do orquestrador
+        string workflow_id;             // Workflow ID (vazio fora de DAG)
+        string agent_id;                // Identidade do agente solicitante
+        string model_name;              // Modelo resolvido pelo catálogo
+        string messages_json;           // JSON array de ChatMessage
+        string tools_json;              // JSON array de ToolDefinition (vazio = sem tools)
+        string tool_choice;             // "auto", "none", etc. (vazio = padrão)
+        float temperature;              // Temperatura de amostragem
+        unsigned long max_tokens;       // Limite de tokens de saída
+        boolean stream;                 // true = SSE chunks; false = turno completo
+        boolean lenient_truncation;     // true = tolera finish_reason=length (turnos c/ tools)
+        long security_level;            // SecurityLevel (0=PUBLIC, 1=INTERNAL, ...)
+        string provider_constraint;     // "CLOUD_ONLY" | "ANY"
+        unsigned long long created_at_ns;
+    };
+
+    // Tópico LLM.CloudResult (keyless — correlacionado por request_id + seq_num).
+    // Publicado por: LLM Gateway.
+    // Assinado por: Agentes Rust.
+    struct CloudInferenceResult {
+        string request_id;              // Correlação com CloudInferenceRequest
+        unsigned long seq_num;          // Número de sequência do chunk/turno
+        string content;                 // Delta de texto (streaming) ou conteúdo final
+        string tool_calls_json;         // JSON array de ToolCall (vazio quando ausente)
+        boolean is_final;               // true no último chunk ou resposta não-streaming
+        long finish_reason;             // 0=NONE, 1=STOP, 2=LENGTH, 3=TOOL_CALLS, 4=ERROR
+        string model_used;              // Modelo efetivamente reportado pelo provedor
+        string provider_used;           // Provedor efetivo (ex.: "openrouter")
+        string generation_id;           // Generation ID para auditoria de custo
+        unsigned long tokens_prompt;
+        unsigned long tokens_completion;
+        unsigned long long cost_microusd;
+        boolean cost_known;             // false => custo desconhecido (NUNCA tratar como 0)
+        unsigned long long emitted_at_ns;
+    };
+
+    // Tópico LLM.CloudError (keyless — correlacionado por request_id).
+    // Publicado por: LLM Gateway.
+    // Assinado por: Agentes Rust e Observability.
+    struct CloudInferenceError {
+        string request_id;
+        long error_code;                // Código HTTP/política (403, 429, 500, 503, 504)
+        string error_kind;              // Causa tipada ("policy_denied", "rate_limited", "budget", ...)
+        string error_message;           // Mensagem sanitizada (sem segredos)
+        string provider;                // Origem ("llm-gateway", "openrouter", ...)
+        boolean retriable;
+        unsigned long long emitted_at_ns;
+    };
+
+    // Tópico LLM.ProviderStatus (keyed por gateway_id).
+    // Publicado por: LLM Gateway (heartbeat de disponibilidade e circuit breaker).
+    // Assinado por: Orchestrator, Studio, Observability.
+    struct CloudProviderStatus {
+        @key string gateway_id;
+        string provider;                // Ex.: "openrouter"
+        long slots_idle;
+        long slots_processing;
+        string circuit_state;           // "closed" | "open" | "half_open"
+        boolean ready;
+        unsigned long long updated_at_ns;
+    };
+
+};

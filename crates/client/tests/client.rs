@@ -23,6 +23,7 @@ fn constructor_without_tokio_runtime_returns_error() {
         client_id: "no-runtime".into(),
         dds_domain: DOMAIN,
         timeout_ms: 1_000,
+        event_channel_capacity: client::DEFAULT_EVENT_CHANNEL_CAPACITY,
     });
     assert!(matches!(result, Err(ClientError::RuntimeUnavailable)));
 }
@@ -56,6 +57,7 @@ async fn stress_50_concurrent_submits_um_participante() {
             client_id: "stress-client".into(),
             dds_domain: DOMAIN,
             timeout_ms: 60_000,
+            event_channel_capacity: client::DEFAULT_EVENT_CHANNEL_CAPACITY,
         })
         .unwrap(),
     );
@@ -157,6 +159,7 @@ async fn r2_shared_waitset_sob_client_submit_concorrente() {
             client_id: "r2-client".into(),
             dds_domain: R2_DOMAIN,
             timeout_ms: 60_000,
+            event_channel_capacity: client::DEFAULT_EVENT_CHANNEL_CAPACITY,
         })
         .unwrap(),
     );

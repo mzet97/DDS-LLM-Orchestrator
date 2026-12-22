@@ -1,0 +1,20 @@
+topic_caches_push_output/stream_chunks/64
+                        time:   [37.916 µs 38.358 µs 38.822 µs]
+Found 3 outliers among 100 measurements (3.00%)
+  3 (3.00%) high severe
+topic_caches_push_output/stream_chunks/512
+                        time:   [363.58 µs 374.29 µs 385.64 µs]
+topic_caches_push_output/stream_chunks/2048
+                        time:   [1.3706 ms 1.3924 ms 1.4175 ms]
+Found 13 outliers among 100 measurements (13.00%)
+  1 (1.00%) low severe
+  1 (1.00%) low mild
+  4 (4.00%) high mild
+  7 (7.00%) high severe
+
+topic_caches_upsert_and_read_task
+                        time:   [276.03 ns 279.99 ns 284.77 ns]
+Found 8 outliers among 100 measurements (8.00%)
+  5 (5.00%) high mild
+  3 (3.00%) high severe
+

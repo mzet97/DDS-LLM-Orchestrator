@@ -1,0 +1,16 @@
+   Compiling dds-contract v0.1.0 (<R>/ws-dev/crates/dds-contract)
+   Compiling dds-dataspace v0.1.0 (<R>/ws-dev/crates/dds-dataspace)
+   Compiling workflow-engine v0.1.0 (<R>/ws-dev/crates/workflow-engine)
+   Compiling agent v0.1.0 (<R>/ws-dev/crates/agent)
+    Finished `test` profile [unoptimized] target(s) in 12.91s
+     Running tests/engine_overhead.rs (<R>/target/chk/debug/deps/engine_overhead-9ca23335b2c3bc17)
+
+running 1 test
+test dds_engine_overhead_por_invocacao ... [9.3] concorrência=1: warm-up=251ms mean=0ms min=0ms p95=0ms max=0ms perdidos=0
+[9.3] concorrência=4: warm-up=251ms mean=1ms min=1ms p95=2ms max=2ms perdidos=0
+[9.3] concorrência=16: warm-up=251ms mean=1ms min=0ms p95=1ms max=1ms perdidos=0
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.29s
+
+TEST rc=0 em 15 s

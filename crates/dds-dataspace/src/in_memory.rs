@@ -51,15 +51,16 @@ use dds_contract::generated::orchestrator::{
     LLMInferenceError, LLMInferenceRequest, LLMInferenceResult, ServerStatus,
 };
 use futures_core::Stream;
+use std::collections::BTreeMap;
 use std::pin::Pin;
 use std::sync::Arc;
 use tokio::sync::broadcast;
 
 /// Cap "soft" de chaves compartilhado com o cache real (T-820-07): rejeita
-/// inserção de chave NOVA quando o mapa está no limite (`cache::
-/// MAX_TASKS_IN_CACHE`); chaves existentes sempre atualizam.
-fn accepts_key<V>(map: &DashMap<String, V>, key: &str) -> bool {
-    map.contains_key(key) || map.len() < cache::MAX_TASKS_IN_CACHE
+/// inserção de chave NOVA quando o mapa está no limite (`cap`, os limites do
+/// mock); chaves existentes sempre atualizam.
+fn accepts_key<V>(map: &DashMap<String, V>, key: &str, cap: usize) -> bool {
+    map.contains_key(key) || map.len() < cap
 }
 
 /// Cap de chunks por chave compartilhado com o cache real (T-820-07):
@@ -81,7 +82,17 @@ pub struct InMemoryDataSpace {
     // Tópicos originais
     tasks: DashMap<String, Arc<Task>>,
     agents: DashMap<String, AgentState>,
-    outputs: DashMap<String, Vec<Arc<TaskOutput>>>,
+    outputs: DashMap<String, BTreeMap<u32, Arc<TaskOutput>>>,
+    /// Contabilidade de bytes dos outputs (FIX12), espelhando o cache real.
+    output_budget: cache::OutputBudget,
+    /// Limites de capacidade (fase 914, REQ-914-02): o mesmo default do cache
+    /// real (`cache::MAX_TASKS_IN_CACHE` ou `DDS_MAX_TASKS_IN_CACHE`).
+    limits: cache::CacheLimits,
+    /// Tasks recusadas com o cache cheio só de ativas (mesma causa de
+    /// `cache::RejectReason::CacheFullActive`).
+    tasks_rejected: std::sync::atomic::AtomicU64,
+    /// Fila dos evictores sob pressão (espelho do `evict_lock` do cache real).
+    evict_lock: std::sync::Mutex<()>,
     task_tx: broadcast::Sender<Arc<Task>>,
     agent_tx: broadcast::Sender<AgentState>,
     output_tx: broadcast::Sender<Arc<TaskOutput>>,
@@ -161,6 +172,10 @@ impl InMemoryDataSpace {
             tasks: DashMap::new(),
             agents: DashMap::new(),
             outputs: DashMap::new(),
+            output_budget: cache::OutputBudget::default(),
+            limits: cache::CacheLimits::default(),
+            tasks_rejected: std::sync::atomic::AtomicU64::new(0),
+            evict_lock: std::sync::Mutex::new(()),
             task_tx,
             agent_tx,
             output_tx,
@@ -203,38 +218,142 @@ impl InMemoryDataSpace {
         }
     }
 
+    /// Limites de capacidade explícitos (testes usam capacidade pequena).
+    pub fn with_limits(mut self, limits: cache::CacheLimits) -> Self {
+        self.limits = limits;
+        self
+    }
+
+    /// Tasks recusadas com o cache cheio só de ativas (fase 914): espelho do
+    /// `tasks_rejected` do cache real.
+    pub fn tasks_rejected(&self) -> u64 {
+        self.tasks_rejected
+            .load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// Teto de chaves de tasks em vigor.
+    pub fn max_tasks(&self) -> usize {
+        self.limits.max_tasks
+    }
+
+    /// Troca o orçamento de bytes dos outputs (testes com tetos pequenos), como
+    /// `TopicCaches::set_output_budget`.
+    pub fn set_output_budget(&mut self, budget: cache::OutputBudget) {
+        self.output_budget = budget;
+    }
+
+    /// Bytes contabilizados no cache de outputs — mesma conta do cache real.
+    pub fn output_bytes(&self) -> u64 {
+        self.output_budget.total()
+    }
+
+    /// Bytes contabilizados de uma task.
+    pub fn output_bytes_of(&self, task_id: &str) -> usize {
+        self.output_budget.of(task_id)
+    }
+
+    /// Remove os dados derivados de uma task que saiu do mapa principal.
+    fn remove_task_data(&self, id: &str) {
+        self.outputs.remove(id);
+        self.output_budget.remove_key(id);
+        // LLM results/requests/errors keyed by request_id, not task_id.
+        // They share the same UUID in the current codebase (idem cache.rs).
+        self.llm_results.remove(id);
+        self.llm_requests.remove(id);
+        self.llm_errors.remove(id);
+        self.context_updates.remove(id);
+        self.execution_traces.remove(id);
+        self.security_updates.remove(id);
+    }
+
     /// Espelho de `cache::TopicCaches::evict_terminal_tasks` (T-820-07):
     /// remove tasks terminais (DONE/FAILED) completadas há mais de `max_age`
     /// e os dados derivados delas — usado sob pressão do cap, antes de
-    /// rejeitar, exatamente como o cache real.
+    /// rejeitar, exatamente como o cache real. A condição é reavaliada na
+    /// própria remoção (fase 914): tentativa nova que chegue entre a varredura
+    /// e a remoção fica.
     fn evict_terminal_tasks(&self, max_age: std::time::Duration) {
         let now_ns = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap_or_default()
             .as_nanos() as u64;
         let max_age_ns = max_age.as_nanos() as u64;
-        let terminal_ids: Vec<String> = self
+        let expired = |t: &Task| {
+            orch_common::TaskStatus::is_terminal_i32(t.status)
+                && t.completed_at_ns > 0
+                && now_ns.saturating_sub(t.completed_at_ns) > max_age_ns
+        };
+        let ids: Vec<String> = self
             .tasks
             .iter()
-            .filter(|t| {
-                orch_common::TaskStatus::is_terminal_i32(t.status)
-                    && t.completed_at_ns > 0
-                    && now_ns.saturating_sub(t.completed_at_ns) > max_age_ns
-            })
-            .map(|t| t.task_id.clone())
+            .filter(|e| expired(e.value().as_ref()))
+            .map(|e| e.key().clone())
             .collect();
-        for id in &terminal_ids {
-            self.tasks.remove(id);
-            self.outputs.remove(id);
-            // LLM results/requests/errors keyed by request_id, not task_id.
-            // They share the same UUID in the current codebase (idem cache.rs).
-            self.llm_results.remove(id);
-            self.llm_requests.remove(id);
-            self.llm_errors.remove(id);
-            self.context_updates.remove(id);
-            self.execution_traces.remove(id);
-            self.security_updates.remove(id);
+        for id in &ids {
+            if self
+                .tasks
+                .remove_if(id, |_, t| expired(t.as_ref()))
+                .is_some()
+            {
+                self.remove_task_data(id);
+            }
         }
+    }
+
+    /// Espelho de `cache::TopicCaches::make_room` (fase 914): abre vaga com
+    /// os evictores em fila — quem esperou reaproveita a vaga do outro.
+    fn make_room(&self) -> bool {
+        let _evictors = self
+            .evict_lock
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let cap = self.limits.max_tasks;
+        if self.tasks.len() < cap {
+            return true;
+        }
+        self.evict_terminal_tasks(cache::TERMINAL_TTL_UNDER_PRESSURE);
+        if self.tasks.len() < cap {
+            return true;
+        }
+        for _ in 0..cache::EVICT_RETRIES {
+            let Some(candidate) = cache::oldest_terminal_in(&self.tasks) else {
+                return false;
+            };
+            if cache::remove_terminal_if_unchanged_in(&self.tasks, &candidate) {
+                self.remove_task_data(&candidate.task_id);
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Espelho de `cache::TopicCaches::make_room_outputs` (T-914-08b): abre
+    /// vaga no cache de outputs com os evictores em fila — sai primeiro a chave
+    /// de tarefa que já não está no mapa de tasks, depois a da terminal mais
+    /// antiga. De tarefa ativa, nunca: aí o bloco novo é recusado.
+    fn make_room_outputs(&self) -> bool {
+        let _evictors = self
+            .evict_lock
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if self.outputs.len() < self.limits.max_tasks {
+            return true;
+        }
+        for _ in 0..cache::EVICT_RETRIES {
+            let Some(victim) = cache::next_output_victim_in(&self.outputs, &self.tasks) else {
+                return false;
+            };
+            if !cache::remove_output_victim_in(&self.outputs, &self.tasks, &victim) {
+                continue;
+            }
+            let id = match &victim {
+                cache::OutputVictim::Absent(id) => id,
+                cache::OutputVictim::Terminal(key) => &key.task_id,
+            };
+            self.output_budget.remove_key(id);
+            return true;
+        }
+        false
     }
 }
 
@@ -275,12 +394,15 @@ impl DataSpaceApi for InMemoryDataSpace {
     /// módulo para as demais divergências).
     async fn write_task(&self, task: Task) -> Result<(), DataSpaceError> {
         let arc = Arc::new(task);
-        // Cap soft com eviction de terminais (espelha `cache::upsert_task`).
-        if !self.tasks.contains_key(&arc.task_id) && self.tasks.len() >= cache::MAX_TASKS_IN_CACHE {
-            self.evict_terminal_tasks(cache::TERMINAL_TTL_UNDER_PRESSURE);
-            if self.tasks.len() >= cache::MAX_TASKS_IN_CACHE {
-                return Ok(()); // rejeitada: sem insert, sem broadcast
-            }
+        // Cap soft com eviction de terminais, em duas passadas (espelha
+        // `cache::upsert_task`; fase 914): terminais além da retirada de 30 s
+        // e, se ainda cheio, a terminal mais antiga. Só com tudo ativo há
+        // recusa — tipada e contada como no cache real.
+        let cap = self.limits.max_tasks;
+        if !self.tasks.contains_key(&arc.task_id) && self.tasks.len() >= cap && !self.make_room() {
+            self.tasks_rejected
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            return Ok(()); // recusada (`CacheFullActive`): sem insert, sem broadcast
         }
         // Filtro de regressão de status (espelha `cache::supersedes`).
         match self.tasks.entry(arc.task_id.clone()) {
@@ -325,7 +447,7 @@ impl DataSpaceApi for InMemoryDataSpace {
 
     async fn write_agent_state(&self, state: AgentState) -> Result<(), DataSpaceError> {
         // T-820-07: cap espelhado do cache real (rejeita chave nova quando cheio).
-        if accepts_key(&self.agents, &state.agent_id) {
+        if accepts_key(&self.agents, &state.agent_id, self.limits.max_tasks) {
             self.agents.insert(state.agent_id.clone(), state.clone());
             let _ = self.agent_tx.send(state);
         }
@@ -346,18 +468,42 @@ impl DataSpaceApi for InMemoryDataSpace {
 
     async fn write_task_output(&self, output: TaskOutput) -> Result<(), DataSpaceError> {
         let arc = Arc::new(output);
-        // T-820-07: dedup por `(task_id, seq_num)` + cap por chave — espelha
-        // `cache::push_output`. Amostra rejeitada pelo cap não é entregue
-        // (a stream real só entrega aceita).
-        if accepts_key(&self.outputs, &arc.task_id) {
-            let mut entry = self.outputs.entry(arc.task_id.clone()).or_default();
-            if let Some(existing) = entry.iter_mut().find(|o| o.seq_num == arc.seq_num) {
-                if arc.emitted_at_ns >= existing.emitted_at_ns {
-                    *existing = arc.clone();
-                }
+        // T-820-07 / T-914-07: dedup por `(task_id, seq_num)`, cap por chave e
+        // tetos de bytes pelos mesmos passos de `cache::push_output`. Amostra
+        // rejeitada não é inserida nem entregue (a stream real só entrega a
+        // aceita) e o primeiro chunk recusado não ocupa vaga no cap.
+        let chunk_bytes = cache::output_chunk_bytes(&arc);
+        let aceito = if let Some(mut entry) = self.outputs.get_mut(&arc.task_id) {
+            cache::push_chunk(&mut entry, &arc, chunk_bytes, &self.output_budget)
+        } else {
+            // No teto de chaves, abre vaga antes de recusar (T-914-08b).
+            if !accepts_key(&self.outputs, &arc.task_id, self.limits.max_tasks)
+                && !self.make_room_outputs()
+            {
+                false
             } else {
-                push_capped(&mut entry, arc.clone());
+                match self.outputs.entry(arc.task_id.clone()) {
+                    // Outra thread inseriu a chave entre o `get_mut` e o `entry`.
+                    Entry::Occupied(mut occupied) => cache::push_chunk(
+                        occupied.get_mut(),
+                        &arc,
+                        chunk_bytes,
+                        &self.output_budget,
+                    ),
+                    Entry::Vacant(vacant) => {
+                        if !self.output_budget.reserve(&arc.task_id, chunk_bytes) {
+                            false
+                        } else {
+                            let mut chunks: BTreeMap<u32, Arc<TaskOutput>> = BTreeMap::new();
+                            chunks.insert(arc.seq_num, Arc::clone(&arc));
+                            vacant.insert(chunks);
+                            true
+                        }
+                    }
+                }
             }
+        };
+        if aceito {
             let _ = self.output_tx.send(arc);
         }
         Ok(())
@@ -370,7 +516,7 @@ impl DataSpaceApi for InMemoryDataSpace {
         Ok(self
             .outputs
             .get(task_id)
-            .map(|o| o.clone())
+            .map(|o| o.values().cloned().collect())
             .unwrap_or_default())
     }
 
@@ -380,7 +526,7 @@ impl DataSpaceApi for InMemoryDataSpace {
         // T-820-07: cap espelhado do cache real.
         let key = (metric.metric_name.clone(), metric.component_id.clone());
         if self.system_metrics.contains_key(&key)
-            || self.system_metrics.len() < cache::MAX_TASKS_IN_CACHE
+            || self.system_metrics.len() < self.limits.max_tasks
         {
             self.system_metrics.insert(key, metric.clone());
             let _ = self.system_metric_tx.send(metric);
@@ -402,7 +548,11 @@ impl DataSpaceApi for InMemoryDataSpace {
     impl_subscribe!(subscribe_system_metrics, system_metric_tx, SystemMetric);
 
     async fn write_server_status(&self, status: ServerStatus) -> Result<(), DataSpaceError> {
-        if accepts_key(&self.server_status, &status.server_id) {
+        if accepts_key(
+            &self.server_status,
+            &status.server_id,
+            self.limits.max_tasks,
+        ) {
             self.server_status
                 .insert(status.server_id.clone(), status.clone());
             let _ = self.server_status_tx.send(status);
@@ -425,7 +575,7 @@ impl DataSpaceApi for InMemoryDataSpace {
     // === LLM ===
 
     async fn write_llm_request(&self, req: LLMInferenceRequest) -> Result<(), DataSpaceError> {
-        if accepts_key(&self.llm_requests, &req.request_id) {
+        if accepts_key(&self.llm_requests, &req.request_id, self.limits.max_tasks) {
             self.llm_requests
                 .insert(req.request_id.clone(), req.clone());
             let _ = self.llm_request_tx.send(req);
@@ -434,7 +584,7 @@ impl DataSpaceApi for InMemoryDataSpace {
     }
 
     async fn write_llm_result(&self, result: LLMInferenceResult) -> Result<(), DataSpaceError> {
-        if accepts_key(&self.llm_results, &result.request_id) {
+        if accepts_key(&self.llm_results, &result.request_id, self.limits.max_tasks) {
             let mut entry = self
                 .llm_results
                 .entry(result.request_id.clone())
@@ -446,7 +596,7 @@ impl DataSpaceApi for InMemoryDataSpace {
     }
 
     async fn write_llm_error(&self, error: LLMInferenceError) -> Result<(), DataSpaceError> {
-        if accepts_key(&self.llm_errors, &error.request_id) {
+        if accepts_key(&self.llm_errors, &error.request_id, self.limits.max_tasks) {
             self.llm_errors
                 .insert(error.request_id.clone(), error.clone());
             let _ = self.llm_error_tx.send(error);
@@ -461,7 +611,11 @@ impl DataSpaceApi for InMemoryDataSpace {
     // === Context ===
 
     async fn write_context_snapshot(&self, snap: ContextSnapshot) -> Result<(), DataSpaceError> {
-        if accepts_key(&self.context_snapshots, &snap.context_id) {
+        if accepts_key(
+            &self.context_snapshots,
+            &snap.context_id,
+            self.limits.max_tasks,
+        ) {
             self.context_snapshots
                 .insert(snap.context_id.clone(), snap.clone());
             let _ = self.context_snapshot_tx.send(snap);
@@ -470,7 +624,11 @@ impl DataSpaceApi for InMemoryDataSpace {
     }
 
     async fn write_context_update(&self, update: ContextUpdate) -> Result<(), DataSpaceError> {
-        if accepts_key(&self.context_updates, &update.context_id) {
+        if accepts_key(
+            &self.context_updates,
+            &update.context_id,
+            self.limits.max_tasks,
+        ) {
             let mut entry = self
                 .context_updates
                 .entry(update.context_id.clone())
@@ -493,7 +651,7 @@ impl DataSpaceApi for InMemoryDataSpace {
     // === ToolCall ===
 
     async fn write_tool_call(&self, call: ToolCallRequest) -> Result<(), DataSpaceError> {
-        if accepts_key(&self.tool_calls, &call.call_id) {
+        if accepts_key(&self.tool_calls, &call.call_id, self.limits.max_tasks) {
             self.tool_calls.insert(call.call_id.clone(), call.clone());
             let _ = self.tool_call_tx.send(call);
         }
@@ -524,7 +682,11 @@ impl DataSpaceApi for InMemoryDataSpace {
         &self,
         event: ExecutionTraceEvent,
     ) -> Result<(), DataSpaceError> {
-        if accepts_key(&self.execution_traces, &event.trace_id) {
+        if accepts_key(
+            &self.execution_traces,
+            &event.trace_id,
+            self.limits.max_tasks,
+        ) {
             let mut entry = self
                 .execution_traces
                 .entry(event.trace_id.clone())
@@ -547,7 +709,11 @@ impl DataSpaceApi for InMemoryDataSpace {
         &self,
         snap: SecurityPolicySnapshot,
     ) -> Result<(), DataSpaceError> {
-        if accepts_key(&self.security_snapshots, &snap.policy_id) {
+        if accepts_key(
+            &self.security_snapshots,
+            &snap.policy_id,
+            self.limits.max_tasks,
+        ) {
             self.security_snapshots
                 .insert(snap.policy_id.clone(), snap.clone());
             let _ = self.security_snapshot_tx.send(snap);
@@ -559,7 +725,11 @@ impl DataSpaceApi for InMemoryDataSpace {
         &self,
         update: SecurityPolicyUpdate,
     ) -> Result<(), DataSpaceError> {
-        if accepts_key(&self.security_updates, &update.policy_id) {
+        if accepts_key(
+            &self.security_updates,
+            &update.policy_id,
+            self.limits.max_tasks,
+        ) {
             let mut entry = self
                 .security_updates
                 .entry(update.policy_id.clone())
@@ -584,7 +754,11 @@ impl DataSpaceApi for InMemoryDataSpace {
     // === QoS ===
 
     async fn write_qos_routing(&self, profile: QoSRoutingProfile) -> Result<(), DataSpaceError> {
-        if accepts_key(&self.qos_routing, &profile.profile_id) {
+        if accepts_key(
+            &self.qos_routing,
+            &profile.profile_id,
+            self.limits.max_tasks,
+        ) {
             self.qos_routing
                 .insert(profile.profile_id.clone(), profile.clone());
             let _ = self.qos_routing_tx.send(profile);
@@ -593,7 +767,7 @@ impl DataSpaceApi for InMemoryDataSpace {
     }
 
     async fn write_qos_metric(&self, metric: QoSMetric) -> Result<(), DataSpaceError> {
-        if accepts_key(&self.qos_metrics, &metric.metric_id) {
+        if accepts_key(&self.qos_metrics, &metric.metric_id, self.limits.max_tasks) {
             self.qos_metrics
                 .insert(metric.metric_id.clone(), metric.clone());
             let _ = self.qos_metric_tx.send(metric);
@@ -602,7 +776,11 @@ impl DataSpaceApi for InMemoryDataSpace {
     }
 
     async fn write_qos_violation(&self, violation: QoSViolation) -> Result<(), DataSpaceError> {
-        if accepts_key(&self.qos_violations, &violation.violation_id) {
+        if accepts_key(
+            &self.qos_violations,
+            &violation.violation_id,
+            self.limits.max_tasks,
+        ) {
             self.qos_violations
                 .insert(violation.violation_id.clone(), violation.clone());
             let _ = self.qos_violation_tx.send(violation);
@@ -611,7 +789,11 @@ impl DataSpaceApi for InMemoryDataSpace {
     }
 
     async fn write_discovery_event(&self, event: DiscoveryEvent) -> Result<(), DataSpaceError> {
-        if accepts_key(&self.discovery_events, &event.event_id) {
+        if accepts_key(
+            &self.discovery_events,
+            &event.event_id,
+            self.limits.max_tasks,
+        ) {
             self.discovery_events
                 .insert(event.event_id.clone(), event.clone());
             let _ = self.discovery_event_tx.send(event);
@@ -758,6 +940,117 @@ mod tests {
         assert!(ds.read_task("pos-eviction").await.unwrap().is_some());
     }
 
+    fn now_ns() -> u64 {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos() as u64
+    }
+
+    /// Fase 914 (REQ-914-02), espelho do cache real: com o cache no teto e
+    /// terminais RECENTES (menos de 30 s), a task nova entra e sai a terminal
+    /// mais antiga — antes, só a primeira passada existia e a task era recusada.
+    #[tokio::test]
+    async fn write_task_sob_pressao_sai_a_terminal_mais_antiga_recente() {
+        let ds = InMemoryDataSpace::new().with_limits(cache::CacheLimits { max_tasks: 4 });
+        let now = now_ns();
+        for id in ["a", "b"] {
+            ds.write_task(task_with_status(id, 0)).await.unwrap();
+        }
+        let mut velha = task_with_status("velha", 3);
+        velha.completed_at_ns = now - 10_000_000;
+        ds.write_task(velha).await.unwrap();
+        let mut nova = task_with_status("nova", 3);
+        nova.completed_at_ns = now;
+        ds.write_task(nova).await.unwrap();
+        assert_eq!(ds.tasks.len(), 4);
+
+        ds.write_task(task_with_status("recem-chegada", 0))
+            .await
+            .unwrap();
+        assert!(
+            ds.read_task("recem-chegada").await.unwrap().is_some(),
+            "a task nova tem de entrar"
+        );
+        assert!(
+            ds.read_task("velha").await.unwrap().is_none(),
+            "sai a terminal mais antiga"
+        );
+        assert!(
+            ds.read_task("nova").await.unwrap().is_some(),
+            "a mais recente fica"
+        );
+        for id in ["a", "b"] {
+            assert!(
+                ds.read_task(id).await.unwrap().is_some(),
+                "ativa {id} não pode sair"
+            );
+        }
+        assert_eq!(ds.tasks.len(), 4);
+        assert_eq!(ds.tasks_rejected(), 0);
+    }
+
+    /// Fase 914: com o cache todo ativo, a recusa é contada e a amostra não é
+    /// transmitida aos assinantes.
+    #[tokio::test]
+    async fn write_task_so_com_ativas_recusa_conta_e_nao_transmite() {
+        let ds = InMemoryDataSpace::new().with_limits(cache::CacheLimits { max_tasks: 2 });
+        let mut rx = ds.subscribe_tasks();
+        for id in ["a", "b"] {
+            ds.write_task(task_with_status(id, 0)).await.unwrap();
+        }
+        // Esvazia o que foi transmitido até aqui (as duas ativas).
+        while let Ok(Some(_)) = tokio::time::timeout(
+            std::time::Duration::from_millis(200),
+            futures::StreamExt::next(&mut rx),
+        )
+        .await
+        {}
+        ds.write_task(task_with_status("alem", 0)).await.unwrap();
+        assert!(ds.read_task("alem").await.unwrap().is_none());
+        assert_eq!(ds.tasks.len(), 2);
+        assert_eq!(ds.tasks_rejected(), 1);
+        assert!(
+            tokio::time::timeout(
+                std::time::Duration::from_millis(200),
+                futures::StreamExt::next(&mut rx)
+            )
+            .await
+            .is_err(),
+            "amostra recusada não pode ser transmitida"
+        );
+        for id in ["a", "b"] {
+            assert!(
+                ds.read_task(id).await.unwrap().is_some(),
+                "ativa {id} não pode sair"
+            );
+        }
+    }
+
+    /// Fase 914: fluxo contínuo de 5.000 IDs (cada um nasce e termina) num
+    /// mock com teto pequeno — nada recusado, teto respeitado.
+    #[tokio::test]
+    async fn write_task_fluxo_continuo_nao_recusa_e_fica_no_teto() {
+        const CAP: usize = 64;
+        let ds = InMemoryDataSpace::new().with_limits(cache::CacheLimits { max_tasks: CAP });
+        let now = now_ns();
+        for i in 0..5_000u64 {
+            let id = format!("fluxo-{i}");
+            ds.write_task(task_with_status(&id, 0)).await.unwrap();
+            assert!(
+                ds.read_task(&id).await.unwrap().is_some(),
+                "{id} recusada no fluxo"
+            );
+            let mut done = task_with_status(&id, 3);
+            done.completed_at_ns = now + i;
+            ds.write_task(done).await.unwrap();
+        }
+        assert_eq!(ds.tasks_rejected(), 0);
+        assert_eq!(ds.tasks.len(), CAP);
+        assert!(ds.read_task("fluxo-0").await.unwrap().is_none());
+        assert!(ds.read_task("fluxo-4999").await.unwrap().is_some());
+    }
+
     /// T-820-07 (c): dedup de outputs por `(task_id, seq_num)` e cap de
     /// chunks por chave, espelhando `cache::push_output`.
     #[tokio::test]
@@ -795,5 +1088,147 @@ mod tests {
         let capped = ds.read_task_outputs("cap").await.unwrap();
         assert_eq!(capped.len(), cache::MAX_CHUNKS_PER_KEY);
         assert_eq!(capped[0].seq_num, 10, "o mais antigo é descartado");
+    }
+    fn chunk(task: &str, seq: u32, emitido: u64, content: &str) -> TaskOutput {
+        TaskOutput {
+            task_id: task.into(),
+            seq_num: seq,
+            emitted_at_ns: emitido,
+            content: content.into(),
+            agent_id: "a".into(),
+            ..TaskOutput::default()
+        }
+    }
+
+    fn retrato(saidas: &[Arc<TaskOutput>]) -> Vec<(u32, String, u64)> {
+        saidas
+            .iter()
+            .map(|o| (o.seq_num, o.content.clone(), o.emitted_at_ns))
+            .collect()
+    }
+
+    /// T-914-07: com tetos de bytes pequenos, o mock e o cache real decidem
+    /// igual amostra a amostra e ficam com a mesma coisa guardada — inclusive a
+    /// troca do mesmo `seq_num`, o chunk recusado que não ocupa vaga e a
+    /// reentrega atrasada.
+    #[tokio::test]
+    async fn outputs_do_mock_espelham_o_cache_real_com_tetos_de_bytes() {
+        use crate::api::DataSpaceApi;
+        use futures::StreamExt;
+
+        let mut real = cache::TopicCaches::new();
+        real.set_output_budget(cache::OutputBudget::with_caps(100, 150));
+        let mut mock = InMemoryDataSpace::new();
+        mock.set_output_budget(cache::OutputBudget::with_caps(100, 150));
+        let mut entregas = mock.subscribe_task_outputs();
+        // Custo fixo de "tN" + "a" + 32 = 35 bytes; o conteúdo fecha a conta.
+        let amostras = [
+            chunk("t1", 0, 10, &"x".repeat(20)),  // 55: entra
+            chunk("t1", 1, 11, &"x".repeat(20)),  // 55: 110 > 100 por chave: recusado
+            chunk("t1", 0, 12, &"x".repeat(5)),   // 40: troca líquida de 55 para 40: entra
+            chunk("t1", 1, 13, &"x".repeat(20)),  // 55: 40 + 55 = 95: entra agora
+            chunk("t2", 0, 14, &"x".repeat(100)), // 135 > 100 por chave: recusado
+            chunk("t2", 0, 15, &"x".repeat(50)),  // 85: 95 + 85 = 180 > 150: recusado
+            chunk("t1", 0, 9, "x"),               // atrasada (36 bytes): fica a que está
+            chunk("t2", 0, 16, &"x".repeat(10)),  // 45: 95 + 45 = 140: entra
+        ];
+        for o in amostras {
+            let (_, real_ok) = real.push_output(o.clone());
+            mock.write_task_output(o.clone()).await.unwrap();
+            let entregue = matches!(
+                tokio::time::timeout(std::time::Duration::from_millis(100), entregas.next()).await,
+                Ok(Some(_))
+            );
+            assert_eq!(
+                real_ok, entregue,
+                "seq {} de {} (emitido em {})",
+                o.seq_num, o.task_id, o.emitted_at_ns
+            );
+            for task in ["t1", "t2"] {
+                let do_real = retrato(&real.outputs_of(task));
+                let do_mock = retrato(&mock.read_task_outputs(task).await.unwrap());
+                assert_eq!(do_real, do_mock, "saídas de {task} após a última amostra");
+                assert_eq!(
+                    real.output_bytes_of(task),
+                    mock.output_bytes_of(task),
+                    "bytes de {task}"
+                );
+            }
+            assert_eq!(real.output_bytes(), mock.output_bytes(), "total de bytes");
+        }
+        // Estado final conferido amostra a amostra; os números fecham à mão:
+        assert_eq!(real.output_bytes_of("t1"), 95);
+        assert_eq!(real.output_bytes_of("t2"), 45);
+    }
+
+    /// T-914-08b: no teto de chaves do cache de outputs, o mock e o cache real
+    /// decidem igual. O bloco atrasado de uma tarefa que já saiu do mapa de
+    /// tasks nasce de novo como resíduo e é ele que sai para a saída de tarefa
+    /// nova entrar — não a saída das terminais que ainda estão no cache.
+    #[tokio::test]
+    async fn outputs_do_mock_espelham_o_cache_real_no_teto_de_chaves() {
+        use crate::api::DataSpaceApi;
+
+        const CAP: usize = 3;
+        let mut real = cache::TopicCaches::new();
+        real.set_limits(cache::CacheLimits { max_tasks: CAP });
+        let mock = InMemoryDataSpace::new().with_limits(cache::CacheLimits { max_tasks: CAP });
+        let now = now_ns();
+
+        // Três tarefas terminais, cada uma com a saída: os dois caches no teto.
+        for i in 1..=CAP as u64 {
+            let id = format!("t{i}");
+            let mut done = task_with_status(&id, 3);
+            done.completed_at_ns = now + i;
+            assert!(real.upsert_task(done.clone()).is_accepted());
+            mock.write_task(done).await.unwrap();
+            assert!(real.push_output(chunk(&id, 0, i, "x")).1);
+            mock.write_task_output(chunk(&id, 0, i, "x")).await.unwrap();
+        }
+        // A quarta tarefa tira a mais antiga (t1) do mapa de tasks — e a saída dela.
+        let mut done = task_with_status("t4", 3);
+        done.completed_at_ns = now + 4;
+        assert!(real.upsert_task(done.clone()).is_accepted());
+        mock.write_task(done).await.unwrap();
+        assert!(real.read_task("t1").is_none());
+        assert!(mock.read_task("t1").await.unwrap().is_none());
+
+        // Bloco atrasado de t1: nasce de novo como resíduo e o cache de outputs
+        // volta ao teto.
+        assert!(real.push_output(chunk("t1", 1, 5, "x")).1);
+        mock.write_task_output(chunk("t1", 1, 5, "x"))
+            .await
+            .unwrap();
+
+        // A saída da tarefa nova entra: sai o resíduo.
+        assert!(
+            real.push_output(chunk("t4", 0, 6, "x")).1,
+            "bloco de tarefa nova recusado com resíduo para sair (cache real)"
+        );
+        mock.write_task_output(chunk("t4", 0, 6, "x"))
+            .await
+            .unwrap();
+        assert_eq!(
+            mock.read_task_outputs("t4").await.unwrap().len(),
+            1,
+            "bloco de tarefa nova recusado com resíduo para sair (mock)"
+        );
+
+        assert_eq!(real.output_cache_stats().outputs_len, CAP);
+        assert_eq!(mock.outputs.len(), CAP);
+        for id in ["t1", "t2", "t3", "t4"] {
+            assert_eq!(
+                real.outputs_of(id).len(),
+                mock.read_task_outputs(id).await.unwrap().len(),
+                "saídas de {id}"
+            );
+        }
+        assert_eq!(real.outputs_of("t1").len(), 0, "saiu o resíduo de t1");
+        for id in ["t2", "t3", "t4"] {
+            assert_eq!(real.outputs_of(id).len(), 1, "{id} fica");
+        }
+        assert_eq!(real.output_bytes_of("t1"), 0);
+        assert_eq!(mock.output_bytes_of("t1"), 0);
+        assert_eq!(real.output_bytes(), mock.output_bytes(), "total de bytes");
     }
 }

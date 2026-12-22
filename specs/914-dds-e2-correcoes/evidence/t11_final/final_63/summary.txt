@@ -1,0 +1,13 @@
+STEP 01_cache_adm: rc=0 em 32s
+STEP 02_output_flow: rc=0 em 13s
+STEP 03_reaper: rc=0 em 152s
+STEP 04_claim_phases: rc=0 em 15s
+STEP 05_instr_t06: rc=0 em 8s
+STEP 06_dds_loopback: rc=0 em 57s
+STEP 07_qos_burst: rc=0 em 43s
+STEP 08_sec_dds-contract: rc=0 em 85s
+STEP 08_sec_dds-dataspace: rc=0 em 7s
+STEP 08_sec_agent: rc=0 em 9s
+STEP 08_sec_orchestrator: rc=0 em 9s
+STEP 08_sec_llm-gateway: rc=0 em 6s
+STEP 09_build_studio_rel: rc=0 em 143s

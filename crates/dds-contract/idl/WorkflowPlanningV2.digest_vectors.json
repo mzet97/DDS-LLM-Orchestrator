@@ -1,0 +1,828 @@
+{
+ "fixture_version": 1,
+ "task": "FD-F1",
+ "encoding": "preimage documental (nao e CDR): campos na ordem declarada excluindo o proprio campo hash; string=u32 BE len + UTF-8; inteiros na largura IDL BE; bool=u8; double=IEEE-754 BE com -0 normalizado; seq=u32 count + elementos; struct recursiva.",
+ "vectors": [
+  {
+   "id": "prim-string",
+   "desc": "primitivo string",
+   "value": {
+    "t": "string",
+    "v": "luna"
+   },
+   "skip_field": null,
+   "preimage_hex": "000000046c756e61",
+   "sha256": "68d4ee16229f8eff6b0b60ead0fc4d18b23f98ef001658af8c8c08a2687c50b0"
+  },
+  {
+   "id": "prim-u16",
+   "desc": "primitivo u16",
+   "value": {
+    "t": "u16",
+    "v": 1
+   },
+   "skip_field": null,
+   "preimage_hex": "0001",
+   "sha256": "b413f47d13ee2fe6c845b2ee141af81de858df4ec549a58b7970bb96645bc8d2"
+  },
+  {
+   "id": "prim-u32",
+   "desc": "primitivo u32",
+   "value": {
+    "t": "u32",
+    "v": 8192
+   },
+   "skip_field": null,
+   "preimage_hex": "00002000",
+   "sha256": "4383af4fd372332676db3e050000c22438deb3f8352a00aa8c8d652b7298d96f"
+  },
+  {
+   "id": "prim-u64",
+   "desc": "primitivo u64",
+   "value": {
+    "t": "u64",
+    "v": 1760000000000000001
+   },
+   "skip_field": null,
+   "preimage_hex": "186cc6acd4b00001",
+   "sha256": "3d682d00beb4d11a2a21354873871523ad3e2cb7a109745b3f735f9cdf3b3352"
+  },
+  {
+   "id": "prim-i32",
+   "desc": "primitivo i32",
+   "value": {
+    "t": "i32",
+    "v": -10
+   },
+   "skip_field": null,
+   "preimage_hex": "fffffff6",
+   "sha256": "77899c2dafb21e05afbca6add33a590ac3469d26c65662e997c927616d17f593"
+  },
+  {
+   "id": "prim-bool",
+   "desc": "primitivo bool",
+   "value": {
+    "t": "bool",
+    "v": true
+   },
+   "skip_field": null,
+   "preimage_hex": "01",
+   "sha256": "4bf5122f344554c53bde2ebb8cd2b7e3d1600ad631c385a5d7cce23c7785459a"
+  },
+  {
+   "id": "struct-RequestedStep",
+   "desc": "struct RequestedStep completa",
+   "value": {
+    "t": "struct",
+    "struct": "RequestedStep",
+    "v": {
+     "node_id": {
+      "t": "string",
+      "v": "v2-node_id"
+     },
+     "goal": {
+      "t": "string",
+      "v": "v2-goal"
+     },
+     "depends_on": {
+      "t": "seq",
+      "v": [
+       {
+        "t": "string",
+        "v": "v2-depends_on_0"
+       },
+       {
+        "t": "string",
+        "v": "v2-depends_on_1"
+       }
+      ]
+     },
+     "qos_override": {
+      "t": "i32",
+      "v": 2
+     },
+     "output_type": {
+      "t": "i32",
+      "v": 2
+     }
+    }
+   },
+   "skip_field": null,
+   "preimage_hex": "0000000a76322d6e6f64655f69640000000776322d676f616c000000020000000f76322d646570656e64735f6f6e5f300000000f76322d646570656e64735f6f6e5f310000000200000002",
+   "sha256": "43f04154f338251378d7585620ddc7bcc0f97b69a3d877e80d6c52a1482668ef"
+  },
+  {
+   "id": "struct-Attachment",
+   "desc": "struct Attachment completa",
+   "value": {
+    "t": "struct",
+    "struct": "Attachment",
+    "v": {
+     "artifact_ref": {
+      "t": "string",
+      "v": "v2-artifact_ref"
+     },
+     "sha256": {
+      "t": "string",
+      "v": "v2-sha256"
+     },
+     "media_type": {
+      "t": "string",
+      "v": "v2-media_type"
+     }
+    }
+   },
+   "skip_field": null,
+   "preimage_hex": "0000000f76322d61727469666163745f7265660000000976322d7368613235360000000d76322d6d656469615f74797065",
+   "sha256": "d34b47d617b166d28e431c2a1a9a265dbecaf23a9c3d7ff5c52f622c099fa2af"
+  },
+  {
+   "id": "struct-PlanInputRef",
+   "desc": "struct PlanInputRef completa",
+   "value": {
+    "t": "struct",
+    "struct": "PlanInputRef",
+    "v": {
+     "name": {
+      "t": "string",
+      "v": "v2-name"
+     },
+     "source": {
+      "t": "i32",
+      "v": 2
+     },
+     "node_id": {
+      "t": "string",
+      "v": "v2-node_id"
+     },
+     "output_key": {
+      "t": "string",
+      "v": "v2-output_key"
+     }
+    }
+   },
+   "skip_field": null,
+   "preimage_hex": "0000000776322d6e616d65000000020000000a76322d6e6f64655f69640000000d76322d6f75747075745f6b6579",
+   "sha256": "ad2b7c3a700ed9583cc5e4ca1497c6cd4eb568bd04f29230adb6df939065c78c"
+  },
+  {
+   "id": "struct-PlanOutputDecl",
+   "desc": "struct PlanOutputDecl completa",
+   "value": {
+    "t": "struct",
+    "struct": "PlanOutputDecl",
+    "v": {
+     "key": {
+      "t": "string",
+      "v": "v2-key"
+     },
+     "output_type": {
+      "t": "i32",
+      "v": 2
+     }
+    }
+   },
+   "skip_field": null,
+   "preimage_hex": "0000000676322d6b657900000002",
+   "sha256": "7423dca0edbc660900c9ce71883f7ea56f73f4d296eb6cd04c39bdbf8e87db2d"
+  },
+  {
+   "id": "struct-PlanNodeMeta",
+   "desc": "struct PlanNodeMeta completa",
+   "value": {
+    "t": "struct",
+    "struct": "PlanNodeMeta",
+    "v": {
+     "node_id": {
+      "t": "string",
+      "v": "v2-node_id"
+     },
+     "action": {
+      "t": "i32",
+      "v": 2
+     },
+     "effective_qos_profile": {
+      "t": "i32",
+      "v": 2
+     },
+     "endpoint_profile_id": {
+      "t": "string",
+      "v": "v2-endpoint_profile_id"
+     },
+     "approval_required": {
+      "t": "bool",
+      "v": true
+     },
+     "input_refs": {
+      "t": "seq",
+      "v": [
+       {
+        "t": "struct",
+        "struct": "PlanInputRef",
+        "v": {
+         "name": {
+          "t": "string",
+          "v": "v2-name"
+         },
+         "source": {
+          "t": "i32",
+          "v": 2
+         },
+         "node_id": {
+          "t": "string",
+          "v": "v2-node_id"
+         },
+         "output_key": {
+          "t": "string",
+          "v": "v2-output_key"
+         }
+        }
+       }
+      ]
+     },
+     "outputs": {
+      "t": "seq",
+      "v": [
+       {
+        "t": "struct",
+        "struct": "PlanOutputDecl",
+        "v": {
+         "key": {
+          "t": "string",
+          "v": "v2-key"
+         },
+         "output_type": {
+          "t": "i32",
+          "v": 2
+         }
+        }
+       }
+      ]
+     }
+    }
+   },
+   "skip_field": null,
+   "preimage_hex": "0000000a76322d6e6f64655f696400000002000000020000001676322d656e64706f696e745f70726f66696c655f696401000000010000000776322d6e616d65000000020000000a76322d6e6f64655f69640000000d76322d6f75747075745f6b6579000000010000000676322d6b657900000002",
+   "sha256": "65764677ecb60d81dab39439896b8d7e24f5dfaa5f10e3df8917fe4ea99f6a51"
+  },
+  {
+   "id": "struct-NodeResult",
+   "desc": "struct NodeResult completa",
+   "value": {
+    "t": "struct",
+    "struct": "NodeResult",
+    "v": {
+     "node_id": {
+      "t": "string",
+      "v": "v2-node_id"
+     },
+     "task_id": {
+      "t": "string",
+      "v": "v2-task_id"
+     },
+     "status": {
+      "t": "i32",
+      "v": 2
+     },
+     "result_ref": {
+      "t": "string",
+      "v": "v2-result_ref"
+     },
+     "error_code": {
+      "t": "string",
+      "v": "v2-error_code"
+     }
+    }
+   },
+   "skip_field": null,
+   "preimage_hex": "0000000a76322d6e6f64655f69640000000a76322d7461736b5f6964000000020000000d76322d726573756c745f7265660000000d76322d6572726f725f636f6465",
+   "sha256": "b310b9137da4cc7877b8db62efce14802352be60ee8d414b2c553ce6f32c34f1"
+  },
+  {
+   "id": "struct-WorkflowError",
+   "desc": "struct WorkflowError completa",
+   "value": {
+    "t": "struct",
+    "struct": "WorkflowError",
+    "v": {
+     "code": {
+      "t": "string",
+      "v": "v2-code"
+     },
+     "message": {
+      "t": "string",
+      "v": "v2-message"
+     },
+     "node_id": {
+      "t": "string",
+      "v": "v2-node_id"
+     }
+    }
+   },
+   "skip_field": null,
+   "preimage_hex": "0000000776322d636f64650000000a76322d6d6573736167650000000a76322d6e6f64655f6964",
+   "sha256": "b930af746ea2da74383127153093d305b2323269bbc161e10d6a4d211eb02994"
+  },
+  {
+   "id": "struct-WorkflowMetrics",
+   "desc": "struct WorkflowMetrics completa",
+   "value": {
+    "t": "struct",
+    "struct": "WorkflowMetrics",
+    "v": {
+     "planning_latency_ms": {
+      "t": "u32",
+      "v": 1000
+     },
+     "execution_latency_ms": {
+      "t": "u32",
+      "v": 1000
+     },
+     "api_input_tokens": {
+      "t": "u32",
+      "v": 1000
+     },
+     "api_output_tokens": {
+      "t": "u32",
+      "v": 1000
+     },
+     "api_cost_microusd": {
+      "t": "u64",
+      "v": 1760000000000000001
+     }
+    }
+   },
+   "skip_field": null,
+   "preimage_hex": "000003e8000003e8000003e8000003e8186cc6acd4b00001",
+   "sha256": "3dbf5d7219bfc990386cf5d935d7818a84fa69022cfe6be6aad799def41e2631"
+  },
+  {
+   "id": "struct-WorkflowRequest",
+   "desc": "struct WorkflowRequest completa (sem payload_hash)",
+   "value": {
+    "t": "struct",
+    "struct": "WorkflowRequest",
+    "v": {
+     "request_id": {
+      "t": "string",
+      "v": "v2-request_id"
+     },
+     "workflow_id": {
+      "t": "string",
+      "v": "v2-workflow_id"
+     },
+     "client_id": {
+      "t": "string",
+      "v": "v2-client_id"
+     },
+     "schema_version": {
+      "t": "u16",
+      "v": 1
+     },
+     "intent": {
+      "t": "string",
+      "v": "v2-intent"
+     },
+     "qos_profile": {
+      "t": "i32",
+      "v": 2
+     },
+     "mode": {
+      "t": "i32",
+      "v": 2
+     },
+     "max_parallelism": {
+      "t": "u16",
+      "v": 1
+     },
+     "deadline_ms": {
+      "t": "u32",
+      "v": 1000
+     },
+     "budget_microusd": {
+      "t": "u64",
+      "v": 1760000000000000001
+     },
+     "output_format": {
+      "t": "i32",
+      "v": 2
+     },
+     "approval": {
+      "t": "i32",
+      "v": 2
+     },
+     "privacy": {
+      "t": "i32",
+      "v": 2
+     },
+     "requested_steps": {
+      "t": "seq",
+      "v": [
+       {
+        "t": "struct",
+        "struct": "RequestedStep",
+        "v": {
+         "node_id": {
+          "t": "string",
+          "v": "v2-node_id"
+         },
+         "goal": {
+          "t": "string",
+          "v": "v2-goal"
+         },
+         "depends_on": {
+          "t": "seq",
+          "v": [
+           {
+            "t": "string",
+            "v": "v2-depends_on_0"
+           },
+           {
+            "t": "string",
+            "v": "v2-depends_on_1"
+           }
+          ]
+         },
+         "qos_override": {
+          "t": "i32",
+          "v": 2
+         },
+         "output_type": {
+          "t": "i32",
+          "v": 2
+         }
+        }
+       }
+      ]
+     },
+     "attachments": {
+      "t": "seq",
+      "v": [
+       {
+        "t": "struct",
+        "struct": "Attachment",
+        "v": {
+         "artifact_ref": {
+          "t": "string",
+          "v": "v2-artifact_ref"
+         },
+         "sha256": {
+          "t": "string",
+          "v": "v2-sha256"
+         },
+         "media_type": {
+          "t": "string",
+          "v": "v2-media_type"
+         }
+        }
+       }
+      ]
+     },
+     "policy_revision": {
+      "t": "u32",
+      "v": 1000
+     },
+     "capability_catalog_revision": {
+      "t": "u32",
+      "v": 1000
+     },
+     "created_at_ns": {
+      "t": "u64",
+      "v": 1760000000000000001
+     },
+     "payload_hash": {
+      "t": "string",
+      "v": "v2-payload_hash"
+     }
+    }
+   },
+   "skip_field": "payload_hash",
+   "preimage_hex": "0000000d76322d726571756573745f69640000000e76322d776f726b666c6f775f69640000000c76322d636c69656e745f696400010000000976322d696e74656e7400000002000000020001000003e8186cc6acd4b00001000000020000000200000002000000010000000a76322d6e6f64655f69640000000776322d676f616c000000020000000f76322d646570656e64735f6f6e5f300000000f76322d646570656e64735f6f6e5f310000000200000002000000010000000f76322d61727469666163745f7265660000000976322d7368613235360000000d76322d6d656469615f74797065000003e8000003e8186cc6acd4b00001",
+   "sha256": "f1b347c2106e3b12875ca18fe86646ce8ba9b6ae5f7fb2112c92b57c6e4a7827"
+  },
+  {
+   "id": "struct-WorkflowPlanMeta",
+   "desc": "struct WorkflowPlanMeta completa (sem plan_hash)",
+   "value": {
+    "t": "struct",
+    "struct": "WorkflowPlanMeta",
+    "v": {
+     "workflow_id": {
+      "t": "string",
+      "v": "v2-workflow_id"
+     },
+     "plan_revision": {
+      "t": "u32",
+      "v": 1000
+     },
+     "schema_version": {
+      "t": "u16",
+      "v": 1
+     },
+     "request_id": {
+      "t": "string",
+      "v": "v2-request_id"
+     },
+     "intent_revision": {
+      "t": "u32",
+      "v": 1000
+     },
+     "effective_decision_id": {
+      "t": "string",
+      "v": "v2-effective_decision_id"
+     },
+     "final_node_id": {
+      "t": "string",
+      "v": "v2-final_node_id"
+     },
+     "plan_hash": {
+      "t": "string",
+      "v": "v2-plan_hash"
+     },
+     "prompt_hash": {
+      "t": "string",
+      "v": "v2-prompt_hash"
+     },
+     "policy_hash": {
+      "t": "string",
+      "v": "v2-policy_hash"
+     },
+     "catalog_hash": {
+      "t": "string",
+      "v": "v2-catalog_hash"
+     },
+     "planner_model": {
+      "t": "string",
+      "v": "v2-planner_model"
+     },
+     "approval_state": {
+      "t": "i32",
+      "v": 2
+     },
+     "workflow_qos_profile": {
+      "t": "i32",
+      "v": 2
+     },
+     "max_parallelism": {
+      "t": "u16",
+      "v": 1
+     },
+     "nodes": {
+      "t": "seq",
+      "v": [
+       {
+        "t": "struct",
+        "struct": "PlanNodeMeta",
+        "v": {
+         "node_id": {
+          "t": "string",
+          "v": "v2-node_id"
+         },
+         "action": {
+          "t": "i32",
+          "v": 2
+         },
+         "effective_qos_profile": {
+          "t": "i32",
+          "v": 2
+         },
+         "endpoint_profile_id": {
+          "t": "string",
+          "v": "v2-endpoint_profile_id"
+         },
+         "approval_required": {
+          "t": "bool",
+          "v": true
+         },
+         "input_refs": {
+          "t": "seq",
+          "v": [
+           {
+            "t": "struct",
+            "struct": "PlanInputRef",
+            "v": {
+             "name": {
+              "t": "string",
+              "v": "v2-name"
+             },
+             "source": {
+              "t": "i32",
+              "v": 2
+             },
+             "node_id": {
+              "t": "string",
+              "v": "v2-node_id"
+             },
+             "output_key": {
+              "t": "string",
+              "v": "v2-output_key"
+             }
+            }
+           }
+          ]
+         },
+         "outputs": {
+          "t": "seq",
+          "v": [
+           {
+            "t": "struct",
+            "struct": "PlanOutputDecl",
+            "v": {
+             "key": {
+              "t": "string",
+              "v": "v2-key"
+             },
+             "output_type": {
+              "t": "i32",
+              "v": 2
+             }
+            }
+           }
+          ]
+         }
+        }
+       }
+      ]
+     },
+     "created_at_ns": {
+      "t": "u64",
+      "v": 1760000000000000001
+     }
+    }
+   },
+   "skip_field": "plan_hash",
+   "preimage_hex": "0000000e76322d776f726b666c6f775f6964000003e800010000000d76322d726571756573745f6964000003e80000001876322d6566666563746976655f6465636973696f6e5f69640000001076322d66696e616c5f6e6f64655f69640000000e76322d70726f6d70745f686173680000000e76322d706f6c6963795f686173680000000f76322d636174616c6f675f686173680000001076322d706c616e6e65725f6d6f64656c00000002000000020001000000010000000a76322d6e6f64655f696400000002000000020000001676322d656e64706f696e745f70726f66696c655f696401000000010000000776322d6e616d65000000020000000a76322d6e6f64655f69640000000d76322d6f75747075745f6b6579000000010000000676322d6b657900000002186cc6acd4b00001",
+   "sha256": "920b5638c4aff72209930fe42c8ae52392490ef629feb5091357a5fdf104f638"
+  },
+  {
+   "id": "struct-WorkflowApproval",
+   "desc": "struct WorkflowApproval completa",
+   "value": {
+    "t": "struct",
+    "struct": "WorkflowApproval",
+    "v": {
+     "workflow_id": {
+      "t": "string",
+      "v": "v2-workflow_id"
+     },
+     "plan_revision": {
+      "t": "u32",
+      "v": 1000
+     },
+     "schema_version": {
+      "t": "u16",
+      "v": 1
+     },
+     "approved_by": {
+      "t": "string",
+      "v": "v2-approved_by"
+     },
+     "decision": {
+      "t": "i32",
+      "v": 2
+     },
+     "reason": {
+      "t": "string",
+      "v": "v2-reason"
+     },
+     "created_at_ns": {
+      "t": "u64",
+      "v": 1760000000000000001
+     }
+    }
+   },
+   "skip_field": null,
+   "preimage_hex": "0000000e76322d776f726b666c6f775f6964000003e800010000000e76322d617070726f7665645f6279000000020000000976322d726561736f6e186cc6acd4b00001",
+   "sha256": "5dd738ed76d48d8d917c2fe6b1a60716e59a8ec771d3318b99bcd3b7ad3bd727"
+  },
+  {
+   "id": "struct-WorkflowResult",
+   "desc": "struct WorkflowResult completa (sem plan_hash)",
+   "value": {
+    "t": "struct",
+    "struct": "WorkflowResult",
+    "v": {
+     "workflow_id": {
+      "t": "string",
+      "v": "v2-workflow_id"
+     },
+     "plan_revision": {
+      "t": "u32",
+      "v": 1000
+     },
+     "schema_version": {
+      "t": "u16",
+      "v": 1
+     },
+     "request_id": {
+      "t": "string",
+      "v": "v2-request_id"
+     },
+     "plan_hash": {
+      "t": "string",
+      "v": "v2-plan_hash"
+     },
+     "status": {
+      "t": "i32",
+      "v": 2
+     },
+     "output_format": {
+      "t": "i32",
+      "v": 2
+     },
+     "final_artifact_ref": {
+      "t": "string",
+      "v": "v2-final_artifact_ref"
+     },
+     "node_results": {
+      "t": "seq",
+      "v": [
+       {
+        "t": "struct",
+        "struct": "NodeResult",
+        "v": {
+         "node_id": {
+          "t": "string",
+          "v": "v2-node_id"
+         },
+         "task_id": {
+          "t": "string",
+          "v": "v2-task_id"
+         },
+         "status": {
+          "t": "i32",
+          "v": 2
+         },
+         "result_ref": {
+          "t": "string",
+          "v": "v2-result_ref"
+         },
+         "error_code": {
+          "t": "string",
+          "v": "v2-error_code"
+         }
+        }
+       }
+      ]
+     },
+     "metrics": {
+      "t": "struct",
+      "struct": "WorkflowMetrics",
+      "v": {
+       "planning_latency_ms": {
+        "t": "u32",
+        "v": 1000
+       },
+       "execution_latency_ms": {
+        "t": "u32",
+        "v": 1000
+       },
+       "api_input_tokens": {
+        "t": "u32",
+        "v": 1000
+       },
+       "api_output_tokens": {
+        "t": "u32",
+        "v": 1000
+       },
+       "api_cost_microusd": {
+        "t": "u64",
+        "v": 1760000000000000001
+       }
+      }
+     },
+     "errors": {
+      "t": "seq",
+      "v": [
+       {
+        "t": "struct",
+        "struct": "WorkflowError",
+        "v": {
+         "code": {
+          "t": "string",
+          "v": "v2-code"
+         },
+         "message": {
+          "t": "string",
+          "v": "v2-message"
+         },
+         "node_id": {
+          "t": "string",
+          "v": "v2-node_id"
+         }
+        }
+       }
+      ]
+     },
+     "created_at_ns": {
+      "t": "u64",
+      "v": 1760000000000000001
+     }
+    }
+   },
+   "skip_field": "plan_hash",
+   "preimage_hex": "0000000e76322d776f726b666c6f775f6964000003e800010000000d76322d726571756573745f696400000002000000020000001576322d66696e616c5f61727469666163745f726566000000010000000a76322d6e6f64655f69640000000a76322d7461736b5f6964000000020000000d76322d726573756c745f7265660000000d76322d6572726f725f636f6465000003e8000003e8000003e8000003e8186cc6acd4b00001000000010000000776322d636f64650000000a76322d6d6573736167650000000a76322d6e6f64655f6964186cc6acd4b00001",
+   "sha256": "475f71c9e6d85215583b7e33466c0b2e5ef1552f561f61cb62f3796ae3bea200"
+  }
+ ]
+}

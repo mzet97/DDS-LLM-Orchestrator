@@ -1,0 +1,70 @@
+   Compiling slab v0.4.12
+   Compiling serde v1.0.230
+   Compiling tracing v0.1.44
+   Compiling serde_json v1.0.157
+   Compiling tokio-util v0.7.19
+   Compiling fnv v1.0.7
+   Compiling httpdate v1.0.3
+   Compiling zerocopy v0.8.56
+   Compiling foreign-types-shared v0.1.1
+   Compiling futures-util v0.3.34
+   Compiling subtle v2.6.1
+   Compiling foreign-types v0.3.2
+   Compiling dds-contract v0.1.0 (<R>/ws-dev/crates/dds-contract)
+   Compiling openssl-sys v0.9.117
+   Compiling mime v0.3.17
+   Compiling openssl-probe v0.2.1
+   Compiling h2 v0.4.16
+   Compiling serde_urlencoded v0.7.1
+   Compiling rustls v0.23.46
+   Compiling openssl v0.10.81
+   Compiling regex-automata v0.4.18
+   Compiling encoding_rs v0.8.35
+   Compiling tracing-serde v0.2.0
+   Compiling serde_spanned v0.6.9
+   Compiling toml_datetime v0.6.11
+   Compiling rustversion v1.0.23
+   Compiling toml_edit v0.22.27
+   Compiling futures-executor v0.3.34
+   Compiling tower v0.5.3
+   Compiling cyclonedds v3.1.2
+   Compiling futures v0.3.34
+   Compiling tower-http v0.6.11
+   Compiling matchers v0.2.0
+   Compiling tracing-subscriber v0.3.23
+   Compiling getrandom v0.4.3
+   Compiling native-tls v0.2.18
+   Compiling hyper v1.11.0
+   Compiling ahash v0.8.12
+   Compiling orch-common v0.1.0 (<R>/ws-dev/crates/orch-common)
+   Compiling tokio-rustls v0.26.4
+   Compiling tokio-native-tls v0.3.1
+   Compiling toml v0.8.23
+   Compiling either v1.17.0
+   Compiling num-traits v0.2.19
+   Compiling uuid v1.24.1
+   Compiling axum-core v0.4.5
+   Compiling rayon v1.12.0
+   Compiling hyper-util v0.1.20
+   Compiling serde_path_to_error v0.1.20
+   Compiling matchit v0.7.3
+   Compiling iana-time-zone v0.1.65
+   Compiling studio-core v0.1.0 (<R>/ws-dev/crates/studio-core)
+   Compiling chrono v0.4.45
+   Compiling dds-dataspace v0.1.0 (<R>/ws-dev/crates/dds-dataspace)
+   Compiling hyper-rustls v0.27.9
+   Compiling hyper-tls v0.6.0
+   Compiling qos-nfcm v0.1.0 (<R>/ws-dev/crates/qos-nfcm)
+   Compiling axum v0.7.9
+   Compiling reqwest v0.12.28
+   Compiling openrouter v0.1.0 (<R>/ws-dev/crates/openrouter)
+   Compiling policy-engine v0.1.0 (<R>/ws-dev/crates/policy-engine)
+   Compiling workflow-engine v0.1.0 (<R>/ws-dev/crates/workflow-engine)
+   Compiling client v0.1.0 (<R>/ws-dev/crates/client)
+   Compiling llm-gateway v0.1.0 (<R>/ws-dev/crates/llm-gateway)
+   Compiling benchmarks v0.1.0 (<R>/ws-dev/crates/benchmarks)
+   Compiling agent v0.1.0 (<R>/ws-dev/crates/agent)
+   Compiling studio-node v0.1.0 (<R>/ws-dev/crates/studio-node)
+   Compiling orchestrator v0.1.0 (<R>/ws-dev/crates/orchestrator)
+    Finished `dev` profile [unoptimized] target(s) in 19.26s
+BUILD debug rc=0 em 20 s alvo=1.9G

@@ -1,0 +1,197 @@
+{
+  "fixture_version": 1,
+  "generated_at_utc": "2026-12-09T02:01:58.540962+00:00",
+  "purpose": "DAG congelado + hashes de prompts + mapeamento node_id -> model_id por condicao (paridade M6)",
+  "catalog": {
+    "path": "src/rust/config/models.openrouter.toml",
+    "sha256": "49ff72e019d797454d2a06571ed96cc97af6cd60c2703ff38681eee053ce9f4a",
+    "planner_model": "openai/gpt-6-luna",
+    "limits": {
+      "max_parallel_nodes": 3,
+      "require_budget": true,
+      "max_attempts": 2,
+      "max_input_tokens": 8192,
+      "max_output_tokens": 2048
+    }
+  },
+  "conditions": {
+    "low": {
+      "model_requested": "deepseek/deepseek-v4.1-flash-1017",
+      "alias_is_moving": false,
+      "resolved_model": null
+    },
+    "medium": {
+      "model_requested": "z-ai/glm-5.3",
+      "alias_is_moving": false,
+      "resolved_model": null
+    },
+    "advanced": {
+      "model_requested": "moonshotai/kimi-k3.1-pro",
+      "alias_is_moving": false,
+      "resolved_model": null
+    },
+    "ultra": {
+      "model_requested": "~google/gemini-carbon-latest",
+      "alias_is_moving": true,
+      "resolved_model": "google/gemini-4-carbon"
+    }
+  },
+  "mode_b_uniform_model": "todas as etapas de uma condicao usam o MESMO modelo remoto congelado",
+  "mode_c_tiered": "o mapeamento por no vem do execution-plan.v2 congelado ANTES da janela cronometrada (hash registrado por run)",
+  "workloads": {
+    "seq_chain_v1": {
+      "workload_id": "seq_chain_v1",
+      "workload_sha256": "82ee25305aa000a2f6a275432e7a3799d2476242f1a7fd68cb1eb5eb713876c4",
+      "nodes": [
+        {
+          "step_id": "A",
+          "role": "analyst",
+          "prompt_file": "prompts/seq_A_analyst_v1.txt",
+          "prompt_sha256": "52bc20d062f49b180d261da08a22c35c8200a632a3ca7a7c6c9cd60f947a08a7",
+          "needs": [
+            "ENTRY"
+          ]
+        },
+        {
+          "step_id": "B",
+          "role": "reviewer",
+          "prompt_file": "prompts/seq_B_reviewer_v1.txt",
+          "prompt_sha256": "6427c642776f0d8239823f60d6aa9a2e20107a078079f4c0fc5127d40b42c254",
+          "needs": [
+            "ENTRY",
+            "A"
+          ]
+        },
+        {
+          "step_id": "C",
+          "role": "consolidator",
+          "prompt_file": "prompts/seq_C_consolidator_v1.txt",
+          "prompt_sha256": "021b0e28c85452ec89ff26dec617119fac6a1c756e40f90834502d8df7e4170d",
+          "needs": [
+            "ENTRY",
+            "A",
+            "B"
+          ]
+        }
+      ],
+      "ordering": [
+        "A",
+        "B",
+        "C"
+      ]
+    },
+    "fork_join_v1": {
+      "workload_id": "fork_join_v1",
+      "workload_sha256": "9e4ed5f6e6ed88cd810ed7daea819a48e01f0a9651c9ada59d088fca3a65823f",
+      "nodes": [
+        {
+          "step_id": "A",
+          "role": "correctness",
+          "prompt_file": "prompts/fork_A_correctness_v1.txt",
+          "prompt_sha256": "99a1377689aaab48d275cb2547289c1e4045f63ad7e3fe31651efdf65f974463",
+          "needs": [
+            "ENTRY"
+          ]
+        },
+        {
+          "step_id": "B",
+          "role": "security",
+          "prompt_file": "prompts/fork_B_security_v1.txt",
+          "prompt_sha256": "a9aeac0c0c22a6e887cedd41920b19f1c5aafde1ea0ef8952befeffdea5c471e",
+          "needs": [
+            "ENTRY"
+          ]
+        },
+        {
+          "step_id": "C",
+          "role": "consolidator",
+          "prompt_file": "prompts/fork_C_consolidator_v1.txt",
+          "prompt_sha256": "999f1fe40283de4b50e6b1005dd0afca18d52a7c19b63cac4f8e269c24ff3634",
+          "needs": [
+            "ENTRY",
+            "A",
+            "B"
+          ]
+        }
+      ],
+      "ordering": [
+        "A",
+        "B"
+      ],
+      "consolidation_order": [
+        "A",
+        "B"
+      ]
+    },
+    "fork_join_serial_v1": {
+      "workload_id": "fork_join_serial_v1",
+      "workload_sha256": "18b0bf42f504e59a7c6ad54d16ad9b343ca749fc7cfacc9df57f8d7e7fb53a2a",
+      "nodes": []
+    }
+  },
+  "node_model_map": {
+    "seq_chain_v1": {
+      "A": {
+        "low": "deepseek/deepseek-v4.1-flash-1017",
+        "medium": "z-ai/glm-5.3",
+        "advanced": "moonshotai/kimi-k3.1-pro",
+        "ultra": "~google/gemini-carbon-latest"
+      },
+      "B": {
+        "low": "deepseek/deepseek-v4.1-flash-1017",
+        "medium": "z-ai/glm-5.3",
+        "advanced": "moonshotai/kimi-k3.1-pro",
+        "ultra": "~google/gemini-carbon-latest"
+      },
+      "C": {
+        "low": "deepseek/deepseek-v4.1-flash-1017",
+        "medium": "z-ai/glm-5.3",
+        "advanced": "moonshotai/kimi-k3.1-pro",
+        "ultra": "~google/gemini-carbon-latest"
+      }
+    },
+    "fork_join_v1": {
+      "A": {
+        "low": "deepseek/deepseek-v4.1-flash-1017",
+        "medium": "z-ai/glm-5.3",
+        "advanced": "moonshotai/kimi-k3.1-pro",
+        "ultra": "~google/gemini-carbon-latest"
+      },
+      "B": {
+        "low": "deepseek/deepseek-v4.1-flash-1017",
+        "medium": "z-ai/glm-5.3",
+        "advanced": "moonshotai/kimi-k3.1-pro",
+        "ultra": "~google/gemini-carbon-latest"
+      },
+      "C": {
+        "low": "deepseek/deepseek-v4.1-flash-1017",
+        "medium": "z-ai/glm-5.3",
+        "advanced": "moonshotai/kimi-k3.1-pro",
+        "ultra": "~google/gemini-carbon-latest"
+      }
+    },
+    "fork_join_serial_v1": {}
+  },
+  "cases": {
+    "caso-01": {
+      "entry_sha256": "a32010ae6552bd46ebf784c539f3c559e84e969f6171a9597ee59202c48474de",
+      "entry_len": 64
+    },
+    "caso-02": {
+      "entry_sha256": "9435a2e56dc0f067cc964346cf266178fac777e596f1a8418e561d4ad122bae1",
+      "entry_len": 64
+    },
+    "caso-03": {
+      "entry_sha256": "3958389ebc39de6cadea2d30edc8044229e2367fd2533272a4d3b482bb712f61",
+      "entry_len": 64
+    },
+    "caso-04": {
+      "entry_sha256": "be08393fc5e57af977d9b6864e2ed37acd20cc12cb94a17cb66983f2dd6632e7",
+      "entry_len": 62
+    },
+    "caso-05": {
+      "entry_sha256": "77fc7728737e1f65aacbcd6d8108affe7719c46707f0428bdbdff60751cf996b",
+      "entry_len": 77
+    }
+  }
+}

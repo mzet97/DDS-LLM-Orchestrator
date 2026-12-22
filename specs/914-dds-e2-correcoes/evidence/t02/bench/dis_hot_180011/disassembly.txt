@@ -1,0 +1,10 @@
+funções que casam: A=2 B=1
+
+== dds_dataspace::cache::TopicCaches::read_task
+   só em A
+
+== dds_dataspace::cache::TopicCaches::upsert_task
+Traceback (most recent call last):
+  File "<stdin>", line 81, in <module>
+  File "<stdin>", line 43, in view
+ValueError: too many values to unpack (expected 3)

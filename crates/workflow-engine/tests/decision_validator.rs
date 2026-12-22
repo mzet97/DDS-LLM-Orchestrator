@@ -384,3 +384,37 @@ fn calibration_pin_governs_shadow_mode() {
         }
     ));
 }
+
+/// Garante que o validador aceita `questions_revision = 2` (contrato Q12 v2 / POLICY_V7)
+/// quando intenção e decisão casam na revisão 2 e rejeita qualquer mismatch `1 != 2`.
+#[test]
+fn questions_revision_v2_matches_and_rejects_mismatch() {
+    let mut i2 = intent();
+    i2.questions_revision = 2;
+
+    let mut d2 = decision_ok();
+    d2.questions_revision = 2;
+    assert!(matches!(
+        validate(&d2, &i2, &DecisionPolicy::default(), None),
+        Verdict::Accept { .. }
+    ));
+
+    // Intenção rev 2 + decisão rev 1 => RevisionPin
+    let d1 = decision_ok();
+    assert!(matches!(
+        validate(&d1, &i2, &DecisionPolicy::default(), None),
+        Verdict::Reject {
+            reason: RejectReason::RevisionPin,
+            ..
+        }
+    ));
+
+    // Intenção rev 1 + decisão rev 2 => RevisionPin
+    assert!(matches!(
+        validate(&d2, &intent(), &DecisionPolicy::default(), None),
+        Verdict::Reject {
+            reason: RejectReason::RevisionPin,
+            ..
+        }
+    ));
+}

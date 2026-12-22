@@ -13,7 +13,7 @@
 #![cfg(feature = "dds")]
 
 use dds_contract::generated::dds_llm_orchestrator::TaskOutput;
-use dds_dataspace::writer_pool::WriteRequest;
+use dds_dataspace::writer_pool::{OutputWriteState, WriteRequest};
 use dds_dataspace::DataSpace;
 use futures::StreamExt;
 use std::collections::HashSet;
@@ -52,12 +52,13 @@ async fn task_output_loan_roundtrip_1000_chunks_no_gaps() {
     let ds_pub = DataSpace::new(DOMAIN, DataSpace::STRENGTH_ORCHESTRATOR).unwrap();
     let ds_sub = DataSpace::new(DOMAIN, DataSpace::STRENGTH_ORCHESTRATOR).unwrap();
     let pool = ds_pub.new_writer_pool(2, 4096).expect("spawn do pool");
+    let state = OutputWriteState::new();
 
     let mut stream = Box::pin(ds_sub.stream_task_outputs());
     tokio::time::sleep(Duration::from_millis(1500)).await; // settle/match
 
     for seq in 0..N {
-        pool.submit(WriteRequest::Output(make_output(seq)))
+        pool.submit(WriteRequest::Output(state.clone(), make_output(seq)))
             .expect("submit");
     }
 

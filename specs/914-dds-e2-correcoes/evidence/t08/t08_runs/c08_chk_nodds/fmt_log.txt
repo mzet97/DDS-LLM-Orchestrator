@@ -1,0 +1,98 @@
+Diff in <R>/ws-dev/crates/llm-gateway/tests/qos_burst_dds.rs:76:
+ 
+ impl MockHttpServer {
+     async fn start() -> Self {
+-        let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind loopback");
++        let listener = TcpListener::bind("127.0.0.1:0")
++            .await
++            .expect("bind loopback");
+         let port = listener.local_addr().unwrap().port();
+         let hits = Arc::new(AtomicU64::new(0));
+         let hits_srv = Arc::clone(&hits);
+Diff in <R>/ws-dev/crates/llm-gateway/tests/qos_burst_dds.rs:93:
+                     // Lê cabeçalhos + corpo até Content-Length ou pausa curta.
+                     let deadline = Instant::now() + Duration::from_secs(2);
+                     loop {
+-                        let Ok(Ok(n)) =
+-                            tokio::time::timeout(Duration::from_millis(200), sock.read(&mut buf[read_total..])).await
++                        let Ok(Ok(n)) = tokio::time::timeout(
++                            Duration::from_millis(200),
++                            sock.read(&mut buf[read_total..]),
++                        )
++                        .await
+                         else {
+                             break;
+                         };
+Diff in <R>/ws-dev/crates/llm-gateway/tests/qos_burst_dds.rs:102:
+                             break;
+                         }
+                         read_total += n;
+-                        if let Some(pos) = buf[..read_total].windows(4).position(|w| w == b"\r\n\r\n") {
++                        if let Some(pos) =
++                            buf[..read_total].windows(4).position(|w| w == b"\r\n\r\n")
++                        {
+                             let hdr = String::from_utf8_lossy(&buf[..pos]);
+                             let content_len = hdr
+                                 .lines()
+Diff in <R>/ws-dev/crates/llm-gateway/tests/qos_burst_dds.rs:314:
+         let hits_before = mock_http.hits.load(Ordering::Relaxed);
+         let prefix = format!("gw-b{burst}");
+         for i in 0..burst {
+-            req_writer.write(&make_cloud_req(&format!("{prefix}-{i}"))).unwrap();
++            req_writer
++                .write(&make_cloud_req(&format!("{prefix}-{i}")))
++                .unwrap();
+         }
+ 
+         let mut ok_ids: HashSet<String> = HashSet::new();
+Diff in <R>/ws-dev/crates/llm-gateway/tests/qos_burst_dds.rs:346:
+             current_rss_kb()
+         );
+         if burst == 10 {
+-            assert_eq!(ok_ids.len(), 10, "rajada de 10 deve entregar 10/10 no perfil atual");
++            assert_eq!(
++                ok_ids.len(),
++                10,
++                "rajada de 10 deve entregar 10/10 no perfil atual"
++            );
+             assert_eq!(err_ids.len(), 0);
+         }
+     }
+Diff in <R>/ws-dev/crates/llm-gateway/tests/qos_burst_dds.rs:455:
+                 let hits_before = mock_http.hits.load(Ordering::Relaxed);
+                 let prefix = format!("{}-{mode}-b{burst}", cand.name);
+                 for i in 0..burst {
+-                    req_writer.write(&make_cloud_req(&format!("{prefix}-{i}"))).unwrap();
++                    req_writer
++                        .write(&make_cloud_req(&format!("{prefix}-{i}")))
++                        .unwrap();
+                 }
+                 if pause_ms > 0 {
+                     tokio::time::sleep(Duration::from_millis(pause_ms)).await;
+Diff in <R>/ws-dev/crates/llm-gateway/tests/qos_burst_dds.rs:468:
+                 while rx_ids.len() < burst && Instant::now() < drain_deadline {
+                     if let Ok(samples) = req_reader.take() {
+                         for s in samples {
+-                            if s.request_id.starts_with(&prefix) && rx_ids.insert(s.request_id.clone()) {
++                            if s.request_id.starts_with(&prefix)
++                                && rx_ids.insert(s.request_id.clone())
++                            {
+                                 rx_reqs.push(s);
+                             }
+                         }
+Diff in <R>/ws-dev/crates/llm-gateway/tests/qos_burst_dds.rs:482:
+                     let s = Arc::clone(&svc);
+                     let rw = Arc::clone(&res_writer);
+                     futs.push(tokio::spawn(async move {
+-                        s.handle_request(&req, &mut |chunk| rw.write(&chunk).map_err(|e| e.to_string()))
+-                            .await
+-                            .is_err()
++                        s.handle_request(&req, &mut |chunk| {
++                            rw.write(&chunk).map_err(|e| e.to_string())
++                        })
++                        .await
++                        .is_err()
+                     }));
+                 }
+                 for f in futs {
+FMT rc=1; CLIPPY rc=0; 10 s

@@ -1,0 +1,22 @@
+label=red_t06_1
+inicio_utc=2026-12-22T08:43:33.764Z
+descricao=cargo test em ws-dev (+wip.patch se houver): -p benchmarks --features dds --test t06_red_repro --no-fail-fast -- --test-threads=1
+dominio_dds=-
+vm_kernel=Linux 6.8.0-155-generic
+vm_cpu=QEMU Virtual CPU version 2.5+ nproc=8
+vm_mem_mb=15991 disco_livre=16G
+rustc_vm_default=rustc 1.96.0 (ac68faa20 2026-05-25)
+cargo_vm_default=cargo 1.96.0 (30a34c682 2026-05-25)
+cmake=cmake version 3.28.3
+cc=cc (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0
+src=<R>/ws-dev
+git_head=2a056e977d355f0e02a8a74d985209d112d193c2
+git_branch=HEAD
+diff_sha256=51dc68af316da5fe3417f13d8f73341dd51d77359f50bba51ba273367c2a2cb4
+diff_linhas=15
+lockfile_sha256=c3b085676edd6c3a94b3067f5ca11e0cd57bbf044a807c44bab8af207768102a
+diff_sha256=51dc68af316da5fe3417f13d8f73341dd51d77359f50bba51ba273367c2a2cb4 diff_linhas=15
+rustc_na_arvore=rustc 1.95.0 (59807616e 2026-04-14)
+fim_utc=2026-12-22T08:43:59.951Z
+rc=101
+resultado=TEST rc=101

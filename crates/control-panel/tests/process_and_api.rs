@@ -12,6 +12,27 @@ use control_panel::server::{router, AppState};
 use control_panel::supervisor::Supervisor;
 use tower::ServiceExt;
 
+/// Comando dummy do teste: precisa imprimir `control-panel-ok` e ficar vivo.
+/// `sh`/`sleep` não existem no Windows; `ping -n 31` é o sleep portátil.
+fn dummy_command() -> Vec<String> {
+    #[cfg(unix)]
+    {
+        vec![
+            "sh".into(),
+            "-c".into(),
+            "echo control-panel-ok; sleep 30".into(),
+        ]
+    }
+    #[cfg(windows)]
+    {
+        vec![
+            "cmd".into(),
+            "/C".into(),
+            "echo control-panel-ok & ping -n 31 127.0.0.1 > nul".into(),
+        ]
+    }
+}
+
 fn dummy_definition(log_dir_name: &str) -> (ServiceDefinition, std::path::PathBuf) {
     let dir = std::env::temp_dir().join(log_dir_name);
     std::fs::create_dir_all(&dir).expect("tmpdir");
@@ -21,11 +42,7 @@ fn dummy_definition(log_dir_name: &str) -> (ServiceDefinition, std::path::PathBu
             display_name: "Dummy".into(),
             description: "processo de teste".into(),
             category: "core".into(),
-            command: vec![
-                "sh".into(),
-                "-c".into(),
-                "echo control-panel-ok; sleep 30".into(),
-            ],
+            command: dummy_command(),
             cwd: dir.clone(),
             env: BTreeMap::new(),
             auto_restart: false,
@@ -43,7 +60,7 @@ fn managed_process_start_stop() {
     let mut proc = ManagedProcess::new(
         def.name.clone(),
         def.command.clone(),
-        def.cwd.clone(),
+        def.cwd,
         BTreeMap::new(),
         &dir,
     );
@@ -59,7 +76,7 @@ fn managed_process_restart_and_log_capture() {
     let mut proc = ManagedProcess::new(
         def.name.clone(),
         def.command.clone(),
-        def.cwd.clone(),
+        def.cwd,
         BTreeMap::new(),
         &dir,
     );
@@ -81,7 +98,7 @@ fn managed_process_double_start_raises_and_stop_idempotent() {
     let mut proc = ManagedProcess::new(
         def.name.clone(),
         def.command.clone(),
-        def.cwd.clone(),
+        def.cwd,
         BTreeMap::new(),
         &dir,
     );
@@ -300,4 +317,64 @@ async fn api_has_no_auth_anywhere() {
         .await
         .expect("not found");
     assert_eq!(response.status(), StatusCode::NOT_FOUND);
+}
+
+/// P1-4: um handler bloqueante não pode segurar a worker thread do runtime.
+/// Com o runtime de thread única do `#[tokio::test]`, uma requisição barata
+/// só responde DURANTE a sondagem lenta dos hosts se ela estiver fora do
+/// runtime.
+#[tokio::test]
+async fn handler_bloqueante_nao_segura_o_runtime() {
+    let mut cfg = PanelConfig::from_env();
+    let dir = std::env::temp_dir().join(format!("cp-blocking-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("tmpdir");
+    // Endereços de documentação (RFC 5737): sem resposta ⇒ cada sonda espera
+    // os 2 s de `connect_timeout`.
+    let inventory = dir.join("inventory.ini");
+    std::fs::write(
+        &inventory,
+        "[teste]\nburaco1 ansible_host=203.0.113.1\nburaco2 ansible_host=203.0.113.2\nburaco3 ansible_host=203.0.113.3\n",
+    )
+    .expect("inventory");
+    cfg.ansible_inventory = inventory;
+    let app = router(Arc::new(AppState::new(Arc::new(Supervisor::new(cfg)))));
+
+    let started = std::time::Instant::now();
+    let slow = tokio::spawn({
+        let app = app.clone();
+        async move {
+            app.oneshot(
+                Request::builder()
+                    .uri("/api/vms/hosts/status")
+                    .body(Body::empty())
+                    .expect("req"),
+            )
+            .await
+            .expect("status dos hosts")
+        }
+    });
+    tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+    let fast = app
+        .oneshot(
+            Request::builder()
+                .uri("/status")
+                .body(Body::empty())
+                .expect("req"),
+        )
+        .await
+        .expect("status");
+    let fast_at = started.elapsed();
+    let slow = slow.await.expect("task");
+    let slow_at = started.elapsed();
+
+    assert_eq!(fast.status(), StatusCode::OK);
+    assert_eq!(slow.status(), StatusCode::OK);
+    // Conclusivo só se as sondas esperaram de verdade (rede sem rota padrão
+    // ou com rejeição imediata derruba as duas para o mesmo instante).
+    if slow_at >= std::time::Duration::from_secs(2) {
+        assert!(
+            fast_at < std::time::Duration::from_secs(1),
+            "a requisição barata só respondeu depois da sondagem (barata {fast_at:?}; sondagem {slow_at:?})"
+        );
+    }
 }

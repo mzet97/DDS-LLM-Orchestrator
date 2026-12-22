@@ -1,0 +1,22 @@
+label=dds_adm3_r1
+inicio_utc=2026-12-21T18:54:36.710Z
+descricao=cargo test em ws-dev (+wip.patch se houver): -p dds-dataspace --features dds --test cache_admission_dds -- --nocapture
+dominio_dds=-
+vm_kernel=Linux 6.8.0-155-generic
+vm_cpu=QEMU Virtual CPU version 2.5+ nproc=8
+vm_mem_mb=15991 disco_livre=17G
+rustc_vm_default=rustc 1.96.0 (ac68faa20 2026-05-25)
+cargo_vm_default=cargo 1.96.0 (30a34c682 2026-05-25)
+cmake=cmake version 3.28.3
+cc=cc (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0
+src=<R>/ws-dev
+git_head=1b7497b59bad267967963d6676caaba04ea786ee
+git_branch=HEAD
+diff_sha256=34c235b94d0117b3296ae2a561a0f6a03e74dd0a6b2e39befb2abb9ef1b5fc4d
+diff_linhas=357
+lockfile_sha256=c3b085676edd6c3a94b3067f5ca11e0cd57bbf044a807c44bab8af207768102a
+diff_sha256=34c235b94d0117b3296ae2a561a0f6a03e74dd0a6b2e39befb2abb9ef1b5fc4d diff_linhas=357
+rustc_na_arvore=rustc 1.95.0 (59807616e 2026-04-14)
+fim_utc=2026-12-21T18:55:03.502Z
+rc=101
+resultado=TEST rc=101

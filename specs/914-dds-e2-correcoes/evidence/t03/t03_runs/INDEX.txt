@@ -1,0 +1,176 @@
+Execuções da fase 914 baixadas da VM (resumo; os arquivos de cada diretório são os originais da VM,
+com o diretório raiz da campanha trocado por <R> e os logs renomeados para *_log.txt, porque o repositório
+ignora *.log). Colunas: rótulo | VM | commit | estado da árvore
+(limpa = sem patch; +patch = sha256 do `git diff HEAD` aplicado) | início → fim (UTC) | resultado | rustc.
+Abaixo de cada execução vêm as linhas principais do log.
+
+b_t03_chk | .63 | 8822048 | +patch f0fa811b4cb9 (978 linhas) | 2026-12-21T23:51:36.388Z → 2026-12-21T23:53:03.530Z | BUILD debug rc=0 | rustc 1.95.0 (59807616e 2026-04-14) cargo_na_arvore=cargo 1.95.0 (f2d3ce0bd 2026-03-21)
+    BUILD debug rc=0 em 82 s alvo=2.1G
+b_t03_ctrl | .62 | 8822048 | limpa | 2026-12-22T01:46:59.009Z → 2026-12-22T01:48:06.020Z | BUILD debug rc=0 | rustc 1.95.0 (59807616e 2026-04-14) cargo_na_arvore=cargo 1.95.0 (f2d3ce0bd 2026-03-21)
+    BUILD debug rc=0 em 38 s alvo=778M
+b_t03_e2 | .62 | 8822048 | limpa | 2026-12-21T23:53:08.536Z → 2026-12-21T23:53:24.563Z | BUILD debug rc=0 | rustc 1.95.0 (59807616e 2026-04-14) cargo_na_arvore=cargo 1.95.0 (f2d3ce0bd 2026-03-21)
+    BUILD debug rc=0 em 16 s alvo=778M
+b_t03_e2b | .62 | 8822048 | +patch 94e11c3bba0d (1087 linhas) | 2026-12-22T01:43:18.852Z → 2026-12-22T01:43:40.611Z | BUILD debug rc=0 | rustc 1.95.0 (59807616e 2026-04-14) cargo_na_arvore=cargo 1.95.0 (f2d3ce0bd 2026-03-21)
+    BUILD debug rc=0 em 17 s alvo=779M
+c03_agent_seq | .63 | d637346 | limpa | 2026-12-22T02:08:52.265Z → 2026-12-22T02:13:01.451Z | TEST rc=0 | rustc 1.95.0 (59807616e 2026-04-14)
+    test result: ok. 89 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.14s
+    test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+    test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+    test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.13s
+    test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 8.81s
+    test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.10s
+    test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.29s
+    test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.16s
+    test result: ok. 1 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 2.60s
+    test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.29s
+    test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 117.95s
+    test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 43.22s
+    test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.43s
+    test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 22.16s
+    test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.27s
+    test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+    TEST rc=0 em 249 s
+c03_bins | .63 | d637346 | limpa | 2026-12-22T02:05:04.260Z → 2026-12-22T02:05:33.030Z | BUILD debug rc=0 | rustc 1.95.0 (59807616e 2026-04-14) cargo_na_arvore=cargo 1.95.0 (f2d3ce0bd 2026-03-21)
+    BUILD debug rc=0 em 21 s alvo=2.2G
+c03_chk | .63 | d637346 | limpa | 2026-12-22T02:03:04.231Z → 2026-12-22T02:03:41.909Z | fmt_rc=0 clippy_rc=0 | rustc 1.95.0 (59807616e 2026-04-14)
+    FMT rc=0; CLIPPY rc=0; 37 s
+c03_chk_n | .63 | d637346 | limpa | 2026-12-22T02:04:08.271Z → 2026-12-22T02:04:19.378Z | fmt_rc=0 clippy_rc=0 | rustc 1.95.0 (59807616e 2026-04-14)
+    FMT rc=0; CLIPPY rc=0; 11 s
+c03_chk_o | .63 | d637346 | limpa | 2026-12-22T02:03:46.645Z → 2026-12-22T02:04:02.355Z | fmt_rc=0 clippy_rc=0 | rustc 1.95.0 (59807616e 2026-04-14)
+    FMT rc=0; CLIPPY rc=0; 16 s
+c03_chk_on | .63 | d637346 | limpa | 2026-12-22T02:04:25.211Z → 2026-12-22T02:04:35.015Z | fmt_rc=0 clippy_rc=0 | rustc 1.95.0 (59807616e 2026-04-14)
+    FMT rc=0; CLIPPY rc=0; 10 s
+c03_reaper | .63 | d637346 | limpa | 2026-12-22T02:05:41.939Z → 2026-12-22T02:08:40.450Z | TEST rc=0 | rustc 1.95.0 (59807616e 2026-04-14)
+    test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 138.31s
+    TEST rc=0 em 169 s
+c03_unit | .63 | d637346 | limpa | 2026-12-22T02:04:41.880Z → 2026-12-22T02:04:58.563Z | TEST rc=0 | rustc 1.95.0 (59807616e 2026-04-14)
+    test result: ok. 21 passed; 0 failed; 0 ignored; 0 measured; 23 filtered out; finished in 0.00s
+    TEST rc=0 em 16 s
+chk_t03_2 | .63 | 8822048 | +patch b856e9b83bf6 (826 linhas) | 2026-12-21T23:39:52.544Z → 2026-12-21T23:40:10.235Z | fmt_rc=0 clippy_rc=0 | rustc 1.95.0 (59807616e 2026-04-14)
+    FMT rc=0; CLIPPY rc=0; 17 s
+chk_t03_2n | .63 | 8822048 | +patch b856e9b83bf6 (826 linhas) | 2026-12-21T23:40:17.404Z → 2026-12-21T23:40:26.662Z | fmt_rc=0 clippy_rc=0 | rustc 1.95.0 (59807616e 2026-04-14)
+    FMT rc=0; CLIPPY rc=0; 9 s
+chk_t03_3 | .63 | 8822048 | +patch f0fa811b4cb9 (978 linhas) | 2026-12-21T23:48:26.363Z → 2026-12-21T23:49:12.428Z | fmt_rc=1 clippy_rc=0 | rustc 1.95.0 (59807616e 2026-04-14)
+    FMT rc=1; CLIPPY rc=0; 39 s
+chk_t03_3a | .63 | 8822048 | +patch f0fa811b4cb9 (978 linhas) | 2026-12-21T23:49:58.335Z → 2026-12-21T23:50:29.350Z | fmt_rc=1 clippy_rc=101 | rustc 1.95.0 (59807616e 2026-04-14)
+    error: field assignment outside of initializer for an instance created with Default::default()
+    error: field assignment outside of initializer for an instance created with Default::default()
+    error: could not compile `agent` (lib test) due to 2 previous errors
+    warning: build failed, waiting for other jobs to finish...
+    FMT rc=1; CLIPPY rc=101; 31 s
+chk_t03_3an | .63 | 8822048 | +patch f0fa811b4cb9 (978 linhas) | 2026-12-21T23:50:37.771Z → 2026-12-21T23:51:02.590Z | fmt_rc=1 clippy_rc=0 | rustc 1.95.0 (59807616e 2026-04-14)
+    FMT rc=1; CLIPPY rc=0; 24 s
+chk_t03_3n | .63 | 8822048 | +patch f0fa811b4cb9 (978 linhas) | 2026-12-21T23:49:26.712Z → 2026-12-21T23:49:50.665Z | fmt_rc=1 clippy_rc=0 | rustc 1.95.0 (59807616e 2026-04-14)
+    FMT rc=1; CLIPPY rc=0; 23 s
+chk_t03_4a | .63 | 8822048 | +patch 0f968ca98510 (1089 linhas) | 2026-12-22T01:26:31.342Z → 2026-12-22T01:26:58.547Z | fmt_rc=1 clippy_rc=0 | rustc 1.95.0 (59807616e 2026-04-14)
+    FMT rc=1; CLIPPY rc=0; 27 s
+chk_t03_4an | .63 | 8822048 | +patch 0f968ca98510 (1089 linhas) | 2026-12-22T01:27:03.045Z → 2026-12-22T01:27:15.682Z | fmt_rc=1 clippy_rc=0 | rustc 1.95.0 (59807616e 2026-04-14)
+    FMT rc=1; CLIPPY rc=0; 12 s
+chk_t03_4o | .63 | 8822048 | +patch 0f968ca98510 (1089 linhas) | 2026-12-22T01:27:19.991Z → 2026-12-22T01:27:43.028Z | fmt_rc=1 clippy_rc=0 | rustc 1.95.0 (59807616e 2026-04-14)
+    FMT rc=1; CLIPPY rc=0; 23 s
+chk_t03_4on | .63 | 8822048 | +patch 0f968ca98510 (1089 linhas) | 2026-12-22T01:27:47.578Z → 2026-12-22T01:28:02.244Z | fmt_rc=1 clippy_rc=0 | rustc 1.95.0 (59807616e 2026-04-14)
+    FMT rc=1; CLIPPY rc=0; 15 s
+chk_t03_5a | .63 | 8822048 | +patch 94e11c3bba0d (1087 linhas) | 2026-12-22T01:29:05.747Z → 2026-12-22T01:29:19.286Z | fmt_rc=0 clippy_rc=0 | rustc 1.95.0 (59807616e 2026-04-14)
+    FMT rc=0; CLIPPY rc=0; 13 s
+chk_t03_5an | .63 | 8822048 | +patch 94e11c3bba0d (1087 linhas) | 2026-12-22T01:29:27.574Z → 2026-12-22T01:30:18.464Z | fmt_rc=0 clippy_rc=0 | rustc 1.95.0 (59807616e 2026-04-14)
+    FMT rc=0; CLIPPY rc=0; 51 s
+chk_t03_5o | .63 | 8822048 | +patch 94e11c3bba0d (1087 linhas) | 2026-12-22T01:30:25.124Z → 2026-12-22T01:30:39.636Z | fmt_rc=0 clippy_rc=0 | rustc 1.95.0 (59807616e 2026-04-14)
+    FMT rc=0; CLIPPY rc=0; 14 s
+chk_t03_5on | .63 | 8822048 | +patch 94e11c3bba0d (1087 linhas) | 2026-12-22T01:30:46.798Z → 2026-12-22T01:30:56.510Z | fmt_rc=0 clippy_rc=0 | rustc 1.95.0 (59807616e 2026-04-14)
+    FMT rc=0; CLIPPY rc=0; 9 s
+chk_t03_6o | .63 | 8822048 | +patch 94e11c3bba0d (1087 linhas) | 2026-12-22T01:42:24.464Z → 2026-12-22T01:42:56.683Z | fmt_rc=0 clippy_rc=0 | rustc 1.95.0 (59807616e 2026-04-14)
+    FMT rc=0; CLIPPY rc=0; 31 s
+grn_t03_agent_seq | .63 | 8822048 | +patch f0fa811b4cb9 (978 linhas) | 2026-12-22T00:00:20.872Z → 2026-12-22T00:04:23.240Z | TEST rc=0 | rustc 1.95.0 (59807616e 2026-04-14)
+    test result: ok. 89 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.17s
+    test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+    test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+    test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.13s
+    test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 8.81s
+    test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.11s
+    test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.28s
+    test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.16s
+    test result: ok. 1 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 2.59s
+    test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.29s
+    test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 117.24s
+    test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 43.21s
+    test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.43s
+    test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 22.16s
+    test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.26s
+    test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+    TEST rc=0 em 242 s
+grn_t03_agent_seq2 | .63 | 8822048 | +patch 94e11c3bba0d (1087 linhas) | 2026-12-22T01:31:43.299Z → 2026-12-22T01:36:06.491Z | TEST rc=0 | rustc 1.95.0 (59807616e 2026-04-14)
+    test result: ok. 89 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.18s
+    test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+    test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+    test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.13s
+    test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 8.81s
+    test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.10s
+    test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.28s
+    test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.16s
+    test result: ok. 1 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 2.58s
+    test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.29s
+    test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 127.04s
+    test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 43.20s
+    test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.44s
+    test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 22.16s
+    test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.27s
+    test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+    TEST rc=0 em 263 s
+grn_t03_agentlib | .63 | 8822048 | +patch f0fa811b4cb9 (978 linhas) | 2026-12-21T23:59:52.229Z → 2026-12-22T00:00:09.453Z | TEST rc=0 | rustc 1.95.0 (59807616e 2026-04-14)
+    test result: ok. 89 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.09s
+    TEST rc=0 em 17 s
+grn_t03_ciclo | .63 | 8822048 | +patch b856e9b83bf6 (826 linhas) | 2026-12-21T23:41:52.833Z → 2026-12-21T23:42:27.610Z | TEST rc=0 | rustc 1.95.0 (59807616e 2026-04-14)
+    test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 0.69s
+    TEST rc=0 em 31 s
+grn_t03_expira | .63 | 8822048 | +patch b856e9b83bf6 (826 linhas) | 2026-12-21T23:41:12.115Z → 2026-12-21T23:41:34.567Z | TEST rc=0 | rustc 1.95.0 (59807616e 2026-04-14)
+    test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 5.42s
+    TEST rc=0 em 22 s
+grn_t03_ghost1 | .63 | 8822048 | +patch f0fa811b4cb9 (978 linhas) | 2026-12-22T00:04:38.827Z → 2026-12-22T00:05:41.945Z | TEST rc=0 | rustc 1.95.0 (59807616e 2026-04-14)
+    test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 4.72s
+    TEST rc=0 em 57 s
+grn_t03_ghostn | .63 | 8822048 | +patch f0fa811b4cb9 (978 linhas) | 2026-12-22T00:05:58.557Z → 2026-12-22T00:06:18.397Z | TEST rc=0 | rustc 1.95.0 (59807616e 2026-04-14)
+    test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 4.71s
+    TEST rc=0 em 20 s
+grn_t03_reaper | .63 | 8822048 | +patch b856e9b83bf6 (826 linhas) | 2026-12-21T23:44:39.929Z → 2026-12-21T23:46:12.272Z | TEST rc=101 | rustc 1.95.0 (59807616e 2026-04-14)
+    test t914_tentativa_tomada_nao_vira_terminal ... FAILED
+    test result: FAILED. 5 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 74.70s
+    error: test failed, to rerun pass `-p orchestrator --test reaper`
+    TEST rc=101 em 91 s
+grn_t03_reaper2 | .63 | 8822048 | +patch f0fa811b4cb9 (978 linhas) | 2026-12-21T23:56:49.823Z → 2026-12-21T23:59:33.803Z | TEST rc=0 | rustc 1.95.0 (59807616e 2026-04-14)
+    test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 143.44s
+    TEST rc=0 em 163 s
+grn_t03_tomada | .63 | 8822048 | +patch b856e9b83bf6 (826 linhas) | 2026-12-21T23:42:58.282Z → 2026-12-21T23:44:19.867Z | TEST rc=101 | rustc 1.95.0 (59807616e 2026-04-14)
+    test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 5 filtered out; finished in 62.55s
+    error: test failed, to rerun pass `-p orchestrator --test reaper`
+    TEST rc=101 em 80 s
+grn_t03_tomada2 | .63 | 8822048 | +patch f0fa811b4cb9 (978 linhas) | 2026-12-21T23:53:48.379Z → 2026-12-21T23:56:30.889Z | TEST rc=0 | rustc 1.95.0 (59807616e 2026-04-14)
+    test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 126.32s
+    TEST rc=0 em 160 s
+grn_t03_unit | .63 | 8822048 | +patch b856e9b83bf6 (826 linhas) | 2026-12-21T23:40:34.042Z → 2026-12-21T23:40:47.134Z | TEST rc=0 | rustc 1.95.0 (59807616e 2026-04-14)
+    test result: ok. 21 passed; 0 failed; 0 ignored; 0 measured; 14 filtered out; finished in 0.00s
+    TEST rc=0 em 13 s
+grn_t03_unit2 | .63 | 8822048 | +patch f0fa811b4cb9 (978 linhas) | 2026-12-21T23:51:09.483Z → 2026-12-21T23:51:31.154Z | TEST rc=0 | rustc 1.95.0 (59807616e 2026-04-14)
+    test result: ok. 21 passed; 0 failed; 0 ignored; 0 measured; 14 filtered out; finished in 0.00s
+    TEST rc=0 em 22 s
+red_t03_1 | .63 | 8822048 | +patch dda78ed09c3f (100 linhas) | 2026-12-21T23:33:18.734Z → 2026-12-21T23:33:52.465Z | TEST rc=101 | rustc 1.95.0 (59807616e 2026-04-14)
+    test state_machine::tests::reassign_tomada_nao_vira_terminal ... FAILED
+    test state_machine::tests::transicao_de_expiracao_pending_para_failed ... FAILED
+    test result: FAILED. 16 passed; 2 failed; 0 ignored; 0 measured; 14 filtered out; finished in 0.00s
+    error: test failed, to rerun pass `-p orchestrator --lib`
+    TEST rc=101 em 34 s
+red_t03_2 | .63 | 8822048 | +patch dda78ed09c3f (100 linhas) | 2026-12-21T23:34:11.976Z → 2026-12-21T23:34:48.173Z | TEST rc=101 | rustc 1.95.0 (59807616e 2026-04-14)
+    test t914_pending_com_deadline_vencido_expira_com_causa_visivel ... FAILED
+    test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 3 filtered out; finished in 20.04s
+    error: test failed, to rerun pass `-p orchestrator --test reaper`
+    TEST rc=101 em 36 s
+red_t03_3 | .63 | 8822048 | +patch c5f40e5c4cbf (978 linhas) | 2026-12-21T23:47:38.742Z → 2026-12-21T23:47:58.653Z | TEST rc=101 | rustc 1.95.0 (59807616e 2026-04-14)
+    test dds::tests::republish_pula_quando_o_terminal_ja_saiu_do_cache_local ... FAILED
+    test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 88 filtered out; finished in 0.00s
+    error: test failed, to rerun pass `-p agent --lib`
+    TEST rc=101 em 19 s
+red_t03_4 | .63 | 8822048 | +patch 334f0fc6a91e (1087 linhas) | 2026-12-22T01:38:13.050Z → 2026-12-22T01:41:21.200Z | TEST rc=101 | rustc 1.95.0 (59807616e 2026-04-14)
+    test t914_tentativa_tomada_nao_vira_terminal ... FAILED
+    test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 5 filtered out; finished in 122.26s
+    error: test failed, to rerun pass `-p orchestrator --test reaper`
+    TEST rc=101 em 155 s
+t03_e2 | .62 | 8822048 | limpa | 2026-12-22T00:06:37.030Z → 2026-12-22T00:07:32.342Z | 3 pares | rustc 1.97.1 (8bab26f4f 2026-07-14)

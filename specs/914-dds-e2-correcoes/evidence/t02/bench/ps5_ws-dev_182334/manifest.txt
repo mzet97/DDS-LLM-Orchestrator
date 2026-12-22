@@ -1,0 +1,22 @@
+label=ps5_ws-dev_182334
+inicio_utc=2026-12-21T21:23:35.320Z
+descricao=perf stat de topic_caches_upsert_and_read_task (release) em ws-dev
+dominio_dds=-
+vm_kernel=Linux 6.8.0-155-generic
+vm_cpu=Intel(R) Xeon(R) CPU E5-2680 v4 @ 2.40GHz nproc=8
+vm_mem_mb=13970 disco_livre=5.3G
+rustc_vm_default=rustc 1.97.1 (8bab26f4f 2026-07-14)
+cargo_vm_default=cargo 1.97.1 (c980f4866 2026-06-30)
+cmake=cmake version 3.28.3
+cc=cc (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0
+src=<R>/ws-dev
+git_head=e734e996c380db62142dc06cecea19d5a55e5133
+git_branch=HEAD
+diff_sha256=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+diff_linhas=0
+lockfile_sha256=c3b085676edd6c3a94b3067f5ca11e0cd57bbf044a807c44bab8af207768102a
+binario=<R>/bin/cache_hotpath-ws-dev-e734e99 sha256=3a09198446e9f658f8e3db5a253b2217de56d445ec9ee8066ced4e2a00c58eee
+perf_via=sudo
+fim_utc=2026-12-21T21:24:32.994Z
+rc=0
+resultado=perf stat ok em 57 s

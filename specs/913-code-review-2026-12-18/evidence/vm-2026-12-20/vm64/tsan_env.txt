@@ -1,0 +1,10 @@
+rustc 1.103.0-nightly (1e69bab43 2026-12-19)
+binary: rustc
+commit-hash: 1e69bab43cb8b77ced5a2ef44759136a3b084c0d
+commit-date: 2026-12-19
+host: x86_64-unknown-linux-gnu
+release: 1.103.0-nightly
+LLVM version: 23.1.8
+HEAD: 428c759 fix(deps): owned_ttf_parser 0.25.1 no lock; a 0.25.2 e a 0.25.3 quebram o ab_glyph 0.2.32
+nproc: 8
+target: /home/agent/tese-review-2026-12-20/target-san -> /dev/mapper/ubuntu--vg-ubuntu--lv   48G   42G  3.7G  93% /

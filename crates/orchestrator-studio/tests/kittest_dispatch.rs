@@ -110,7 +110,7 @@ fn dispatch_renders_empty_params_and_honest_chips() {
 async fn dispatch_full_flow_tabs_history_resend_reset() {
     let url = live_base_url().await;
     let mut dispatch = DispatchState::new();
-    dispatch.url = url.clone();
+    dispatch.url = url;
     dispatch.model = String::from("echo");
     dispatch.prompt = String::from("prove o fio");
     dispatch.temperature = String::from("0.2");

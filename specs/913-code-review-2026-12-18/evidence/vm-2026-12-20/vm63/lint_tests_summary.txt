@@ -1,0 +1,7 @@
+HEAD: b839138 fix(review-2026-12-18): 14 clones redundantes que o clippy de desempenho só acusa
+control-panel: cargo test -p control-panel --test process_and_api -> RC=0 ok=1 falhos=0
+studio-node: cargo test -p studio-node --lib -> RC=0 ok=1 falhos=0
+workflow-engine: cargo test -p workflow-engine --lib -> RC=0 ok=1 falhos=0
+openrouter: cargo test -p openrouter --lib -> RC=0 ok=1 falhos=0
+orchestrator-studio: cargo test -p orchestrator-studio --test kittest_dispatch --test kittest_services -> RC=0 ok=2 falhos=0
+LINT_TESTS_DONE

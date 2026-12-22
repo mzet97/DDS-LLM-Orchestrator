@@ -1,0 +1,45 @@
+[openrouter]
+base_url = "https://openrouter.ai/api/v1"
+api_key_env = "OPENROUTER_API_KEY"
+provider_name = "openrouter"
+live_requests_enabled = false
+allow_model_fallback = false
+verify_tls = true
+
+[planner]
+model = "openai/gpt-6-luna"
+provider = "openrouter"
+output_schema = "plan-proposal.v2"
+strict_json_schema_required = true
+
+[tiers.low]
+model = "deepseek/deepseek-v4.1-flash-1017"
+role = "economic"
+
+[tiers.medium]
+model = "z-ai/glm-5.3"
+role = "intermediate"
+
+[tiers.advanced]
+model = "moonshotai/kimi-k3.1-pro"
+role = "advanced"
+
+[tiers.ultra]
+model = "~google/gemini-carbon-latest"
+role = "ultra"
+alias_is_moving = true
+# R1 (2026-12-08): modelo concreto fixado pelo autor para uso confirmatorio.
+resolved_model = "google/gemini-4-carbon"
+
+[limits]
+max_parallel_nodes = 3
+require_budget = true
+max_attempts = 2
+max_input_tokens = 8192
+max_output_tokens = 2048
+
+[experiments]
+execution_modes = ["infrastructure_fixture", "cloud_fixed", "cloud_tiered"]
+freeze_plan_before_timed_run = true
+allow_unpinned_aliases_in_confirmatory = false
+allow_cross_tier_fallback_in_confirmatory = false

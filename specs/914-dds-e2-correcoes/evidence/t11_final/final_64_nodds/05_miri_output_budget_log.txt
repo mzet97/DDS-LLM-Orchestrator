@@ -1,0 +1,164 @@
+warning: unused workspace dependency `russh-keys`
+  --> Cargo.toml:61:1
+   |
+61 | russh-keys = "0.49"
+   | ^^^^^^^^^^
+   |
+   = note: `cargo::unused_workspace_dependencies` is set to `warn` by default
+help: consider removing the workspace dependency `russh-keys`
+warning: workspace (manifest) generated 1 warning
+   Compiling syn v3.0.3
+   Compiling syn v2.0.119
+   Compiling smallvec v1.15.2
+   Compiling futures-sink v0.3.34
+   Compiling cyclonedds-src v1.0.2
+   Compiling regex-automata v0.4.18
+   Compiling clap_builder v4.6.6
+   Compiling tracing-core v0.1.36
+   Compiling futures-channel v0.3.34
+   Compiling cyclonedds-rust-sys v1.2.2
+   Compiling parking_lot_core v0.9.12
+   Compiling parking_lot v0.12.5
+   Compiling dashmap v6.2.1
+   Compiling regex v1.13.1
+   Compiling clap v4.6.6
+   Compiling serde_derive v1.0.230
+   Compiling futures-macro v0.3.34
+   Compiling tokio-macros v2.7.2
+   Compiling async-trait v0.1.92
+   Compiling tokio v1.54.2
+   Compiling futures-util v0.3.34
+   Compiling zerocopy-derive v0.8.56
+   Compiling thiserror-impl v1.0.69
+   Compiling tracing-attributes v0.1.31
+   Compiling async-stream-impl v0.3.6
+   Compiling async-stream v0.3.6
+   Compiling thiserror v1.0.69
+   Compiling futures-executor v0.3.34
+   Compiling zerocopy v0.8.56
+   Compiling tracing v0.1.44
+   Compiling futures v0.3.34
+   Compiling serde v1.0.230
+   Compiling cyclonedds-build v3.1.2
+   Compiling tinytemplate v1.2.1
+   Compiling dds-contract v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/dds-contract)
+   Compiling half v2.7.1
+   Compiling ahash v0.8.12
+   Compiling orch-common v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/orch-common)
+   Compiling ciborium-ll v0.2.2
+   Compiling ciborium v0.2.2
+   Compiling criterion v0.5.1
+   Compiling dds-dataspace v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/dds-dataspace)
+    Finished `test` profile [unoptimized + partial debuginfo] target(s) in 2m 18s
+     Running unittests src/lib.rs (<HOME>/dds-e2-2026-12-21/target/final64-miri/miri/x86_64-unknown-linux-gnu/debug/build/dds-dataspace/ff20512373548051/out/dds_dataspace-ff20512373548051)
+
+running 4 tests
+test cache::budget_tests::reserva_que_nao_cabe_nao_muda_nada ... ok
+test cache::budget_tests::reservas_concorrentes_nao_passam_do_teto ... warning: integer-to-pointer cast
+    --> <HOME>/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/parking_lot_core-0.9.12/src/word_lock.rs:320:9
+     |
+ 320 |         (self & QUEUE_MASK) as *const ThreadData
+     |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ integer-to-pointer cast
+     |
+     = help: this program is using integer-to-pointer casts or (equivalently) `ptr::with_exposed_provenance`, which means that Miri might miss pointer bugs in this program
+     = help: see https://doc.rust-lang.org/nightly/std/ptr/fn.with_exposed_provenance.html for more details on that operation
+     = help: to ensure that Miri does not miss bugs in your program, use Strict Provenance APIs (https://doc.rust-lang.org/nightly/std/ptr/index.html#strict-provenance, https://crates.io/crates/sptr) instead
+     = help: you can then set `MIRIFLAGS=-Zmiri-strict-provenance` to ensure you are not relying on `with_exposed_provenance` semantics
+     = help: alternatively, `MIRIFLAGS=-Zmiri-permissive-provenance` disables this warning
+     = note: this is on thread `unnamed-12`
+     = note: stack backtrace:
+             0: <usize as parking_lot_core::word_lock::LockState>::queue_head
+                 at <HOME>/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/parking_lot_core-0.9.12/src/word_lock.rs:320:9: 320:49
+             1: parking_lot_core::word_lock::WordLock::unlock
+                 at <HOME>/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/parking_lot_core-0.9.12/src/word_lock.rs:104:39: 104:57
+             2: parking_lot_core::parking_lot::park::<{closure@dashmap::lock::RawRwLock::lock_exclusive_slow::{closure#0}}, {closure@dashmap::lock::RawRwLock::lock_exclusive_slow::{closure#1}}, {closure@dashmap::lock::RawRwLock::lock_exclusive_slow::{closure#2}}>::{closure#0}
+                 at <HOME>/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/parking_lot_core-0.9.12/src/parking_lot.rs:624:9: 624:30
+             3: parking_lot_core::parking_lot::with_thread_data::<parking_lot_core::parking_lot::ParkResult, {closure@parking_lot_core::parking_lot::park<{closure@dashmap::lock::RawRwLock::lock_exclusive_slow::{closure#0}}, {closure@dashmap::lock::RawRwLock::lock_exclusive_slow::{closure#1}}, {closure@dashmap::lock::RawRwLock::lock_exclusive_slow::{closure#2}}>::{closure#0}}>
+                 at <HOME>/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/parking_lot_core-0.9.12/src/parking_lot.rs:207:5: 207:36
+             4: parking_lot_core::parking_lot::park::<{closure@dashmap::lock::RawRwLock::lock_exclusive_slow::{closure#0}}, {closure@dashmap::lock::RawRwLock::lock_exclusive_slow::{closure#1}}, {closure@dashmap::lock::RawRwLock::lock_exclusive_slow::{closure#2}}>
+                 at <HOME>/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/parking_lot_core-0.9.12/src/parking_lot.rs:600:5: 705:7
+             5: dashmap::lock::RawRwLock::lock_exclusive_slow
+                 at <HOME>/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/dashmap-6.2.1/src/lock.rs:127:21: 137:22
+             6: <dashmap::lock::RawRwLock as parking_lot::lock_api::RawRwLock>::lock_exclusive
+                 at <HOME>/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/dashmap-6.2.1/src/lock.rs:39:13: 39:39
+             7: <dashmap::DashMap<std::string::String, usize, ahash::RandomState> as dashmap::Map<'_, std::string::String, usize, ahash::RandomState>>::_yield_write_shard
+                 at <HOME>/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/dashmap-6.2.1/src/lib.rs:928:9: 928:45
+             8: <dashmap::DashMap<std::string::String, usize, ahash::RandomState> as dashmap::Map<'_, std::string::String, usize, ahash::RandomState>>::_entry
+                 at <HOME>/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/dashmap-6.2.1/src/lib.rs:1190:34: 1190:62
+             9: dashmap::DashMap::<std::string::String, usize, ahash::RandomState>::entry
+                 at <HOME>/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/dashmap-6.2.1/src/lib.rs:872:9: 872:25
+             10: cache::OutputBudget::reserve
+                 at crates/dds-dataspace/src/cache.rs:232:15: 232:54
+             11: cache::budget_tests::reservas_concorrentes_nao_passam_do_teto::{closure#0}::{closure#0}
+                 at crates/dds-dataspace/src/cache.rs:2784:24: 2784:48
+note: the last function in that backtrace got called indirectly due to this code
+    --> crates/dds-dataspace/src/cache.rs:2781:17
+     |
+2781 | /                 std::thread::spawn(move || {
+2782 | |                     let task = format!("t{i}");
+2783 | |                     largada.wait();
+2784 | |                     if budget.reserve(&task, 1) {
+...    |
+2787 | |                 })
+     | |__________________^
+
+error: Undefined Behavior: incorrect c-variadic argument type for `syscall(SYS_futex, ...)`: expected argument #2 to have type `*mut u32` but got incompatible type `&std::sync::atomic::Atomic<i32>`
+    --> <HOME>/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/parking_lot_core-0.9.12/src/thread_parker/linux.rs:112:13
+     |
+ 112 | /             libc::syscall(
+ 113 | |                 libc::SYS_futex,
+ 114 | |                 &self.futex,
+ 115 | |                 libc::FUTEX_WAIT | libc::FUTEX_PRIVATE_FLAG,
+ 116 | |                 1,
+ 117 | |                 ts_ptr,
+ 118 | |             )
+     | |_____________^ Undefined Behavior occurred here
+     |
+     = help: this indicates a bug in the program: it performed an invalid operation, and caused Undefined Behavior
+     = help: see https://doc.rust-lang.org/nightly/reference/behavior-considered-undefined.html for further information
+     = note: this is on thread `unnamed-12`
+     = note: stack backtrace:
+             0: parking_lot_core::thread_parker::imp::ThreadParker::futex_wait
+                 at <HOME>/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/parking_lot_core-0.9.12/src/thread_parker/linux.rs:112:13: 118:14
+             1: <parking_lot_core::thread_parker::imp::ThreadParker as parking_lot_core::thread_parker::ThreadParkerT>::park
+                 at <HOME>/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/parking_lot_core-0.9.12/src/thread_parker/linux.rs:66:13: 66:34
+             2: parking_lot_core::parking_lot::park::<{closure@dashmap::lock::RawRwLock::lock_exclusive_slow::{closure#0}}, {closure@dashmap::lock::RawRwLock::lock_exclusive_slow::{closure#1}}, {closure@dashmap::lock::RawRwLock::lock_exclusive_slow::{closure#2}}>::{closure#0}
+                 at <HOME>/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/parking_lot_core-0.9.12/src/parking_lot.rs:635:17: 635:42
+             3: parking_lot_core::parking_lot::with_thread_data::<parking_lot_core::parking_lot::ParkResult, {closure@parking_lot_core::parking_lot::park<{closure@dashmap::lock::RawRwLock::lock_exclusive_slow::{closure#0}}, {closure@dashmap::lock::RawRwLock::lock_exclusive_slow::{closure#1}}, {closure@dashmap::lock::RawRwLock::lock_exclusive_slow::{closure#2}}>::{closure#0}}>
+                 at <HOME>/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/parking_lot_core-0.9.12/src/parking_lot.rs:207:5: 207:36
+             4: parking_lot_core::parking_lot::park::<{closure@dashmap::lock::RawRwLock::lock_exclusive_slow::{closure#0}}, {closure@dashmap::lock::RawRwLock::lock_exclusive_slow::{closure#1}}, {closure@dashmap::lock::RawRwLock::lock_exclusive_slow::{closure#2}}>
+                 at <HOME>/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/parking_lot_core-0.9.12/src/parking_lot.rs:600:5: 705:7
+             5: dashmap::lock::RawRwLock::lock_exclusive_slow
+                 at <HOME>/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/dashmap-6.2.1/src/lock.rs:127:21: 137:22
+             6: <dashmap::lock::RawRwLock as parking_lot::lock_api::RawRwLock>::lock_exclusive
+                 at <HOME>/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/dashmap-6.2.1/src/lock.rs:39:13: 39:39
+             7: <dashmap::DashMap<std::string::String, usize, ahash::RandomState> as dashmap::Map<'_, std::string::String, usize, ahash::RandomState>>::_yield_write_shard
+                 at <HOME>/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/dashmap-6.2.1/src/lib.rs:928:9: 928:45
+             8: <dashmap::DashMap<std::string::String, usize, ahash::RandomState> as dashmap::Map<'_, std::string::String, usize, ahash::RandomState>>::_entry
+                 at <HOME>/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/dashmap-6.2.1/src/lib.rs:1190:34: 1190:62
+             9: dashmap::DashMap::<std::string::String, usize, ahash::RandomState>::entry
+                 at <HOME>/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/dashmap-6.2.1/src/lib.rs:872:9: 872:25
+             10: cache::OutputBudget::reserve
+                 at crates/dds-dataspace/src/cache.rs:232:15: 232:54
+             11: cache::budget_tests::reservas_concorrentes_nao_passam_do_teto::{closure#0}::{closure#0}
+                 at crates/dds-dataspace/src/cache.rs:2784:24: 2784:48
+note: the last function in that backtrace got called indirectly due to this code
+    --> crates/dds-dataspace/src/cache.rs:2781:17
+     |
+2781 | /                 std::thread::spawn(move || {
+2782 | |                     let task = format!("t{i}");
+2783 | |                     largada.wait();
+2784 | |                     if budget.reserve(&task, 1) {
+...    |
+2787 | |                 })
+     | |__________________^
+
+note: some details are omitted, run with `MIRIFLAGS=-Zmiri-backtrace=full` for a verbose backtrace
+
+error: aborting due to 1 previous error; 1 warning emitted
+
+error: test failed, to rerun pass `-p dds-dataspace --lib`
+
+Caused by:
+  process didn't exit successfully: `<HOME>/.rustup/toolchains/nightly-x86_64-unknown-linux-gnu/bin/cargo-miri runner <HOME>/dds-e2-2026-12-21/target/final64-miri/miri/x86_64-unknown-linux-gnu/debug/build/dds-dataspace/ff20512373548051/out/dds_dataspace-ff20512373548051 budget_tests` (exit status: 1)
+note: test exited abnormally; to see the full output pass --no-capture to the harness.

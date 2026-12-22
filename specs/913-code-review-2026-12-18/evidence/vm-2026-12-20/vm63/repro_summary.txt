@@ -1,0 +1,13 @@
+build RC=0 (4 s)
+binario: /home/agent/tese-review-2026-12-20/target-repro/x86_64-unknown-linux-gnu/debug/build/tsan_repro/845738c45fdbb20b/out/tsan_repro-845738c45fdbb20b
+run 1: RC=66 testes_ok=1 relatorios_tsan=22
+run 2: RC=66 testes_ok=1 relatorios_tsan=22
+run 3: RC=66 testes_ok=1 relatorios_tsan=22
+run 4: RC=66 testes_ok=1 relatorios_tsan=22
+run 5: RC=66 testes_ok=1 relatorios_tsan=22
+frames distintos do topo dos relatorios:
+     40     #1 <core::option::Option<core::task::wake::Waker>>::take /home/agent/.rustup/toolchains/nightly-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/option.rs:1904 
+     25     #1 <core::sync::atomic::Atomic<usize>>::load /home/agent/.rustup/toolchains/nightly-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/sync/atomic.rs:3155 
+     25     #1 <core::sync::atomic::Atomic<u32>>::compare_exchange /home/agent/.rustup/toolchains/nightly-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/sync/atomic.rs:3454 
+     20     #1 <tokio::runtime::io::scheduled_io::ScheduledIo>::wake /home/agent/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/tokio-1.54.2/src/runtime/io/scheduled_io.rs:271 
+REPRO_DONE

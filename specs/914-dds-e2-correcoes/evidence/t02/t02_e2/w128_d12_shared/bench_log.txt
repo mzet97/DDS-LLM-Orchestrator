@@ -1,0 +1,9 @@
+2026-12-21T19:08:46.752770Z  INFO dds_bench::app: dds-bench iniciando scenario=E2 name=Vazão sob Concorrência domain=231 duration_s=12.0 arm=nfcm workers=128 tasks_reader="shared"
+2026-12-21T19:08:46.761627Z  INFO dds_dataspace: DataSpace iniciado com 19 tópicos domain_id=231 ownership_strength=10
+2026-12-21T19:08:46.764152Z  INFO benchmarks::driver: closed-loop: iniciando fase de concorrência level=128 phase=1 of=1 phase_s=12.0
+2026-12-21T19:08:55.484312Z  WARN dds_dataspace::cache: cache admission: amostra rejeitada (cap) rejected_total=1
+2026-12-21T19:08:56.162857Z  WARN dds_dataspace::cache: cache admission: amostra rejeitada (cap) rejected_total=256
+2026-12-21T19:08:56.861211Z  WARN dds_dataspace::cache: cache admission: amostra rejeitada (cap) rejected_total=512
+2026-12-21T19:08:56.999833Z  WARN dds_dataspace::cache: cache admission: amostra rejeitada (cap) rejected_total=768
+2026-12-21T19:08:58.450982Z  WARN dds_dataspace::cache: cache admission: amostra rejeitada (cap) rejected_total=1024
+submetidas=4309 ok=4309 erros=0 timeouts=0 amostras_status=51123 em 16.1s concurrency=[128] → <HOME>/dds-e2-2026-12-21/runs/t02_e2/w128_d12_shared/e2_nfcm_s7_44c267b2.jsonl

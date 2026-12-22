@@ -1,0 +1,28 @@
+warning: unused workspace dependency `russh-keys`
+  --> Cargo.toml:61:1
+   |
+61 | russh-keys = "0.49"
+   | ^^^^^^^^^^
+   |
+   = note: `cargo::unused_workspace_dependencies` is set to `warn` by default
+help: consider removing the workspace dependency `russh-keys`
+warning: workspace (manifest) generated 1 warning
+   Compiling dds-contract v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/dds-contract)
+   Compiling dds-dataspace v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/dds-dataspace)
+    Finished `test` profile [unoptimized] target(s) in 10.79s
+     Running tests/shared_waitset.rs (<HOME>/dds-e2-2026-12-21/target/final64-asan/x86_64-unknown-linux-gnu/debug/build/dds-dataspace/4ea22642acf66fbd/out/shared_waitset-4ea22642acf66fbd)
+
+running 10 tests
+test backlog_nao_drenado_nao_faz_o_driver_girar ... ok
+test dataspace_esquecido_sem_stream_nao_trava_shutdown_do_runtime ... ok
+test driver_sobrevive_a_registro_e_liberacao_concorrentes ... ok
+test drop_do_dataspace_encerra_streams_graciosamente ... ok
+test n_concurrent_streams_share_one_waitset_and_still_see_everything ... ok
+test rajada_acima_de_64_registros_entrega_a_todos ... ok
+test registro_apos_ociosidade_entrega_e_remocao_volta_a_ociosidade ... ok
+test sem_nenhum_stream_o_driver_nao_gira ... ok
+test stream_ativa_recebe_enquanto_outra_tem_backlog ... ok
+test stream_ociosa_nao_faz_o_driver_girar ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.77s
+

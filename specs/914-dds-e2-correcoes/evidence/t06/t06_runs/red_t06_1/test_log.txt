@@ -1,0 +1,44 @@
+   Compiling dds-contract v0.1.0 (<R>/ws-dev/crates/dds-contract)
+   Compiling dds-dataspace v0.1.0 (<R>/ws-dev/crates/dds-dataspace)
+   Compiling client v0.1.0 (<R>/ws-dev/crates/client)
+   Compiling workflow-engine v0.1.0 (<R>/ws-dev/crates/workflow-engine)
+   Compiling benchmarks v0.1.0 (<R>/ws-dev/crates/benchmarks)
+   Compiling agent v0.1.0 (<R>/ws-dev/crates/agent)
+    Finished `test` profile [unoptimized] target(s) in 12.36s
+     Running tests/t06_red_repro.rs (<R>/target/chk/debug/deps/t06_red_repro-49cca0bd596626ed)
+
+running 3 tests
+test red_e4_arm_registra_qos_efetiva ... FAILED
+test red_e5_finished_at_ns_e_instrument_version ... FAILED
+test red_shared_nao_duplica_status_samples ... FAILED
+
+failures:
+
+---- red_e4_arm_registra_qos_efetiva stdout ----
+
+thread 'red_e4_arm_registra_qos_efetiva' (218710) panicked at crates/benchmarks/tests/t06_red_repro.rs:95:5:
+E4 nao registrou qos_effective (nem aplicou --arm ao writer)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- red_e5_finished_at_ns_e_instrument_version stdout ----
+
+thread 'red_e5_finished_at_ns_e_instrument_version' (218729) panicked at crates/benchmarks/tests/t06_red_repro.rs:60:5:
+E5 finished_at_ns capturado antes do termino: wall_ms=0.008ms vs latency_ms=133.443ms
+
+---- red_shared_nao_duplica_status_samples stdout ----
+
+thread 'red_shared_nao_duplica_status_samples' (218748) panicked at crates/benchmarks/tests/t06_red_repro.rs:127:5:
+dupla contagem em shared: status_samples=618 submitted=76 (8.13 amostras/task)
+
+
+failures:
+    red_e4_arm_registra_qos_efetiva
+    red_e5_finished_at_ns_e_instrument_version
+    red_shared_nao_duplica_status_samples
+
+test result: FAILED. 0 passed; 3 failed; 0 ignored; 0 measured; 0 filtered out; finished in 13.46s
+
+error: test failed, to rerun pass `-p benchmarks --test t06_red_repro`
+error: 1 target failed:
+    `-p benchmarks --test t06_red_repro`
+TEST rc=101 em 25 s

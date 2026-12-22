@@ -25,6 +25,7 @@
 
 use crate::claim::{FileClaimStore, OwnerId};
 use crate::handler::ToolRegistry;
+use crate::mcp::{connect_registry, McpServerConfig};
 use crate::service::ToolCallService;
 use crate::tools::{external_tools, FilesystemTool};
 use anyhow::{Context, Result};
@@ -58,6 +59,28 @@ pub fn build_service(
     build_service_from_data_space(data_space, filesystem_root)
 }
 
+/// Sobe o gateway com um registry **já montado** — usado no modo cliente MCP,
+/// em que o registry vem de `tools/list` (e não das tools nativas).
+pub fn build_service_with_registry(
+    domain_id: u32,
+    filesystem_root: impl AsRef<Path>,
+    registry: ToolRegistry,
+) -> Result<Arc<ToolCallService<DataSpace>>> {
+    let data_space = DataSpace::new(domain_id, DataSpace::STRENGTH_ORCHESTRATOR)
+        .context("falha ao subir o DataSpace")?;
+    build_service_from_parts(data_space, filesystem_root, registry)
+}
+
+/// Registry do modo **cliente MCP**: APENAS as tools anunciadas por
+/// `tools/list` do servidor MCP (as tools nativas e os stubs externos NÃO
+/// são registrados).
+pub async fn mcp_registry(config: &McpServerConfig) -> Result<ToolRegistry> {
+    let (registry, _client) = connect_registry(config)
+        .await
+        .map_err(|error| anyhow::anyhow!("falha ao conectar no servidor MCP: {error}"))?;
+    Ok(registry)
+}
+
 #[cfg(feature = "security")]
 pub fn build_service_with_security(
     domain_id: u32,
@@ -74,12 +97,39 @@ pub fn build_service_with_security(
     build_service_from_data_space(data_space, filesystem_root)
 }
 
+/// Sobe o gateway com DDS-Security e um registry já montado (modo cliente MCP).
+#[cfg(feature = "security")]
+pub fn build_service_with_security_and_registry(
+    domain_id: u32,
+    filesystem_root: impl AsRef<Path>,
+    security: Option<dds_dataspace::SecurityConfig>,
+    registry: ToolRegistry,
+) -> Result<Arc<ToolCallService<DataSpace>>> {
+    let data_space = DataSpace::new_with_profile_and_security(
+        domain_id,
+        DataSpace::STRENGTH_ORCHESTRATOR,
+        None,
+        security,
+    )
+    .context("falha ao subir o DataSpace")?;
+    build_service_from_parts(data_space, filesystem_root, registry)
+}
+
 fn build_service_from_data_space(
     data_space: DataSpace,
     filesystem_root: impl AsRef<Path>,
 ) -> Result<Arc<ToolCallService<DataSpace>>> {
     let filesystem_root = filesystem_root.as_ref();
     let registry = default_registry(filesystem_root)?;
+    build_service_from_parts(data_space, filesystem_root, registry)
+}
+
+fn build_service_from_parts(
+    data_space: DataSpace,
+    filesystem_root: impl AsRef<Path>,
+    registry: ToolRegistry,
+) -> Result<Arc<ToolCallService<DataSpace>>> {
+    let filesystem_root = filesystem_root.as_ref();
     let claims = Arc::new(
         FileClaimStore::new(&filesystem_root.join(".mcp-claims"))
             .context("falha ao abrir o store de claims")?,

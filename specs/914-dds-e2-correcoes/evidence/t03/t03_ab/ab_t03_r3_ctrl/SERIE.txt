@@ -1,0 +1,123 @@
+
+== w128_d12_per-worker: 2530 registros ok=2530
+   janela: bench de +0,00 s a +22.45 s
+   agente (instrumentado): tasks_len=2048 tasks_rejected=0 tasks_evicted=1861 cache_rejections=0 rejections_by_kind=nenhuma output_bytes_rejected=0 rss_kb=144112 claim_queue_len=0 in_flight=0 slots_busy=0 completed_total=2530 failed_total=0 pool_submitted=12650 pool_completed=12650 pool_failed=0 output_write_retries=0 output_chunks_failed=0 output_ghost_final=0 output_ack_timeouts=0 output_final_unresolved=0 output_drain_timeouts=0 outputs_len=0 output_key_rejections=terminal=0,ausente=0,ativa=0 output_keys_evicted=terminal=0,ausente=0,ativa=0
+   bench (instrumentado): tasks_len=2049 tasks_rejected=0 tasks_evicted=19590 cache_rejections=0 rejections_by_kind=nenhuma output_bytes_rejected=0 rss_kb=290560 elapsed_s=22.196015974 submitted=2530 ok=2524 errors=0 timeouts=0 status_samples=1783011 outputs_len=2047 output_key_rejections=terminal=0,ausente=0,ativa=0 output_keys_evicted=terminal=0,ausente=0,ativa=0
+   série (segundo; tasks_len/recusas/RSS MiB [outputs_len/blocos recusados por teto de chaves]):
+     + -1.30s  agente   0/0/19 [0/0]  bench              ·
+     + -0.29s  agente   0/0/19 [0/0]  bench              ·
+     +  0.21s  agente              ·  bench 128/0/33 [57/0]
+     +  0.72s  agente 299/0/30 [0/0]  bench              ·
+     +  1.22s  agente              ·  bench 512/0/52 [496/0]
+     +  1.72s  agente 722/0/41 [0/0]  bench              ·
+     +  2.24s  agente              ·  bench 918/0/81 [894/0]
+     +  2.73s  agente 1132/0/52 [0/0]  bench              ·
+     +  3.24s  agente              ·  bench 1323/0/102 [1275/0]
+     +  3.73s  agente 1525/0/64 [0/0]  bench              ·
+     +  4.25s  agente              ·  bench 1726/0/138 [1674/0]
+     +  4.74s  agente 1917/0/76 [0/0]  bench              ·
+     +  5.27s  agente              ·  bench 2047/0/154 [2009/0]
+     +  5.75s  agente 2048/0/88 [0/0]  bench              ·
+     +  6.75s  agente 2048/0/99 [0/0]  bench              ·
+     +  7.76s  agente 2048/0/104 [0/0]  bench              ·
+     +  8.77s  agente 2048/0/110 [0/0]  bench              ·
+     +  9.77s  agente 2048/0/115 [0/0]  bench              ·
+     + 10.78s  agente 2048/0/121 [0/0]  bench              ·
+     + 11.78s  agente 2048/0/126 [0/0]  bench              ·
+     + 12.79s  agente 2048/0/131 [0/0]  bench              ·
+     + 13.79s  agente 2048/0/134 [0/0]  bench              ·
+     + 14.80s  agente 2048/0/137 [0/0]  bench              ·
+     + 15.81s  agente 2048/0/138 [0/0]  bench              ·
+     + 15.88s  agente              ·  bench 2048/0/283 [1935/0]
+     + 16.81s  agente 2048/0/140 [0/0]  bench              ·
+     + 17.82s  agente 2048/0/140 [0/0]  bench              ·
+     + 18.27s  agente              ·  bench 2049/0/283 [1935/0]
+     + 18.82s  agente 2048/0/140 [0/0]  bench              ·
+     + 19.83s  agente 2048/0/140 [0/0]  bench              ·
+     + 20.83s  agente 2048/0/140 [0/0]  bench              ·
+     + 21.84s  agente 2048/0/140 [0/0]  bench              ·
+     + 21.98s  agente              ·  bench 2049/0/283 [2047/0]
+     + 22.85s  agente 2048/0/140 [0/0]  bench              ·
+   tasks concluídas pelo agente (linhas de log): 2530
+   IDs com falha enviados ANTES da 1ª recusa: 0; IDs ok enviados DEPOIS dela: 0
+
+== w128_d12_shared: 4047 registros ok=4047
+   janela: bench de +0,00 s a +16.08 s
+   agente (instrumentado): tasks_len=2048 tasks_rejected=0 tasks_evicted=7774 cache_rejections=0 rejections_by_kind=nenhuma output_bytes_rejected=0 rss_kb=198680 claim_queue_len=0 in_flight=0 slots_busy=0 completed_total=4047 failed_total=0 pool_submitted=20235 pool_completed=20235 pool_failed=0 output_write_retries=0 output_chunks_failed=0 output_ghost_final=0 output_ack_timeouts=0 output_final_unresolved=0 output_drain_timeouts=0 outputs_len=0 output_key_rejections=terminal=0,ausente=0,ativa=0 output_keys_evicted=terminal=0,ausente=0,ativa=0
+   bench (instrumentado): tasks_len=2048 tasks_rejected=0 tasks_evicted=10882 cache_rejections=0 rejections_by_kind=nenhuma output_bytes_rejected=0 rss_kb=90712 elapsed_s=16.001243166 submitted=4047 ok=4033 errors=0 timeouts=0 status_samples=47716 outputs_len=1989 output_key_rejections=terminal=0,ausente=0,ativa=0 output_keys_evicted=terminal=1,ausente=903,ativa=0
+   série (segundo; tasks_len/recusas/RSS MiB [outputs_len/blocos recusados por teto de chaves]):
+     + -1.30s  agente   0/0/19 [0/0]  bench              ·
+     + -0.29s  agente   0/0/19 [0/0]  bench              ·
+     +  0.21s  agente              ·  bench 128/0/13 [128/0]
+     +  0.71s  agente 384/0/30 [0/0]  bench              ·
+     +  1.21s  agente              ·  bench 512/0/20 [512/0]
+     +  1.72s  agente 768/0/39 [0/0]  bench              ·
+     +  2.22s  agente              ·  bench 1002/0/28 [896/0]
+     +  2.73s  agente 1152/0/51 [0/0]  bench              ·
+     +  3.22s  agente              ·  bench 1408/0/34 [1302/0]
+     +  3.75s  agente 1563/0/63 [0/0]  bench              ·
+     +  4.23s  agente              ·  bench 1792/0/41 [1792/0]
+     +  4.75s  agente 2048/0/77 [0/0]  bench              ·
+     +  5.24s  agente              ·  bench 2047/0/47 [2047/0]
+     +  5.76s  agente 2048/0/90 [0/0]  bench              ·
+     +  6.24s  agente              ·  bench 2047/0/53 [2026/0]
+     +  6.77s  agente 2048/0/104 [0/0]  bench              ·
+     +  7.25s  agente              ·  bench 2047/0/60 [1967/0]
+     +  7.77s  agente 2048/0/119 [0/0]  bench              ·
+     +  8.25s  agente              ·  bench 2048/0/67 [2014/0]
+     +  8.78s  agente 2048/0/134 [0/0]  bench              ·
+     +  9.26s  agente              ·  bench 2048/0/72 [2048/0]
+     +  9.79s  agente 2048/0/146 [0/0]  bench              ·
+     + 10.26s  agente              ·  bench 2048/0/76 [2048/0]
+     + 10.79s  agente 2048/0/157 [0/0]  bench              ·
+     + 11.27s  agente              ·  bench 2048/0/80 [2048/0]
+     + 11.80s  agente 2048/0/166 [0/0]  bench              ·
+     + 12.27s  agente              ·  bench 2048/0/83 [2046/0]
+     + 12.80s  agente 2048/0/175 [0/0]  bench              ·
+     + 13.28s  agente              ·  bench 2048/0/85 [2048/0]
+     + 13.81s  agente 2048/0/183 [0/0]  bench              ·
+     + 14.29s  agente              ·  bench 2048/0/87 [2048/0]
+     + 14.81s  agente 2048/0/189 [0/0]  bench              ·
+     + 15.29s  agente              ·  bench 2048/0/88 [1989/0]
+     + 15.82s  agente 2048/0/194 [0/0]  bench              ·
+   tasks concluídas pelo agente (linhas de log): 4047
+   IDs com falha enviados ANTES da 1ª recusa: 0; IDs ok enviados DEPOIS dela: 0
+
+== w64_d12_shared: 2752 registros ok=2752
+   janela: bench de +0,00 s a +14.54 s
+   agente (instrumentado): tasks_len=2048 tasks_rejected=0 tasks_evicted=787 cache_rejections=0 rejections_by_kind=nenhuma output_bytes_rejected=0 rss_kb=121804 claim_queue_len=0 in_flight=24 slots_busy=24 completed_total=2728 failed_total=0 pool_submitted=13736 pool_completed=13736 pool_failed=0 output_write_retries=0 output_chunks_failed=0 output_ghost_final=0 output_ack_timeouts=0 output_final_unresolved=0 output_drain_timeouts=0 outputs_len=0 output_key_rejections=terminal=0,ausente=0,ativa=0 output_keys_evicted=terminal=0,ausente=0,ativa=0
+   bench (instrumentado): tasks_len=2048 tasks_rejected=0 tasks_evicted=959 cache_rejections=0 rejections_by_kind=nenhuma output_bytes_rejected=0 rss_kb=62112 elapsed_s=14.000874377 submitted=2706 ok=2642 errors=0 timeouts=0 status_samples=28767 outputs_len=2048 output_key_rejections=terminal=0,ausente=0,ativa=0 output_keys_evicted=terminal=0,ausente=0,ativa=0
+   série (segundo; tasks_len/recusas/RSS MiB [outputs_len/blocos recusados por teto de chaves]):
+     + -1.30s  agente   0/0/19 [0/0]  bench              ·
+     + -0.29s  agente   0/0/19 [0/0]  bench              ·
+     +  0.21s  agente              ·  bench 64/0/11 [64/0]
+     +  0.72s  agente 192/0/25 [0/0]  bench              ·
+     +  1.22s  agente              ·  bench 256/0/15 [256/0]
+     +  1.72s  agente 384/0/30 [0/0]  bench              ·
+     +  2.23s  agente              ·  bench 512/0/19 [448/0]
+     +  2.73s  agente 576/0/36 [0/0]  bench              ·
+     +  3.23s  agente              ·  bench 704/0/23 [662/0]
+     +  3.73s  agente 776/0/42 [0/0]  bench              ·
+     +  4.24s  agente              ·  bench 840/0/26 [832/0]
+     +  4.97s  agente 840/0/44 [0/0]  bench              ·
+     +  5.37s  agente              ·  bench 960/0/29 [896/0]
+     +  5.97s  agente 1088/0/53 [0/0]  bench              ·
+     +  6.37s  agente              ·  bench 1152/0/32 [1152/0]
+     +  6.98s  agente 1280/0/59 [0/0]  bench              ·
+     +  7.38s  agente              ·  bench 1344/0/35 [1344/0]
+     +  7.99s  agente 1472/0/67 [0/0]  bench              ·
+     +  8.38s  agente              ·  bench 1543/0/38 [1536/0]
+     +  8.99s  agente 1670/0/75 [0/0]  bench              ·
+     +  9.39s  agente              ·  bench 1792/0/42 [1728/0]
+     + 10.00s  agente 1920/0/84 [0/0]  bench              ·
+     + 10.39s  agente              ·  bench 1984/0/46 [1984/0]
+     + 11.00s  agente 2048/0/93 [0/0]  bench              ·
+     + 11.40s  agente              ·  bench 2047/0/50 [2047/0]
+     + 12.01s  agente 2048/0/102 [0/0]  bench              ·
+     + 12.40s  agente              ·  bench 2048/0/53 [2043/0]
+     + 13.01s  agente 2048/0/110 [0/0]  bench              ·
+     + 13.41s  agente              ·  bench 2047/0/57 [2008/0]
+     + 14.02s  agente 2048/0/118 [0/0]  bench              ·
+     + 14.42s  agente              ·  bench 2048/0/60 [2048/0]
+   tasks concluídas pelo agente (linhas de log): 2752
+   IDs com falha enviados ANTES da 1ª recusa: 0; IDs ok enviados DEPOIS dela: 0

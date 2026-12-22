@@ -1,0 +1,8 @@
+   Compiling dds-contract v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/dds-contract)
+    Checking cyclonedds v3.1.2
+    Checking orch-common v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/orch-common)
+    Checking openrouter v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/openrouter)
+    Checking dds-dataspace v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/dds-dataspace)
+    Checking workflow-engine v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/workflow-engine)
+    Checking agent v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/agent)
+    Finished `dev` profile [unoptimized] target(s) in 9.27s

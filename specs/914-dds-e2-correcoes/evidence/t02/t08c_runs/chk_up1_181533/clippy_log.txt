@@ -1,0 +1,8 @@
+    Checking futures-util v0.3.34
+    Checking thiserror v2.0.20
+   Compiling dds-contract v0.1.0 (<R>/ws-dev/crates/dds-contract)
+    Checking futures-executor v0.3.34
+    Checking cyclonedds v3.1.2
+    Checking futures v0.3.34
+    Checking dds-dataspace v0.1.0 (<R>/ws-dev/crates/dds-dataspace)
+    Finished `dev` profile [unoptimized] target(s) in 12.08s

@@ -1,0 +1,5 @@
+binary: rustc
+HEAD: 428c759 fix(deps): owned_ttf_parser 0.25.1 no lock; a 0.25.2 e a 0.25.3 quebram o ab_glyph 0.2.32
+arvore de trabalho: ?? tools/tsan.supp
+arvore de trabalho: ?? tools/ws_tsan.sh
+disco livre antes: 11G

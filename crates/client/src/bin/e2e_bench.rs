@@ -42,6 +42,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         client_id: "e2e-bench-rust".to_string(),
         dds_domain: domain,
         timeout_ms: 60_000,
+        event_channel_capacity: client::DEFAULT_EVENT_CHANNEL_CAPACITY,
     };
     let helper = DdsClient::new(config.clone());
     let client = Arc::new(DdsClientDds::new(config)?);

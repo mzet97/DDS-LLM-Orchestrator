@@ -1,0 +1,25 @@
+{
+  "schema": "benchmark-provenance.v1",
+  "benchmark_name": "ProtocolBench",
+  "paper_title": "ProtocolBench: Which LLM MultiAgent Protocol to Choose?",
+  "publication_venue": "Proceedings of the 43rd International Conference on Machine Learning (ICML 2026), PMLR 306:26649-26695",
+  "publication_year": 2026,
+  "doi": "PMLR nao atribui DOI individual; identificadores: 10.48550/arXiv.2510.17149 (DataCite) e OpenReview GZRiXE2zBe",
+  "repository_url": "https://github.com/ulab-uiuc/AgentProtocols",
+  "repository_commit": "6349eb97f0ca83db9cbfd44dea0bbdbb3ea9d37f",
+  "dataset_revision": "sem tag de release: a revisao e o proprio commit. Workload do Streaming Queue: scenarios/streaming_queue/data/top1000_simplified.jsonl; workload do Fail-Storm: scenarios/fail_storm_recovery/data/shards/shard0..7.jsonl. Nenhum arquivo de dados e versionado neste repositorio (ver redistribution_policy).",
+  "license": {
+    "code": "MIT (LICENSE no commit congelado, sha 8f31ff82519eb4e23f554f8960a6119d39eee137, Copyright (c) 2025 Hongyi-Du)",
+    "paper": "NAO VERIFICADA: a pagina do editor declara apenas copyright PMLR 2026",
+    "datasets": "NAO VERIFICADA: procedencia de top1000*.jsonl e dos shards do Fail-Storm nao foi confirmada em fonte primaria; ha uso de GAIA no repositorio, cuja clausula de nao re-compartilhar impede redistribuicao"
+  },
+  "original_scenario": "4 cenarios (GAIA Document QA, Streaming Queue, Safety Tech, Fail-Storm Recovery) + RouterBench. Selecionados para este projeto: Streaming Queue e Fail-Storm Recovery (BENCHMARK_INTEGRATION_MATRIX.md §2).",
+  "original_metrics": "Streaming Queue: latencia E2E (mediana, minimo, maximo, desvio) e Duration (min), com escala de workers. Fail-Storm Recovery: Answer Discovery Rate (%), latencia mediana e Recovery Time (s) em janelas de 60 s pre e pos-falha.",
+  "modified_components": "NENHUM nesta etapa. Planejado: substituicao apenas da implementacao no limite de comunicacao (backend de protocolo) por DDS / MAF / LangGraph, preservando grafo de agentes, prompts, ferramentas, agenda de falha e validadores.",
+  "adaptation_rationale": "Unico candidato cujo objeto e a camada de comunicacao entre agentes, que e a variavel de interesse da dissertacao; fornece workload, injecao de falha e escala ja definidos.",
+  "verification": {
+    "verified_at": "2026-12-12",
+    "method": "GitHub API (arvore e contents) no commit congelado; LICENSE lido do blob congelado",
+    "artifacts_frozen_in": "workload/manifest.json (git blob sha1 + tamanho por arquivo)"
+  }
+}

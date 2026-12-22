@@ -20,7 +20,12 @@ from typing import Any
 
 from . import adapter as adapter_mod
 from .digest import digest_typed
-from .questions import CAPABILITY_CATALOG, QUESTIONS_REVISION, QOS_PROFILES
+from .questions import (
+    CAPABILITY_CATALOG,
+    QOS_PROFILES,
+    QUESTIONS_REVISION,
+    SUPPORTED_QUESTIONS_REVISIONS,
+)
 
 DEFAULT_TTL_S = 120.0
 PRODUCER_ID_DEFAULT = "laya-worker-1"
@@ -155,9 +160,13 @@ def decide(intent: Any, laya: adapter_mod.LayaAdapter, *,
     """
     created = now_ns if now_ns is not None else _now_ns()
 
-    # Revisões da intenção devem casar com as perguntas ativas (contracts:
+    # Revisões da intenção devem casar com as perguntas ativas do adapter (contracts:
     # versões fixadas por intenção; sem seleção de revisão "mais recente").
-    if intent.questions_revision != QUESTIONS_REVISION:
+    adapter_rev = getattr(laya, "questions_revision", QUESTIONS_REVISION)
+    if (
+        intent.questions_revision not in SUPPORTED_QUESTIONS_REVISIONS
+        or intent.questions_revision != adapter_rev
+    ):
         d = _error_decision(intent, _RC_ORD["RC_SCHEMA_MISMATCH"], created, producer_id)
         return _finish(d)
 
@@ -173,7 +182,7 @@ def decide(intent: Any, laya: adapter_mod.LayaAdapter, *,
     if not adapter_mod.answer_is_self_consistent(answer):
         return _finish(_error_decision(intent, _RC_ORD["RC_OUTPUT_INVALID"], created, producer_id))
 
-    if intent.questions_revision != QUESTIONS_REVISION:  # pragma: no cover
+    if intent.questions_revision != adapter_rev:  # pragma: no cover
         return _finish(_error_decision(intent, _RC_ORD["RC_SCHEMA_MISMATCH"], created, producer_id))
 
     # Catálogo: probabilidades só de capacidades conhecidas (D10: sem rótulo inventado).

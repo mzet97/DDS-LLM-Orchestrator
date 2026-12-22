@@ -1,0 +1,40 @@
+{
+  "created_utc": "2026-12-09T13:06:24.206181+00:00",
+  "scenario": "seq",
+  "systems": [
+    "dds"
+  ],
+  "runs": 4,
+  "warmup": 1,
+  "case": "caso-04",
+  "model": "gemma-4-12b",
+  "llama_url": "http://127.0.0.1:8083",
+  "temperature": 0.0,
+  "max_tokens": 512,
+  "seed_base": 1000,
+  "concurrency": 4,
+  "dds_domain": 103,
+  "python": "3.12.3",
+  "prompts_dir": "/home/agent/frontier-verify/src/rust/baselines/py/baselines/prompts",
+  "provider": "openrouter",
+  "openrouter_base_url": "https://openrouter.ai/api/v1",
+  "model_requested": "z-ai/glm-5.3",
+  "tier": "medium",
+  "catalog": "/home/agent/frontier-verify/src/rust/config/models.openrouter.toml",
+  "catalog_sha256": "49ff72e019d797454d2a06571ed96cc97af6cd60c2703ff38681eee053ce9f4a",
+  "budget_microusd": 150000,
+  "max_retries": 5,
+  "allow_paid_api": true,
+  "dds_mode": "active",
+  "luna_run_bin": "/home/agent/.cache/tese-rust-target/debug/luna-run",
+  "dds_planner": "mock",
+  "dds_qos_profile": "balanced",
+  "dds_max_parallelism": 1,
+  "dds_journal_root": "/tmp/dds-verify-103/dds-journals",
+  "dds_env": [
+    "LD_LIBRARY_PATH=/home/agent/cyclonedds/install/lib"
+  ],
+  "dds_prompt_assembly": "engine (template do no + secoes de artefato resolvido); NAO e build_messages — ver BASELINE_CLOUD_PARITY.md",
+  "dds_tokens_source": "agent telemetry jsonl",
+  "dds_agent_telemetry": "/tmp/verify103-agent-tele.jsonl"
+}

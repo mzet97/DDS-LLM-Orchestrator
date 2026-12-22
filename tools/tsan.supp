@@ -1,0 +1,27 @@
+# Supressões do gate de ThreadSanitizer (`tools/ws_tsan.sh`).
+#
+# Cada corrida abaixo NÃO é defeito deste workspace. A razão e a fonte ficam
+# aqui para a linha poder ser conferida e removida quando a causa sumir:
+# remova a linha e rode o gate — se o relatório voltar, a causa continua lá.
+#
+# 1. Driver de E/S do tokio: aparece em todo spawn de processo filho com pipe
+#    (`tokio::process::Command`) num runtime multi-thread, entre
+#    `RegistrationSet::allocate` e `ScheduledIo::set_readiness`/`wake`.
+#    Reproduz num programa de 90 linhas só com tokio 1.54.2 (22 relatórios em
+#    5 de 5 execuções). A causa é do runtime do TSan: o mio duplica o fd do
+#    epoll com fcntl(F_DUPFD_CLOEXEC), que o TSan não interceptava, e a ordem
+#    de publicação pelo kernel (epoll_ctl -> epoll_wait) se perde.
+#    Corrigido no LLVM PR #221064 (2026-10-05); nightlies em LLVM 23.1.x não
+#    trazem a correção. Fonte: discussão do tokio, mensagem de 2026-12-02 —
+#    https://github.com/tokio-rs/tokio/discussions/4746
+race:tokio::runtime::io::registration_set::RegistrationSet>::allocate
+
+# 2. Índice WAL do SQLite, com mais de uma conexão no mesmo banco em modo WAL
+#    (é o que o teste de reservas concorrentes do ledger do `openrouter` faz).
+#    A leitura do cabeçalho do índice é suja POR PROJETO e validada por
+#    checksum; o próprio SQLite marca a função com SQLITE_NO_TSAN
+#    (sqlite3.c, comentário de `walIndexTryHdr`: "Another thread or process
+#    might be writing the header at the same time this procedure is trying to
+#    read it [...] A dirty read is detected by verifying that both copies of
+#    the header are the same and also by a checksum on the header.").
+race:walIndex

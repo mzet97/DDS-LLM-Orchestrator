@@ -1,0 +1,67 @@
+warning: unused workspace dependency `russh-keys`
+  --> Cargo.toml:61:1
+   |
+61 | russh-keys = "0.49"
+   | ^^^^^^^^^^
+   |
+   = note: `cargo::unused_workspace_dependencies` is set to `warn` by default
+help: consider removing the workspace dependency `russh-keys`
+warning: workspace (manifest) generated 1 warning
+   Compiling serde v1.0.230
+   Compiling zerocopy v0.8.56
+   Compiling zerocopy-derive v0.8.56
+   Compiling serde_json v1.0.157
+   Compiling hyper v1.11.0
+   Compiling num-traits v0.2.19
+   Compiling regex-automata v0.4.18
+   Compiling either v1.17.0
+   Compiling tower v0.5.3
+   Compiling dds-contract v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/dds-contract)
+   Compiling plotters-backend v0.3.7
+   Compiling ciborium-io v0.2.2
+   Compiling itertools v0.10.5
+   Compiling plotters-svg v0.3.7
+   Compiling tower-http v0.6.11
+   Compiling toml_datetime v0.6.11
+   Compiling hyper-util v0.1.20
+   Compiling serde_spanned v0.6.9
+   Compiling serde_urlencoded v0.7.1
+   Compiling toml_edit v0.22.27
+   Compiling same-file v1.0.6
+   Compiling cast v0.3.0
+   Compiling plotters v0.3.7
+   Compiling walkdir v2.5.0
+   Compiling tinytemplate v1.2.1
+   Compiling criterion-plot v0.5.0
+   Compiling tracing-serde v0.2.0
+   Compiling rayon v1.12.0
+   Compiling hyper-rustls v0.27.9
+   Compiling is-terminal v0.4.17
+   Compiling anes v0.1.6
+   Compiling reqwest v0.12.28
+   Compiling oorandom v11.1.5
+   Compiling regex v1.13.1
+   Compiling matchers v0.2.0
+   Compiling tracing-subscriber v0.3.23
+   Compiling toml v0.8.23
+   Compiling openrouter v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/openrouter)
+   Compiling half v2.7.1
+   Compiling ahash v0.8.12
+   Compiling orch-common v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/orch-common)
+   Compiling dds-dataspace v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/dds-dataspace)
+   Compiling ciborium-ll v0.2.2
+   Compiling ciborium v0.2.2
+   Compiling criterion v0.5.1
+   Compiling workflow-engine v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/workflow-engine)
+   Compiling agent v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/agent)
+    Finished `test` profile [unoptimized + partial debuginfo] target(s) in 11.55s
+     Running unittests src/lib.rs (<HOME>/dds-e2-2026-12-21/target/final64-miri/miri/x86_64-unknown-linux-gnu/debug/build/agent/cdf1a4f00dd8dc02/out/agent-cdf1a4f00dd8dc02)
+
+running 4 tests
+test claim::tests::task_antiga_com_deadline_no_futuro_continua_elegivel ... ok
+test claim::tests::task_com_deadline_vencido_nao_e_elegivel ... ok
+test claim::tests::task_nao_pendente_ou_ja_claimed_continua_inelegivel ... ok
+test claim::tests::task_sem_deadline_nao_e_restringida_por_idade ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 77 filtered out; finished in 0.89s
+

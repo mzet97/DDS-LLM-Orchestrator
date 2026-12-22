@@ -56,10 +56,24 @@ fn corrupt_journal_fails_fast() {
 /// REQ/T-820-18: falha de append desfaz a mutação em memória (replay do
 /// journal) — memória e disco nunca divergem; a mutação não aceita pelo
 /// disco não é reportada como aceita.
+/// Permissao de arquivo portatil: `set_mode` so existe no Unix; no Windows
+/// usa-se o atributo read-only (append falha, leitura continua).
+fn set_readonly(path: &std::path::Path, readonly: bool) {
+    let mut perms = std::fs::metadata(path).expect("meta").permissions();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        perms.set_mode(if readonly { 0o444 } else { 0o644 });
+    }
+    #[cfg(windows)]
+    {
+        perms.set_readonly(readonly);
+    }
+    std::fs::set_permissions(path, perms).expect("chmod");
+}
+
 #[test]
 fn append_failure_rolls_back_memory_to_journal_state() {
-    use std::os::unix::fs::PermissionsExt;
-
     let path = temp_journal("rollback");
     let mut authority = CatalogAuthority::with_journal(path.clone()).expect("boot novo");
     authority
@@ -67,9 +81,7 @@ fn append_failure_rolls_back_memory_to_journal_state() {
         .expect("primeira mutação journalizada");
 
     // Simula falha de disco: journal só-leitura (append falha, leitura ok).
-    let mut perms = std::fs::metadata(&path).expect("meta").permissions();
-    perms.set_mode(0o444);
-    std::fs::set_permissions(&path, perms).expect("chmod");
+    set_readonly(&path, true);
 
     let err = authority
         .publish(String::from("d2"), None, String::from("v2"), 0)
@@ -87,9 +99,7 @@ fn append_failure_rolls_back_memory_to_journal_state() {
     assert_eq!(authority.snapshot().items.len(), 1, "rollback do delete");
 
     // Restaura permissões para limpar.
-    let mut perms = std::fs::metadata(&path).expect("meta").permissions();
-    perms.set_mode(0o644);
-    std::fs::set_permissions(&path, perms).expect("chmod");
+    set_readonly(&path, false);
     let _ = std::fs::remove_file(&path);
 }
 
@@ -108,10 +118,17 @@ fn failed_sync_truncates_line_so_replay_ignores_it() {
     let before = std::fs::read(&path).expect("journal legivel");
 
     // Simula escrita ok + sync falho contra o arquivo real.
-    let file = std::fs::OpenOptions::new()
-        .append(true)
+    // Mesmo modo do producao: sem `append` (no Windows um handle so-append
+    // nega `set_len` e o rollback nao acontece), posicionado no fim.
+    let mut file = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
         .open(&path)
-        .expect("abre append");
+        .expect("abre escrita");
+    {
+        use std::io::{Seek, SeekFrom};
+        file.seek(SeekFrom::End(0)).expect("seek fim");
+    }
     let old_len = file.metadata().expect("meta").len();
     let err = CatalogAuthority::write_sync_truncate(
         &file,

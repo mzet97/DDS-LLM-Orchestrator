@@ -45,8 +45,19 @@ impl RunnerState {
         };
         self.cancel_current.store(true, Ordering::Relaxed);
         self.autostart = false;
+        // P2 (review de 2026-12-18): a chamada era incondicional e o crate
+        // não compilava fora do Unix (`libc::kill`/`SIGTERM` não existem lá).
+        // No Unix mantém o SIGTERM, que dá ao filho a chance de limpar.
+        #[cfg(unix)]
         // SAFETY: kill(2) com PID vivo e SIGTERM — sem memória compartilhada.
         let termed = unsafe { libc::kill(pid as libc::pid_t, libc::SIGTERM) } == 0;
+        // Fora do Unix não há sinal: `Child::kill` encerra na hora (a
+        // escalada para SIGKILL em `poll` fica sem efeito prático).
+        #[cfg(not(unix))]
+        let termed = self
+            .child
+            .as_mut()
+            .is_some_and(|child| child.kill().is_ok());
         self.push_line(if termed {
             format!("runner: SIGTERM enviado ao PID {pid}")
         } else {

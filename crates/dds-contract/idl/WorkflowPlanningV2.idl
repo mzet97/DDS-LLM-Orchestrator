@@ -1,0 +1,189 @@
+// WorkflowPlanningV2.idl
+// Contrato do planejador de fronteira (Frontier DAG): diretivas do usuário,
+// metadados de plano, aprovação e resultado.
+//
+// Módulo IDL: dds_llm_workflow_v2. AUTOCONTIDO: não referencia tipos do
+// módulo dds_llm_workflow_v1 (cada IDL é compilado separadamente pelo
+// cyclonedds-build). NENHUM struct, enum ou ordinal de WorkflowPlanning.idl é
+// alterado — os 5 tópicos da fase 900 continuam byte-idênticos.
+//
+// Decisões (specs/frontier-dag-luna/ADRs/ADR-02):
+// - Tópicos NOVOS, não substituem os v1: Workflow.Request, Workflow.PlanMeta,
+//   Workflow.Approval, Workflow.Result.
+// - Campos enum-like usam `long` carregando o ORDINAL documentado (mesma
+//   emenda 3 do v1); nenhum enum é declarado aqui, evitando colisão de
+//   literais entre módulos.
+// - `@final` em todas as structs; sem valores default de membro (idlc C e
+//   cyclonedds-build 3.0.1 rejeitam `= 1`).
+// - Workflow.Plan/Workflow.State v1 seguem sendo a fonte da barreira do agente;
+//   PlanMeta é o superconjunto correlacionado por (workflow_id, plan_revision)
+//   e amarrado por plan_hash.
+
+module dds_llm_workflow_v2 {
+
+    // ============================================================
+    // Structs de suporte
+    // ============================================================
+
+    // Passo solicitado pelo usuário (modo user_dag): imutável para o planner.
+    @final
+    struct RequestedStep {
+        string<64> node_id;                        // Id ASCII [a-z][a-z0-9_]{0,47}
+        string<2048> goal;                         // objetivo semântico
+        sequence<string<64>, 32> depends_on;       // predecessores
+        long qos_override;                         // -1 = herda o workflow; 0..4 = ordinal do perfil
+        long output_type;                          // 0=text, 1=json, 2=artifact_ref
+    };
+
+    // Anexo referenciado por hash (conteúdo fora dos tópicos DDS).
+    @final
+    struct Attachment {
+        string<256> artifact_ref;
+        string<64> sha256;
+        string<128> media_type;
+    };
+
+    // Binding tipado de entrada de um nó do plano.
+    @final
+    struct PlanInputRef {
+        string<64> name;                           // nome local da entrada
+        long source;                               // 0=user, 1=node
+        string<64> node_id;                        // predecessor; vazio quando source=user
+        string<64> output_key;                     // chave de saída declarada ou chave de entrada
+    };
+
+    // Saída declarada de um nó, com tipo.
+    @final
+    struct PlanOutputDecl {
+        string<64> key;
+        long output_type;                          // 0=text, 1=json, 2=artifact_ref (nome evita keyword Rust)
+    };
+
+    // Metadados por nó que o contrato v1 não carrega.
+    @final
+    struct PlanNodeMeta {
+        string<64> node_id;
+        long action;                               // 0=llm, 1=tool, 2=join
+        long effective_qos_profile;                // ordinal 0..4 (balanced..failover)
+        string<64> endpoint_profile_id;            // perfil DDS pré-provisionado
+        boolean approval_required;
+        sequence<PlanInputRef, 16> input_refs;
+        sequence<PlanOutputDecl, 8> outputs;
+    };
+
+    // Resultado por nó.
+    @final
+    struct NodeResult {
+        string<64> node_id;
+        string<70> task_id;                        // "laya1-" + SHA-256 hex (64)
+        long status;                               // 0=succeeded, 1=failed, 2=cancelled, 3=skipped
+        string<256> result_ref;
+        string<64> error_code;
+    };
+
+    // Erro tipado do workflow.
+    @final
+    struct WorkflowError {
+        string<64> code;
+        string<512> message;
+        string<64> node_id;                        // vazio quando o erro é do workflow
+    };
+
+    // Métricas observadas (nunca estimadas pelo modelo).
+    @final
+    struct WorkflowMetrics {
+        unsigned long planning_latency_ms;
+        unsigned long execution_latency_ms;
+        unsigned long api_input_tokens;
+        unsigned long api_output_tokens;
+        unsigned long long api_cost_microusd;
+    };
+
+    // ============================================================
+    // Tópico Workflow.Request — entrada canônica construída pelo Rust
+    // ============================================================
+
+    @final
+    struct WorkflowRequest {
+        @key string<64> request_id;                // gerado/corroborado pelo serviço
+        string<64> workflow_id;
+        string<64> client_id;
+        unsigned short schema_version;             // obrigatório 1 em V1 (validação)
+        string<65536> intent;                      // texto do usuário SEM o bloco de tags
+        long qos_profile;                          // ordinal 0..4 — ESCOLHA DO USUÁRIO
+        long mode;                                 // 0=auto_dag, 1=sequential, 2=user_dag
+        unsigned short max_parallelism;            // 1..8
+        unsigned long deadline_ms;                 // prazo total do workflow (NÃO é DEADLINE DDS)
+        unsigned long long budget_microusd;        // teto da API do planner
+        long output_format;                        // 0=markdown, 1=json, 2=text, 3=artifact
+        long approval;                             // 0=plan_only, 1=external, 2=always
+        long privacy;                              // 0=remote_allowed, 1=local_only
+        sequence<RequestedStep, 32> requested_steps;
+        sequence<Attachment, 16> attachments;
+        unsigned long policy_revision;
+        unsigned long capability_catalog_revision;
+        unsigned long long created_at_ns;
+        string<64> payload_hash;                   // digest (preimage exclui payload_hash)
+    };
+
+    // ============================================================
+    // Tópico Workflow.PlanMeta — superconjunto do Workflow.Plan v1
+    // ============================================================
+
+    @final
+    struct WorkflowPlanMeta {
+        @key string<64> workflow_id;
+        @key unsigned long plan_revision;          // 1 no plano confirmado
+        unsigned short schema_version;             // obrigatório 1 em V1
+        string<64> request_id;
+        unsigned long intent_revision;
+        string<64> effective_decision_id;
+        string<64> final_node_id;                  // nó que produz o resultado final
+        string<64> plan_hash;                      // digest do ExecutionPlan canônico
+        string<64> prompt_hash;                    // SHA-256 do system prompt versionado
+        string<64> policy_hash;
+        string<64> catalog_hash;
+        string<256> planner_model;                 // ex.: "gpt-6-luna" (sem credenciais)
+        long approval_state;                       // 0=not_required, 1=pending, 2=approved, 3=denied, 4=plan_only
+        long workflow_qos_profile;                 // ordinal 0..4
+        unsigned short max_parallelism;
+        sequence<PlanNodeMeta, 32> nodes;
+        unsigned long long created_at_ns;
+    };
+
+    // ============================================================
+    // Tópico Workflow.Approval — decisão durável do operador
+    // ============================================================
+
+    @final
+    struct WorkflowApproval {
+        @key string<64> workflow_id;
+        @key unsigned long plan_revision;
+        unsigned short schema_version;             // obrigatório 1 em V1
+        string<64> approved_by;
+        long decision;                             // 0=approved, 1=denied
+        string<512> reason;
+        unsigned long long created_at_ns;
+    };
+
+    // ============================================================
+    // Tópico Workflow.Result — resultado final tipado
+    // ============================================================
+
+    @final
+    struct WorkflowResult {
+        @key string<64> workflow_id;
+        @key unsigned long plan_revision;
+        unsigned short schema_version;             // obrigatório 1 em V1
+        string<64> request_id;
+        string<64> plan_hash;
+        long status;                               // 0=succeeded, 1=failed, 2=cancelled, 3=partially_succeeded
+        long output_format;                        // 0=markdown, 1=json, 2=text, 3=artifact
+        string<256> final_artifact_ref;
+        sequence<NodeResult, 32> node_results;
+        WorkflowMetrics metrics;
+        sequence<WorkflowError, 32> errors;
+        unsigned long long created_at_ns;
+    };
+
+};

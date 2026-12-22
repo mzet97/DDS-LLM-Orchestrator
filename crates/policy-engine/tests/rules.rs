@@ -2,6 +2,7 @@
 //! (llm_gateway) e do bloco de cached policy (mcp_gateway), incluindo os
 //! defaults quando a regra está ausente e a aplicação de deltas (extensão Rust).
 
+use policy_engine::engine::SecurityLevel;
 use policy_engine::rules::{PolicyDecision, PolicyDocument};
 
 /// O `policies.json` real (cópia idêntica do Python, version=2).
@@ -82,12 +83,12 @@ fn llm_security_level_invalido_nega() {
 }
 
 #[test]
-fn llm_sem_policy_configurada_allow_all() {
+fn llm_sem_policy_configurada_deny_by_default() {
     let empty = PolicyDocument::empty();
-    assert_eq!(
+    assert!(matches!(
         empty.check_llm_request("QualquerAgente", 3),
-        PolicyDecision::AllowedNoPolicy
-    );
+        PolicyDecision::Denied(_)
+    ));
 }
 
 #[test]
@@ -159,19 +160,98 @@ fn tool_high_risk_nega_mesmo_no_allowlist() {
 }
 
 #[test]
-fn tool_sem_policy_configurada_allow_all() {
+fn tool_sem_policy_configurada_deny_by_default() {
     let empty = PolicyDocument::empty();
-    assert_eq!(
+    assert!(matches!(
         empty.check_tool_call("QualquerAgente", "qualquer.tool"),
-        PolicyDecision::AllowedNoPolicy
+        PolicyDecision::Denied(_)
+    ));
+}
+
+#[test]
+fn cloud_only_provider_and_limits_enforced_in_v4() {
+    let d = doc();
+    // openrouter autorizado em PUBLIC para camp-a1
+    assert_eq!(
+        d.check_llm_provider("camp-a1", SecurityLevel::Public, "openrouter"),
+        PolicyDecision::Allowed
     );
+    // provedores locais legados nao sao mais permitidos
+    assert!(matches!(
+        d.check_llm_provider("camp-a1", SecurityLevel::Public, "local-cuda"),
+        PolicyDecision::Denied(_)
+    ));
+    // CONFIDENTIAL bloqueia egress para nuvem publica (allowed_providers = [])
+    assert!(matches!(
+        d.check_llm_provider(
+            "EmbeddedSystemsAgent",
+            SecurityLevel::Confidential,
+            "openrouter"
+        ),
+        PolicyDecision::Denied(_)
+    ));
+    // limites de tokens e temperatura respeitados
+    assert_eq!(
+        d.check_llm_limits("camp-a1", 4096, 0.2),
+        PolicyDecision::Allowed
+    );
+    assert!(matches!(
+        d.check_llm_limits("camp-a1", 16384, 0.2),
+        PolicyDecision::Denied(_)
+    ));
+    assert!(matches!(
+        d.check_llm_limits("camp-a1", 1024, 0.9),
+        PolicyDecision::Denied(_)
+    ));
+}
+
+// ── campanha (agentes `camp-*`, tools somente leitura) ───────────────────
+
+#[test]
+fn agente_da_campanha_autorizado_so_para_tools_de_leitura() {
+    let d = doc();
+    // inferência em PUBLIC é autorizada pelo prefixo `camp`
+    assert_eq!(d.check_llm_request("camp-a1", 0), PolicyDecision::Allowed);
+    for tool in [
+        "filesystem.read_file",
+        "filesystem.list_directory",
+        "filesystem.search_text",
+        "database.list_tables",
+        "database.describe_table",
+        "database.query",
+        "redis.get",
+        "redis.scan",
+        "redis.type",
+        "redis.info",
+    ] {
+        assert_eq!(
+            d.check_tool_call("camp-a1", tool),
+            PolicyDecision::Allowed,
+            "{tool} deveria ser permitida"
+        );
+    }
+    // escrita e tools fora da lista continuam negadas
+    assert!(matches!(
+        d.check_tool_call("camp-a1", "filesystem.write_file"),
+        PolicyDecision::Denied(_)
+    ));
+    assert!(matches!(
+        d.check_tool_call("camp-a1", "database.execute"),
+        PolicyDecision::Denied(_)
+    ));
+    // agente de campanha fora do allowlist explícito não ganha tool
+    assert!(matches!(
+        d.check_tool_call("camp-a9", "filesystem.read_file"),
+        PolicyDecision::Denied(_)
+    ));
 }
 
 // ── versão e ciclo de vida do documento ────────────────────────────────────
 
 #[test]
 fn version_do_documento() {
-    assert_eq!(doc().version(), 2);
+    // v4: cloud-only (sem provedores locais legados) + deny-by-default.
+    assert_eq!(doc().version(), 4);
     assert_eq!(PolicyDocument::empty().version(), 0);
     assert_eq!(
         PolicyDocument::from_json_str(r#"{"rules": {}}"#)
@@ -227,7 +307,7 @@ fn delta_remove_rule_remove_chaves_folha() {
         PolicyDecision::Denied(_)
     ));
     // O resto do documento sobrevive.
-    assert_eq!(d.version(), 2);
+    assert_eq!(d.version(), 4);
     assert!(d.as_value()["rules"]["tool_call"].is_object());
 }
 

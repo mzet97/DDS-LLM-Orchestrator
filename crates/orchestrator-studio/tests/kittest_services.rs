@@ -116,7 +116,7 @@ fn wait_idle(
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn services_read_plan_renders_rows_and_audit() {
     let url = live_url(stub_three()).await;
-    let mut panel = ServicesPanel::with_url(url.clone());
+    let mut panel = ServicesPanel::with_url(url);
     let mut guard = ProtectedGuard::new();
     let discovery = DiscoveryState::new_disabled(170);
 

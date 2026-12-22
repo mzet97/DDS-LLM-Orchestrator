@@ -11,11 +11,14 @@ pub(super) fn caption(text: &str) -> egui::RichText {
 
 /// SHA truncado para a tabela (32 hex + …; completo no hover).
 pub(super) fn short_sha(sha: &str) -> String {
-    if sha.len() > 34 {
-        format!("{}…", &sha[..32])
-    } else {
-        String::from(sha)
+    // P2 (review de 2026-12-18): o corte era por BYTE (`&sha[..32]`) — com
+    // qualquer caractere multibyte antes do byte 32, entrava em pânico.
+    // Corta na fronteira do 32º CARACTERE; em hex ASCII fica idêntico.
+    if sha.chars().count() <= 34 {
+        return String::from(sha);
     }
+    let cut = sha.char_indices().nth(32).map_or(sha.len(), |(at, _)| at);
+    format!("{}…", &sha[..cut])
 }
 
 /// GiB com 2 casas ("4.68 GB" do mockup usa GB decimal — aqui GB=1e9).
@@ -54,78 +57,5 @@ pub(super) fn hostname() -> String {
     #[cfg(not(target_os = "linux"))]
     {
         String::from("—")
-    }
-}
-
-/// Filesystem do caminho ("ext4 · rw,noatime"); `None` se ilegível.
-/// Tipo vem do `statfs` (magia), flags do `statvfs` (o `statfs` da libc
-/// não expõe `f_flags` no x86_64).
-pub(super) fn fs_info(path: &std::path::Path) -> Option<String> {
-    #[cfg(target_os = "linux")]
-    {
-        let cpath = std::ffi::CString::new(path.as_os_str().as_encoded_bytes()).ok()?;
-        let mut stat: libc::statfs = unsafe { std::mem::zeroed() };
-        // SAFETY: statfs preenche a struct zerada; caminho NUL válido.
-        if unsafe { libc::statfs(cpath.as_ptr(), &mut stat) } != 0 {
-            return None;
-        }
-        let fstype = match stat.f_type as u64 as u32 {
-            0xEF53 => "ext4",
-            0x01021994 => "tmpfs",
-            0x9123683E => "btrfs",
-            0x58465342 => "xfs",
-            0x794C7630 => "overlayfs",
-            0x6969 => "nfs",
-            0xFF534D42 => "smb",
-            0xFE534D42 => "smb2",
-            0x65735546 => "fuse",
-            _ => "fs",
-        };
-        let mut vfs: libc::statvfs = unsafe { std::mem::zeroed() };
-        // SAFETY: idem; flags de montagem (ST_RDONLY/ST_NOATIME).
-        if unsafe { libc::statvfs(cpath.as_ptr(), &mut vfs) } != 0 {
-            return Some(String::from(fstype));
-        }
-        let flags = vfs.f_flag;
-        let rw = if flags & libc::ST_RDONLY != 0 {
-            "ro"
-        } else {
-            "rw"
-        };
-        let noatime = if flags & libc::ST_NOATIME != 0 {
-            ",noatime"
-        } else {
-            ""
-        };
-        Some(format!("{fstype} · {rw}{noatime}"))
-    }
-    #[cfg(not(target_os = "linux"))]
-    {
-        let _ = path;
-        None
-    }
-}
-
-/// Bytes totais do filesystem do caminho (`None` se ilegível).
-pub(super) fn fs_total_bytes(path: &std::path::Path) -> Option<u64> {
-    #[cfg(target_os = "linux")]
-    {
-        let cpath = std::ffi::CString::new(path.as_os_str().as_encoded_bytes()).ok()?;
-        let mut stat: libc::statfs = unsafe { std::mem::zeroed() };
-        // SAFETY: idem fs_info.
-        if unsafe { libc::statfs(cpath.as_ptr(), &mut stat) } != 0 {
-            return None;
-        }
-        let block = if stat.f_frsize > 0 {
-            stat.f_frsize as u64
-        } else {
-            stat.f_bsize as u64
-        };
-        Some(stat.f_blocks as u64 * block)
-    }
-    #[cfg(not(target_os = "linux"))]
-    {
-        let _ = path;
-        None
     }
 }

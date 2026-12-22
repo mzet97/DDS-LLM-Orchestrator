@@ -1,0 +1,20 @@
+label=t09_san
+inicio_utc=2026-12-22T09:40:42.498Z
+descricao=T09 sanitizers na lib cyclonedds-rust (Miri + ASan estatico)
+dominio_dds=181
+vm_kernel=Linux 6.8.0-155-generic
+vm_cpu=QEMU Virtual CPU version 2.5+ nproc=8
+vm_mem_mb=15991 disco_livre=12G
+rustc_vm_default=rustc 1.100.1 (20ddd0171 2026-11-25)
+cargo_vm_default=cargo 1.100.1 (3acc79c0c 2026-11-05)
+cmake=cmake version 3.28.3
+cc=cc (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0
+src=<R>/lib
+git_head=edf37516bbb24f77acc236fcf0f320976118da32
+git_branch=fix/review-2026-12-18
+diff_sha256=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+diff_linhas=0
+lockfile_sha256=77cedf585bcffa18a9179b4b8078dd9ac0393180a6e15d6a190f4e4a50128556
+fim_utc=2026-12-22T09:43:02.763Z
+rc=0
+resultado=T09 sanitizers concluidos

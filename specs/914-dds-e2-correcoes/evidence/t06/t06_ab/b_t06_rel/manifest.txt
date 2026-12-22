@@ -1,0 +1,25 @@
+label=b_t06_rel
+inicio_utc=2026-12-22T08:56:40.584Z
+descricao=build release dos binarios em ws-dev
+dominio_dds=-
+vm_kernel=Linux 6.8.0-155-generic
+vm_cpu=Intel(R) Xeon(R) CPU E5-2680 v4 @ 2.40GHz nproc=8
+vm_mem_mb=15991 disco_livre=6.1G
+rustc_vm_default=rustc 1.97.1 (8bab26f4f 2026-07-14)
+cargo_vm_default=cargo 1.97.1 (c980f4866 2026-06-30)
+cmake=cmake version 3.28.3
+cc=cc (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0
+src=<R>/ws-dev
+git_head=191aa95ca3895d2c6abbf3abeb2663a144b1b2d2
+git_branch=HEAD
+diff_sha256=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+diff_linhas=0
+lockfile_sha256=c3b085676edd6c3a94b3067f5ca11e0cd57bbf044a807c44bab8af207768102a
+rustc_na_arvore=rustc 1.95.0 (59807616e 2026-04-14) cargo_na_arvore=cargo 1.95.0 (f2d3ce0bd 2026-03-21)
+binario=<R>/target/rel/release/agent sha256=e94c49745e08bfbe4298182f8dcaf439f2c69eba4a41a03d702ac3aaef9ad379 NEEDED_ddsc=0
+binario=<R>/target/rel/release/dds-bench sha256=2fbdabbf20744af1405c3f7eddde7d8ce8fc7b13005076d9f986ece655dc233a NEEDED_ddsc=0
+binario=<R>/target/rel/release/orchestrator sha256=334703ee65770ea45474b405f4b7977607f4878a7af5fd43043d5e62fbc0ed8b NEEDED_ddsc=0
+binario=<R>/target/rel/release/studio-noded sha256=a05ba8adcb2e18bdb763cca1630d423a2d34db6ea2e53e394b683ee1483cd3cb NEEDED_ddsc=0
+fim_utc=2026-12-22T08:58:52.839Z
+rc=0
+resultado=BUILD release rc=0

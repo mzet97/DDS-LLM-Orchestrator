@@ -1,0 +1,16 @@
+   Compiling dds-contract v0.1.0 (<R>/ws-dev/crates/dds-contract)
+   Compiling dds-dataspace v0.1.0 (<R>/ws-dev/crates/dds-dataspace)
+    Finished `bench` profile [optimized] target(s) in 31.30s
+     Running benches/cache_hotpath.rs (<R>/target/bench/release/deps/cache_hotpath-4fee272c1b533543)
+Gnuplot not found, using plotters backend
+Benchmarking topic_caches_2048_distinct_tasks_and_outputs
+Benchmarking topic_caches_2048_distinct_tasks_and_outputs: Warming up for 1.0000 s
+Benchmarking topic_caches_2048_distinct_tasks_and_outputs: Collecting 100 samples in estimated 3.2057 s (700 iterations)
+Benchmarking topic_caches_2048_distinct_tasks_and_outputs: Analyzing
+topic_caches_2048_distinct_tasks_and_outputs
+                        time:   [4.5636 ms 4.5945 ms 4.6290 ms]
+Found 3 outliers among 100 measurements (3.00%)
+  1 (1.00%) high mild
+  2 (2.00%) high severe
+
+BENCH rc=0 em 37 s

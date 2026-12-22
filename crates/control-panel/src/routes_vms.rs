@@ -9,36 +9,63 @@ use axum::Json;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use crate::server::{err, AppState};
+use crate::server::{err, AppState, HandlerError};
 
-pub(crate) async fn vms_hosts(State(state): State<Arc<AppState>>) -> Json<Value> {
-    let inventory = crate::inventory::load_inventory(&state.supervisor.config().ansible_inventory);
-    Json(inventory.to_public())
+pub(crate) async fn vms_hosts(State(state): State<Arc<AppState>>) -> Response {
+    let path = state.supervisor.config().ansible_inventory.clone();
+    match crate::server::blocking(move || crate::inventory::load_inventory(&path)).await {
+        Ok(inventory) => Json(inventory.to_public()).into_response(),
+        Err(status) => err(status, "falha ao carregar o inventory"),
+    }
 }
 
-pub(crate) async fn vms_hosts_status(State(state): State<Arc<AppState>>) -> Json<Value> {
-    let inventory = crate::inventory::load_inventory(&state.supervisor.config().ansible_inventory);
-    Json(json!(state.host_status.get_all(&inventory.hosts)))
+pub(crate) async fn vms_hosts_status(State(state): State<Arc<AppState>>) -> Response {
+    let path = state.supervisor.config().ansible_inventory.clone();
+    // Cada sonda espera até 2 s (`connect_timeout`); os hosts fora do cache
+    // são sondados em paralelo, em levas de 16 — e tudo isso fora do runtime.
+    let result = crate::server::blocking(move || {
+        let inventory = crate::inventory::load_inventory(&path);
+        json!(state.host_status.get_all(&inventory.hosts))
+    })
+    .await;
+    match result {
+        Ok(value) => Json(value).into_response(),
+        Err(status) => err(status, "falha ao sondar os hosts"),
+    }
 }
 
 pub(crate) async fn vms_host_refresh(
     State(state): State<Arc<AppState>>,
     Path(host_name): Path<String>,
 ) -> Response {
-    let inventory = crate::inventory::load_inventory(&state.supervisor.config().ansible_inventory);
-    let Some(host) = inventory
-        .hosts
-        .iter()
-        .find(|h| h.name == host_name || h.address == host_name)
-    else {
-        return err(StatusCode::NOT_FOUND, "host desconhecido");
-    };
-    Json(json!(state.host_status.get_one(host, true))).into_response()
+    let path = state.supervisor.config().ansible_inventory.clone();
+    let result = crate::server::blocking(move || {
+        let inventory = crate::inventory::load_inventory(&path);
+        inventory
+            .hosts
+            .iter()
+            .find(|h| h.name == host_name || h.address == host_name)
+            .map(|host| json!(state.host_status.get_one(host, true)))
+    })
+    .await;
+    match result {
+        Ok(Some(value)) => Json(value).into_response(),
+        Ok(None) => err(StatusCode::NOT_FOUND, "host desconhecido"),
+        Err(status) => err(status, "falha ao sondar o host"),
+    }
 }
 
-pub(crate) async fn vms_groups(State(state): State<Arc<AppState>>) -> Json<Value> {
-    let inventory = crate::inventory::load_inventory(&state.supervisor.config().ansible_inventory);
-    Json(json!(inventory.groups))
+pub(crate) async fn vms_groups(State(state): State<Arc<AppState>>) -> Response {
+    let path = state.supervisor.config().ansible_inventory.clone();
+    let result = crate::server::blocking(move || {
+        let inventory = crate::inventory::load_inventory(&path);
+        json!(inventory.groups)
+    })
+    .await;
+    match result {
+        Ok(value) => Json(value).into_response(),
+        Err(status) => err(status, "falha ao carregar o inventory"),
+    }
 }
 
 pub(crate) async fn vms_runs(State(state): State<Arc<AppState>>) -> Json<Value> {
@@ -125,42 +152,59 @@ pub(crate) async fn vms_playbook_run(
     Path(action_id): Path<String>,
     body: Option<Json<PlaybookRunBody>>,
 ) -> Response {
-    let cfg = state.supervisor.config();
-    let inventory = crate::inventory::load_inventory(&cfg.ansible_inventory);
+    let supervisor = Arc::clone(&state.supervisor);
+    let ansible = Arc::clone(&state.ansible);
     let limit = body.and_then(|Json(b)| b.limit);
-    match state.ansible.start_async(
-        &action_id,
-        limit.as_deref(),
-        &inventory.secrets(),
-        &inventory.all_limit_values(),
-    ) {
-        Ok(run) => Json(json!(run)).into_response(),
-        Err(e) => err(StatusCode::BAD_REQUEST, &e.to_string()),
-    }
+    crate::server::blocking_response(move || {
+        let inventory = crate::inventory::load_inventory(&supervisor.config().ansible_inventory);
+        ansible
+            .start_async(
+                &action_id,
+                limit.as_deref(),
+                &inventory.secrets(),
+                &inventory.all_limit_values(),
+            )
+            .map(|run| Json(json!(run)))
+            .map_err(|e| HandlerError::bad_request(e.to_string()))
+    })
+    .await
 }
 
+/// Roda o `pytest` da categoria até terminar (segundos a minutos): fora do
+/// runtime, senão uma worker inteira fica presa pelo tempo da suíte.
 pub(crate) async fn tests_run_category(
     State(state): State<Arc<AppState>>,
     Json(body): Json<CategoryBody>,
 ) -> Response {
-    match state.tests.run_category(&body.category) {
-        Ok(record) => Json(json!(record)).into_response(),
-        Err(e) => err(StatusCode::BAD_REQUEST, &e),
-    }
+    let tests = Arc::clone(&state.tests);
+    crate::server::blocking_response(move || {
+        tests
+            .run_category(&body.category)
+            .map(|record| Json(json!(record)))
+            .map_err(HandlerError::bad_request)
+    })
+    .await
 }
 
 pub(crate) async fn tests_run_get(
     State(state): State<Arc<AppState>>,
     Path(run_id): Path<String>,
 ) -> Response {
-    match state.tests.get_run(&run_id) {
-        Some(record) => Json(json!(record)).into_response(),
-        None => err(StatusCode::NOT_FOUND, "run desconhecida"),
+    let tests = Arc::clone(&state.tests);
+    // `list_history` lê o JSONL do disco quando o histórico em memória está vazio.
+    match crate::server::blocking(move || tests.get_run(&run_id)).await {
+        Ok(Some(record)) => Json(json!(record)).into_response(),
+        Ok(None) => err(StatusCode::NOT_FOUND, "run desconhecida"),
+        Err(status) => err(status, "falha ao ler o historico de testes"),
     }
 }
 
-pub(crate) async fn tests_history(State(state): State<Arc<AppState>>) -> Json<Value> {
-    Json(json!(state.tests.list_history(50)))
+pub(crate) async fn tests_history(State(state): State<Arc<AppState>>) -> Response {
+    let tests = Arc::clone(&state.tests);
+    match crate::server::blocking(move || tests.list_history(50)).await {
+        Ok(records) => Json(json!(records)).into_response(),
+        Err(status) => err(status, "falha ao ler o historico de testes"),
+    }
 }
 
 pub(crate) async fn page_dashboard() -> axum::response::Html<&'static str> {

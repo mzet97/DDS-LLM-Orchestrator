@@ -1,0 +1,24 @@
+agent              RC=0   relatorios_tsan=0
+benchmarks         RC=0   relatorios_tsan=0
+client             RC=0   relatorios_tsan=0
+context-store      RC=0   relatorios_tsan=0
+control-panel      RC=0   relatorios_tsan=0
+dds-contract       RC=0   relatorios_tsan=0
+dds-dataspace      RC=0   relatorios_tsan=0
+decision-router    RC=0   relatorios_tsan=0
+det-responder      RC=101 relatorios_tsan=0
+frontier-runtime   RC=0   relatorios_tsan=0
+llm-gateway        RC=0   relatorios_tsan=0
+luna-planner       RC=0   relatorios_tsan=0
+mcp-gateway        RC=66  relatorios_tsan=25
+observability      RC=0   relatorios_tsan=0
+openrouter         RC=66  relatorios_tsan=2
+orch-common        RC=0   relatorios_tsan=0
+orchestrator       RC=0   relatorios_tsan=0
+policy-engine      RC=0   relatorios_tsan=0
+qos-nfcm           RC=0   relatorios_tsan=0
+spike-interop      RC=0   relatorios_tsan=0
+studio-core        RC=0   relatorios_tsan=0
+studio-node        RC=0   relatorios_tsan=0
+workflow-engine    RC=0   relatorios_tsan=0
+det-responder      RC=0   relatorios_tsan=0 (reexecutado com --tests)

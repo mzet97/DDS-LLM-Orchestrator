@@ -1,0 +1,20 @@
+   Compiling dds-contract v0.1.0 (<R>/ws-dev/crates/dds-contract)
+   Compiling dds-dataspace v0.1.0 (<R>/ws-dev/crates/dds-dataspace)
+   Compiling workflow-engine v0.1.0 (<R>/ws-dev/crates/workflow-engine)
+   Compiling agent v0.1.0 (<R>/ws-dev/crates/agent)
+    Finished `test` profile [unoptimized] target(s) in 22.26s
+     Running tests/output_ghost_final.rs (<R>/target/chk/debug/deps/output_ghost_final-2effcfdee8b81bd8)
+
+running 1 test
+test ack_do_final_esgotado_publica_failed_sem_final_fantasma ... [2m2026-12-21T23:26:45.330384Z[0m [32m INFO[0m [2mdds_dataspace[0m[2m:[0m DataSpace iniciado com 19 tópicos [3mdomain_id[0m[2m=[0m117 [3mownership_strength[0m[2m=[0m10
+[2m2026-12-21T23:26:45.848178Z[0m [32m INFO[0m [2mdds_dataspace[0m[2m:[0m DataSpace iniciado com 19 tópicos [3mdomain_id[0m[2m=[0m117 [3mownership_strength[0m[2m=[0m100
+[2m2026-12-21T23:26:45.850225Z[0m [32m INFO[0m [2magent::dds[0m[2m:[0m claim loop iniciado [3magent_id[0m[2m=[0magent-p1-10 [3mqueue_cap[0m[2m=[0m16
+[2m2026-12-21T23:26:48.408155Z[0m [31mERROR[0m [2magent::dds[0m[2m:[0m processamento falhou [3mtask_id[0m[2m=[0m"p1-10-ghost" [3merror[0m[2m=[0mtimeout (1ms) aguardando ack do write final; cancelado antes de o worker iniciar
+[2m2026-12-21T23:26:48.472214Z[0m [33m WARN[0m [2mdds_dataspace::writer_pool[0m[2m:[0m writer_pool: write final cancelado pelo produtor antes de iniciar — chunk final NÃO escrito [3mtask_id[0m[2m=[0mp1-10-ghost
+[p1-10-ghost] terminal em 102.872433ms: status=4 causa="timeout (1ms) aguardando ack do write final; cancelado antes de o worker iniciar" | stats do pool: WriterPoolStats { submitted: 3001, completed: 3000, failed: 0, output_write_retries: 0, output_chunks_failed: 0, output_ghost_final: 1, output_ack_timeouts: 1, output_final_unresolved: 0, output_drain_timeouts: 0 } | observador: não finais=3000 finais=0
+[2m2026-12-21T23:26:50.006442Z[0m [32m INFO[0m [2mdds_dataspace[0m[2m:[0m DataSpace encerrando
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 4.71s
+
+TEST rc=0 em 28 s

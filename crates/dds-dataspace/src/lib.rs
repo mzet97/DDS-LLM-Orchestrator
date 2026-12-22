@@ -24,6 +24,8 @@ pub mod in_memory;
 pub mod qos;
 pub mod shutdown;
 pub mod workflow_space;
+pub mod workflow_space_v2;
+pub mod workflow_space_v3;
 
 use dashmap::DashMap;
 use std::sync::Arc;
@@ -34,7 +36,9 @@ pub type TopicCache<T> = Arc<DashMap<String, T>>;
 #[cfg(feature = "security")]
 pub use cyclonedds::SecurityConfig;
 #[cfg(feature = "dds")]
-use cyclonedds::{DataReader, DataWriter, DomainParticipant, Publisher, Subscriber, Topic};
+use cyclonedds::{
+    DataReader, DataWriter, DdsEntity, DomainParticipant, Publisher, Subscriber, Topic,
+};
 #[cfg(feature = "dds")]
 use dds_contract::generated::dds_llm_orchestrator::{
     AgentState, ContextSnapshot, ContextUpdate, DiscoveryEvent, ExecutionTraceEvent, QoSMetric,
@@ -299,6 +303,21 @@ fn create_participant(
         return DomainParticipant::with_qos(domain_id, Some(&qos)).map_err(err);
     }
     DomainParticipant::new(domain_id).map_err(err)
+}
+
+/// Participante com DDS Security ligado, sem o resto do `DataSpace` — para
+/// serviços que montam os próprios readers e writers (`agent` no motor
+/// `dds-gateway`, `llm-gateway`).
+///
+/// A lib não tem construtor "com segurança" de participante: o caminho é o
+/// `QosBuilder` com o [`SecurityConfig`] e as propriedades dos plugins
+/// built-in, as mesmas que o [`DataSpace`] usa.
+#[cfg(feature = "security")]
+pub fn create_secure_participant(
+    domain_id: u32,
+    security: &SecurityConfig,
+) -> Result<DomainParticipant, api::DataSpaceError> {
+    create_participant(domain_id, Some(security.clone()))
 }
 
 #[cfg(feature = "dds")]
@@ -575,6 +594,11 @@ impl DataSpace {
 
         let shared_waitset = dispatch::SharedWaitSet::new(&participant).map_err(err)?;
 
+        // REQ-914-01: diagnóstico periódico dos caches, opt-in por
+        // `DDS_CACHE_STATS_EVERY_MS` (nada nasce sem a variável).
+        let caches = Arc::new(cache::TopicCaches::new());
+        cache::spawn_stats_logger(Arc::downgrade(&caches));
+
         tracing::info!(
             domain_id,
             ownership_strength,
@@ -634,7 +658,7 @@ impl DataSpace {
             subscriber: Arc::new(subscriber),
             participant,
             ownership_strength,
-            caches: Arc::new(TopicCaches::new()),
+            caches,
             shared_waitset,
         })
     }
@@ -674,9 +698,12 @@ impl DataSpace {
             return Ok(None);
         }
 
-        let samples = self.tasks_reader.read_instance(handle).map_err(err)?;
-        let samples = samples.to_vec().map_err(err)?;
-        Ok(samples.into_iter().rev().map(|sample| sample.data).next())
+        // P1-7 (review de 2026-12-18): converte só a última amostra do loan.
+        // `read_instance` devolve o histórico inteiro da instância (KeepLast 50)
+        // a cada chamada, e `to_vec()` convertia tudo -- cada amostra com as
+        // suas strings -- para devolver uma.
+        let loan = self.tasks_reader.read_instance(handle).map_err(err)?;
+        last_of(loan)
     }
 
     pub fn read_tool_call_mesh(
@@ -691,9 +718,9 @@ impl DataSpace {
         if handle == 0 {
             return Ok(None);
         }
-        let samples = self.tool_call_reader.read_instance(handle).map_err(err)?;
-        let samples = samples.to_vec().map_err(err)?;
-        Ok(samples.into_iter().rev().map(|sample| sample.data).next())
+        // P1-7: o mesmo de `read_task_mesh` -- só a última amostra é convertida.
+        let loan = self.tool_call_reader.read_instance(handle).map_err(err)?;
+        last_of(loan)
     }
 
     /// Aplica os knobs online do decisor de QoS no writer de `Tasks` (REQ-405).
@@ -706,16 +733,87 @@ impl DataSpace {
         &self,
         knobs: &dds_contract::qos::OnlineKnobs,
     ) -> Result<(), api::DataSpaceError> {
-        let qos =
-            qos::profiles::tasks_with_knobs(Some(self.ownership_strength), knobs).map_err(err)?;
+        // P2 (review de 2026-12-18): o pool de writers do agente tem UMA força
+        // por slot (ver `build_tasks_writer_pool`); aplicar a todos o perfil
+        // com a força do papel igualaria os slots no primeiro knob. A força
+        // corrente de CADA writer é lida e preservada.
         for w in &self.tasks_writers {
+            let current = w
+                .get_qos()
+                .and_then(|q| q.ownership_strength())
+                .map_err(err)?
+                .unwrap_or(self.ownership_strength);
+            let qos = qos::profiles::tasks_with_knobs(Some(current), knobs).map_err(err)?;
             w.set_qos(&qos).map_err(err)?;
         }
+        // P1-14 (review 2026-12-18): o writer de cliente (strength 10) — o que
+        // publica as reatribuições do reaper via `write_task_without_ownership`
+        // — também precisa dos knobs. Antes só o pool do papel era
+        // reconfigurado, então os braços `--qos-manager` mediam perfis que não
+        // mudavam nada no transporte. A strength 10 é preservada: aplicar a do
+        // papel congelaria as tasks em PENDING (P0-1 do review de 2026-10-04).
+        let client_qos =
+            qos::profiles::tasks_with_knobs(Some(Self::STRENGTH_CLIENT), knobs).map_err(err)?;
+        self.tasks_writer_client.set_qos(&client_qos).map_err(err)?;
         Ok(())
     }
 
     pub fn ownership_strength(&self) -> i32 {
         self.ownership_strength
+    }
+
+    /// Snapshot da QoS efetiva do writer de `Tasks` lida diretamente do
+    /// CycloneDDS (`dds_get_qos`) — usado pelo instrumento de benchmark (T-914-16)
+    /// para auditar QoS solicitada vs aplicada vs efetiva sem depender do crate
+    /// `cyclonedds` fora de `dds-dataspace`.
+    pub fn tasks_writer_effective_qos(
+        &self,
+    ) -> Result<TasksWriterQosSnapshot, api::DataSpaceError> {
+        let writer = self
+            .tasks_writers
+            .first()
+            .ok_or_else(|| api::DataSpaceError::Dds("tasks_writers vazio".into()))?;
+        let qos = writer.get_qos().map_err(err)?;
+        let reliability = qos
+            .reliability()
+            .map_err(err)?
+            .map(|(k, _)| format!("{k:?}"))
+            .unwrap_or_else(|| "unset".into());
+        let durability = qos
+            .durability()
+            .map_err(err)?
+            .map(|d| format!("{d:?}"))
+            .unwrap_or_else(|| "unset".into());
+        let history = qos
+            .history()
+            .map_err(err)?
+            .map(|h| format!("{h:?}"))
+            .unwrap_or_else(|| "unset".into());
+        let ownership = qos
+            .ownership()
+            .map_err(err)?
+            .map(|o| format!("{o:?}"))
+            .unwrap_or_else(|| "unset".into());
+        let ownership_strength = qos.ownership_strength().map_err(err)?;
+        let transport_priority = qos.transport_priority().map_err(err)?;
+        let latency_budget_ns = qos.latency_budget().map_err(err)?;
+        let deadline_ns = qos.deadline().map_err(err)?;
+        let liveliness = qos
+            .liveliness()
+            .map_err(err)?
+            .map(|(k, lease)| format!("{k:?}({lease}ns)"))
+            .unwrap_or_else(|| "unset".into());
+        Ok(TasksWriterQosSnapshot {
+            reliability,
+            durability,
+            history,
+            ownership,
+            ownership_strength,
+            transport_priority,
+            latency_budget_ns,
+            deadline_ns,
+            liveliness,
+        })
     }
 
     /// Encerra o DataSpace (drop ordenado: filhos → tópicos → pub/sub → participant).
@@ -741,8 +839,9 @@ impl DataSpace {
     /// Publica um heartbeat de `Studio.NodePresence` (T-890). Escrita
     /// síncrona — o heartbeat de 5 s não justifica o custo de um pool async;
     /// quem chama (studio-node) roda em task Tokio própria e o `write` do
-    /// runtime CycloneDDS é não-bloqueante na prática (mesmo caminho dos
-    /// demais writers do DataSpace).
+    /// runtime CycloneDDS não bloqueia por backpressure nos perfis deste
+    /// workspace (medido — ver a nota P1-3 em `write_task`; mesmo caminho de
+    /// FFI dos demais writers do DataSpace).
     pub fn write_studio_node_presence(
         &self,
         presence: &StudioNodePresence,
@@ -756,6 +855,20 @@ impl DataSpace {
 #[cfg(feature = "dds")]
 fn err(e: cyclonedds::DdsError) -> api::DataSpaceError {
     api::DataSpaceError::Dds(e.to_string())
+}
+
+/// A última amostra com dados de um empréstimo do reader, já convertida -- e só
+/// ela é convertida (P1-7, review de 2026-12-18). É a mesma amostra que
+/// `loan.to_vec().into_iter().rev().next()` devolvia: `Loan::last` pula o que
+/// não traz dados, como `Loan::iter` pula.
+#[cfg(feature = "dds")]
+fn last_of<T: cyclonedds::DdsType>(
+    loan: cyclonedds::Loan<'_, T>,
+) -> Result<Option<T>, api::DataSpaceError> {
+    loan.last()
+        .map(|sample| sample.map(|sample| sample.data))
+        .transpose()
+        .map_err(err)
 }
 
 // ── Streams por evento (T-304, REQ-302/303) ────────────────────────────────
@@ -887,8 +1000,16 @@ impl DataSpace {
                             for t in tasks {
                                 // RUST-CACHE-006: só entrega ao consumidor o que
                                 // está de fato no cache (legível via read_task).
-                                if let cache::TaskUpsert::Accepted(t) = caches.upsert_task(t) {
-                                    yield t;
+                                // A recusa é tipada e contada no cache (fase 914,
+                                // REQ-914-02); o aviso limitado por frequência sai de lá.
+                                match caches.upsert_task(t) {
+                                    cache::TaskUpsert::Accepted(t) => yield t,
+                                    cache::TaskUpsert::Rejected { reason, .. } => {
+                                        tracing::debug!(
+                                            reason = reason.as_str(),
+                                            "amostra de Tasks recusada na admissão (não entregue)"
+                                        );
+                                    }
                                 }
                             }
                         }
@@ -2087,10 +2208,37 @@ impl DataSpace {
 impl DataSpace {
     /// Pool de escrita com writers dedicados (mesmos perfis/strength do DataSpace).
     /// Falível: repassa falha de spawn de `WriterPool::new`.
+    ///
+    /// P1-12 (review 2026-12-18): **sem** o pool de writers de `Tasks`.
+    /// `WriteRequest::Task` não tem chamador em produção, e cada processo
+    /// agente criava 64 writers de `Tasks` aqui + 64 no próprio `DataSpace`
+    /// (128 endpoints num tópico `Ownership::Exclusive`) sem uso. Use
+    /// [`Self::new_writer_pool_with_tasks`] se um dia o claim loop for roteado
+    /// por aqui.
     pub fn new_writer_pool(
         &self,
         n_workers: usize,
         capacity: usize,
+    ) -> Result<writer_pool::WriterPool, api::DataSpaceError> {
+        self.new_writer_pool_inner(n_workers, capacity, false)
+    }
+
+    /// Variante com o pool de writers de `Tasks` (força variada por slot, como
+    /// em `DataSpace::new()`). Só os testes de `writer_pool` exercitam
+    /// `WriteRequest::Task` hoje.
+    pub fn new_writer_pool_with_tasks(
+        &self,
+        n_workers: usize,
+        capacity: usize,
+    ) -> Result<writer_pool::WriterPool, api::DataSpaceError> {
+        self.new_writer_pool_inner(n_workers, capacity, true)
+    }
+
+    fn new_writer_pool_inner(
+        &self,
+        n_workers: usize,
+        capacity: usize,
+        with_tasks: bool,
     ) -> Result<writer_pool::WriterPool, api::DataSpaceError> {
         let s = self.ownership_strength;
         let q_agents = qos::profiles::agent_registry().map_err(err)?;
@@ -2098,10 +2246,14 @@ impl DataSpace {
 
         // Mesmo pool com força variada por slot que `DataSpace::new()` usa —
         // ver `build_tasks_writer_pool`. Sem isso, `WriteRequest::Task`
-        // (hoje só exercido pelos testes de `writer_pool`) reintroduziria o
-        // desbalanceamento de carga entre agentes corrigido nesta sessão,
-        // caso algum refactor futuro passe a rotear o claim loop por aqui.
-        let tw = build_tasks_writer_pool(&self.publisher, &self.tasks_topic, s)?;
+        // reintroduziria o desbalanceamento de carga entre agentes corrigido
+        // nesta sessão, caso algum refactor futuro passe a rotear o claim loop
+        // por aqui.
+        let tw = if with_tasks {
+            build_tasks_writer_pool(&self.publisher, &self.tasks_topic, s)?
+        } else {
+            Vec::new()
+        };
         let aw = DataWriter::with_qos(&self.publisher, &self.agents_topic, Some(&q_agents))
             .map_err(err)?;
         let ow = DataWriter::with_qos(&self.publisher, &self.outputs_topic, Some(&q_outputs))
@@ -2128,6 +2280,21 @@ impl api::DataSpaceApi for DataSpace {
         // arbitragem de Exclusive Ownership vê um writer novo/desconhecido
         // para a instância e rejeita — ver `task_writer_for` e o comentário
         // em `new()` sobre o pool de writers do papel AGENTE.
+        //
+        // P1-3 (review de 2026-12-18): a FFI do `write` é síncrona e roda
+        // inline na thread do worker tokio — de propósito, nunca em
+        // `spawn_blocking` (reciclagem de handle, ver
+        // `dds-contract/tests/async_soundness.rs`). Medido em 2026-12-20, numa
+        // VM Linux do cluster, com o exemplo `write_backpressure_profile`
+        // (perfil profiling; 20 000 escritas de 100 B e 5 000 de 4 KB por
+        // tópico e cenário — sem reader, reader que nunca lê, reader derrubado
+        // na metade e reader de outro processo suspenso, que nunca confirma):
+        // p50 de 1,4 a 23 µs, p99 até 64 µs, p99.9 até 226 µs, e 2,4 ms no
+        // máximo, em 2 das 200 000 escritas — o `dds_write` não bloqueia por
+        // backpressure nos perfis deste workspace. Nem no perfil `llm`, que
+        // tem ResourceLimits: com o par suspenso, p99 de 8 µs e nenhum erro.
+        // Perfil novo, com limite mais apertado: medir com o mesmo exemplo
+        // antes de adotar.
         self.task_writer_for(&task.task_id)
             .write(&task)
             .map_err(err)
@@ -2471,6 +2638,42 @@ impl api::DataSpaceApi for DataSpace {
     }
 }
 
+/// Snapshot da QoS efetiva do writer de `Tasks` (T-914-16).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TasksWriterQosSnapshot {
+    pub reliability: String,
+    pub durability: String,
+    pub history: String,
+    pub ownership: String,
+    pub ownership_strength: Option<i32>,
+    pub transport_priority: Option<i32>,
+    pub latency_budget_ns: Option<i64>,
+    pub deadline_ns: Option<i64>,
+    pub liveliness: String,
+}
+
+impl std::fmt::Display for TasksWriterQosSnapshot {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "reliability={};durability={};history={};ownership={};strength={};tprio={};latency_budget_ns={};deadline_ns={};liveliness={}",
+            self.reliability,
+            self.durability,
+            self.history,
+            self.ownership,
+            self.ownership_strength
+                .map_or_else(|| "unset".into(), |v| v.to_string()),
+            self.transport_priority
+                .map_or_else(|| "unset".into(), |v| v.to_string()),
+            self.latency_budget_ns
+                .map_or_else(|| "unset".into(), |v| v.to_string()),
+            self.deadline_ns
+                .map_or_else(|| "unset".into(), |v| v.to_string()),
+            self.liveliness,
+        )
+    }
+}
+
 #[cfg(not(feature = "dds"))]
 pub struct DataSpace {
     pub ownership_strength: i32,
@@ -2524,5 +2727,65 @@ mod tests {
         }
         assert_eq!(select_task_writer_slot("qualquer", 1), 0);
         assert_eq!(select_task_writer_slot("qualquer", 0), 0);
+    }
+    /// P2 (review de 2026-12-18): `apply_tasks_knobs` aplicava a TODOS os
+    /// writers do pool a força do PAPEL — num pool de agente (64 slots, uma
+    /// força por slot) o primeiro knob igualaria os slots e desfaria a
+    /// distribuição de força do `build_tasks_writer_pool`. A força corrente de
+    /// cada writer tem de sobreviver ao knob; o knob continua valendo para o
+    /// transporte (prioridade) e para o writer de cliente (força fixa).
+    #[cfg(feature = "dds")]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn apply_tasks_knobs_preserva_a_forca_por_slot() {
+        use super::DataSpace;
+        use cyclonedds::DdsEntity;
+
+        let ds = DataSpace::new(121, DataSpace::STRENGTH_AGENT).expect("DataSpace de agente sobe");
+        assert_eq!(ds.tasks_writers.len(), DataSpace::AGENT_TASKS_WRITER_POOL);
+        let forcas: Vec<i32> = ds
+            .tasks_writers
+            .iter()
+            .map(|w| w.get_qos().unwrap().ownership_strength().unwrap().unwrap())
+            .collect();
+        // Sem variação por slot o teste não provaria nada.
+        let distintas: std::collections::HashSet<i32> = forcas.iter().copied().collect();
+        assert!(
+            distintas.len() > 1,
+            "pool sem variacao de forca por slot: {forcas:?}"
+        );
+
+        let knobs = dds_contract::qos::OnlineKnobs {
+            transport_priority: 7,
+            latency_budget_ms: 5.0,
+            // Valor que NÃO pode chegar a nenhum writer do pool.
+            ownership_strength: 999,
+        };
+        ds.apply_tasks_knobs(&knobs).expect("aplica os knobs");
+
+        for (slot, w) in ds.tasks_writers.iter().enumerate() {
+            let qos = w.get_qos().unwrap();
+            assert_eq!(
+                qos.ownership_strength().unwrap(),
+                Some(forcas[slot]),
+                "slot {slot} perdeu a forca propria"
+            );
+            assert_eq!(qos.transport_priority().unwrap(), Some(7));
+        }
+        assert_eq!(
+            ds.tasks_writer_client
+                .get_qos()
+                .unwrap()
+                .ownership_strength()
+                .unwrap(),
+            Some(DataSpace::STRENGTH_CLIENT)
+        );
+        assert_eq!(
+            ds.tasks_writer_client
+                .get_qos()
+                .unwrap()
+                .transport_priority()
+                .unwrap(),
+            Some(7)
+        );
     }
 }

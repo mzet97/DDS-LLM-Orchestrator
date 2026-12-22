@@ -1,6 +1,6 @@
 # Dockerfile for building spike-interop with CycloneDDS
 # Uses a container with ext4 filesystem to avoid symlink issues
-FROM rust:1.85-bookworm AS builder
+FROM rust:1.89-bookworm AS builder
 
 RUN apt-get update && apt-get install -y \
     cmake \

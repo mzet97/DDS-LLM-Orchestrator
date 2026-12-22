@@ -191,6 +191,10 @@ impl AgentStatus {
 
     /// Registra conclusão de task (métricas apenas — o slot lógico é liberado
     /// pelo [`SlotGuard`], que é o dono da contagem `slots_busy`).
+    // `fetch_update` foi renomeado para `try_update` no nightly; o stable do
+    // projeto ainda nao expoe o novo nome. O allow mantem os jobs de Miri e
+    // ASan (nightly, `-D warnings`) compilando sem mudar o comportamento.
+    #[allow(deprecated)]
     pub fn record_completion(&self, latency_ms: u64) {
         self.completed_total.fetch_add(1, Ordering::Relaxed);
         self.consecutive_failures.store(0, Ordering::Relaxed);
@@ -212,6 +216,7 @@ impl AgentStatus {
 
     /// Reserva slot para task (CAS — admissão atômica, sem load+add solto).
     /// Par de [`AgentStatus::release_slot`]; em produção use [`SlotGuard`].
+    #[allow(deprecated)]
     pub fn acquire_slot(&self) -> bool {
         self.slots_busy
             .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |cur| {

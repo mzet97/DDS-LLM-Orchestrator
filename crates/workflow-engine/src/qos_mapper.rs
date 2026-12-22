@@ -570,7 +570,7 @@ mod v07_tests {
             &WorkflowIntent {
                 max_tokens: 1000,
                 max_cost_microunits: 0,
-                ..i.clone()
+                ..i
             },
             &p,
         ) else {

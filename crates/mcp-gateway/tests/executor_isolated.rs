@@ -6,6 +6,8 @@
 //! na MESMA instância; negação com mensagem; e PENDING intacto quando não
 //! há executor — nunca retorno simulado.
 
+#![cfg(unix)] // sandbox por directory fd (openat2) e Unix-only
+
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -56,10 +58,14 @@ fn service_with_snapshot(root: &std::path::Path) -> ToolCallService<InMemoryData
         registry.register(tool);
     }
     let policy = Arc::new(DistributedPolicy::default());
+    let policy_version = serde_json::from_str::<serde_json::Value>(POLICIES_JSON)
+        .expect("policies.json válido")["version"]
+        .as_i64()
+        .expect("version inteira em policies.json") as i32;
     policy
         .ingest_snapshot(&SecurityPolicySnapshot {
             policy_id: String::from("default"),
-            version: 2,
+            version: policy_version,
             policy_json: String::from(POLICIES_JSON),
             published_by: String::from("teste-isolado"),
             timestamp_ns: now_ns(),

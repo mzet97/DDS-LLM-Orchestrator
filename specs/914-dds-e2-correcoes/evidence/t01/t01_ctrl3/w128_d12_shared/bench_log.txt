@@ -1,0 +1,6 @@
+2026-12-21T17:19:09.530143Z  INFO dds_bench::app: dds-bench iniciando scenario=E2 name=Vazão sob Concorrência domain=231 duration_s=12.0 arm=nfcm workers=128 tasks_reader="shared"
+2026-12-21T17:19:09.537528Z  INFO dds_dataspace: DataSpace iniciado com 19 tópicos domain_id=231 ownership_strength=10
+2026-12-21T17:19:09.539577Z  INFO benchmarks::driver: closed-loop: iniciando fase de concorrência level=128 phase=1 of=1 phase_s=12.0
+2026-12-21T17:19:14.477483Z  WARN dds_dataspace::cache: task cache full, rejecting new task (NOT delivered downstream) cache_size=2048 rejected_total=1
+2026-12-21T17:19:14.565311Z  WARN dds_dataspace::cache: task cache full, rejecting new task (NOT delivered downstream) cache_size=2048 rejected_total=256
+submetidas=2176 ok=2048 erros=0 timeouts=128 amostras_status=26624 em 35.0s concurrency=[128] → <HOME>/dds-e2-2026-12-21/runs/t01_ctrl3/w128_d12_shared/e2_nfcm_s7_cd35c1e4.jsonl

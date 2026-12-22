@@ -1,4 +1,4 @@
-#![cfg(feature = "dds")]
+#![cfg(all(feature = "dds", unix))] // FileClaimStore usa openat2 (Unix)
 
 mod common;
 

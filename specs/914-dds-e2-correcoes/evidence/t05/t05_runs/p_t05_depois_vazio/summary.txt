@@ -1,0 +1,5 @@
+variante=depois modo=vazio janela_ms=60000 rc=0
+cpu_processo=0.000s em 57.60s (0.0% de um nucleo)
+trocas_contexto=31 em 57.60s (1/s)
+threads=10
+sonda: modo=vazio dominio=231 janela_ms=60000 wakeups=0 wakeups_por_s=0 pausas_quentes=0 restarts=0 registros=0 primeira_entrega_us=164 desligamento_us=123

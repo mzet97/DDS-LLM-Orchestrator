@@ -1,0 +1,21 @@
+2026-12-21T17:19:46.415196Z  INFO dds_bench::app: dds-bench iniciando scenario=E2 name=Vazão sob Concorrência domain=231 duration_s=12.0 arm=nfcm workers=64 tasks_reader="per-worker"
+2026-12-21T17:19:46.423389Z  INFO dds_dataspace: DataSpace iniciado com 19 tópicos domain_id=231 ownership_strength=10
+2026-12-21T17:19:46.425264Z  INFO benchmarks::driver: closed-loop: iniciando fase de concorrência level=64 phase=1 of=1 phase_s=12.0
+2026-12-21T17:19:56.299373Z  WARN dds_dataspace::cache: task cache full, rejecting new task (NOT delivered downstream) cache_size=2048 rejected_total=1
+2026-12-21T17:19:56.352421Z  WARN dds_dataspace::cache: task cache full, rejecting new task (NOT delivered downstream) cache_size=2048 rejected_total=256
+2026-12-21T17:19:56.370820Z  WARN dds_dataspace::cache: task cache full, rejecting new task (NOT delivered downstream) cache_size=2048 rejected_total=512
+2026-12-21T17:19:56.387416Z  WARN dds_dataspace::cache: task cache full, rejecting new task (NOT delivered downstream) cache_size=2048 rejected_total=768
+2026-12-21T17:19:56.403907Z  WARN dds_dataspace::cache: task cache full, rejecting new task (NOT delivered downstream) cache_size=2048 rejected_total=1024
+2026-12-21T17:19:56.418987Z  WARN dds_dataspace::cache: task cache full, rejecting new task (NOT delivered downstream) cache_size=2048 rejected_total=1280
+2026-12-21T17:19:56.434810Z  WARN dds_dataspace::cache: task cache full, rejecting new task (NOT delivered downstream) cache_size=2048 rejected_total=1536
+2026-12-21T17:19:56.450259Z  WARN dds_dataspace::cache: task cache full, rejecting new task (NOT delivered downstream) cache_size=2048 rejected_total=1792
+2026-12-21T17:19:56.464712Z  WARN dds_dataspace::cache: task cache full, rejecting new task (NOT delivered downstream) cache_size=2048 rejected_total=2048
+2026-12-21T17:19:56.478306Z  WARN dds_dataspace::cache: task cache full, rejecting new task (NOT delivered downstream) cache_size=2048 rejected_total=2304
+2026-12-21T17:19:56.492948Z  WARN dds_dataspace::cache: task cache full, rejecting new task (NOT delivered downstream) cache_size=2048 rejected_total=2560
+2026-12-21T17:19:56.508727Z  WARN dds_dataspace::cache: task cache full, rejecting new task (NOT delivered downstream) cache_size=2048 rejected_total=2816
+2026-12-21T17:19:56.524427Z  WARN dds_dataspace::cache: task cache full, rejecting new task (NOT delivered downstream) cache_size=2048 rejected_total=3072
+2026-12-21T17:19:56.540216Z  WARN dds_dataspace::cache: task cache full, rejecting new task (NOT delivered downstream) cache_size=2048 rejected_total=3328
+2026-12-21T17:19:56.557930Z  WARN dds_dataspace::cache: task cache full, rejecting new task (NOT delivered downstream) cache_size=2048 rejected_total=3584
+2026-12-21T17:19:56.577361Z  WARN dds_dataspace::cache: task cache full, rejecting new task (NOT delivered downstream) cache_size=2048 rejected_total=3840
+2026-12-21T17:19:56.606149Z  WARN dds_dataspace::cache: task cache full, rejecting new task (NOT delivered downstream) cache_size=2048 rejected_total=4096
+submetidas=2112 ok=2048 erros=0 timeouts=64 amostras_status=1179622 em 40.2s concurrency=[64] → <HOME>/dds-e2-2026-12-21/runs/t01_ctrl3/w64_d12_per-worker/e2_nfcm_s7_c8f645a3.jsonl

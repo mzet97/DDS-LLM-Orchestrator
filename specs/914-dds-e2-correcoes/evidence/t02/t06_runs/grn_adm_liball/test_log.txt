@@ -1,0 +1,57 @@
+   Compiling dds-contract v0.1.0 (<R>/ws-dev/crates/dds-contract)
+   Compiling dds-dataspace v0.1.0 (<R>/ws-dev/crates/dds-dataspace)
+    Finished `test` profile [unoptimized] target(s) in 7.29s
+     Running unittests src/lib.rs (<R>/target/chk/debug/deps/dds_dataspace-0bc346c7b89a73fc)
+
+running 31 tests
+test cache::admission_tests::capacidade_da_variavel_de_ambiente ... ok
+test cache::admission_tests::candidata_obsoleta_nao_remove_e_a_passada_seguinte_ve_o_estado_atual ... ok
+test cache::admission_tests::dados_derivados_da_task_evictada_saem_junto ... ok
+test cache::admission_tests::retirada_de_30s_vale_enquanto_ha_espaco ... ok
+test cache::admission_tests::so_com_ativas_recusa_tipada_e_conta_por_topico ... ok
+test cache::admission_tests::contador_por_topico_atribui_cada_recusa_ao_cache_certo ... ok
+test cache::admission_tests::tentativa_nova_durante_a_remocao_nao_e_apagada ... ok
+test cache::tests::medicao_insercao_em_chave_saturada ... ignored, medicao de tempo; rodar com --ignored --nocapture
+test cache::tests::log_de_rejeicao_registra_a_primeira_e_depois_a_cada_256 ... ok
+test in_memory::tests::write_task_is_last_write_wins_without_ownership_arbitration ... ok
+test cache::tests::rejeicao_acima_do_cap_de_chaves_conta_e_nao_entrega ... ok
+test in_memory::tests::write_task_rejeita_regressao_de_status ... ok
+test qos::tests::context_update_is_transient_local_for_late_joiners ... ok
+test qos::tests::llm_profile_bounds_the_single_keyless_instance ... ok
+test in_memory::tests::write_task_sob_pressao_sai_a_terminal_mais_antiga_recente ... ok
+test qos::tests::llm_result_profile_is_dimensioned_for_streaming ... ok
+test qos::tests::studio_node_presence_is_agent_registry_like ... ok
+test qos::tests::tool_call_matches_python_history_depth ... ok
+test shutdown::tests::clones_share_state ... ok
+test shutdown::tests::default_and_new_start_unset ... ok
+test shutdown::tests::set_is_idempotent_and_visible_across_threads ... ok
+test tests::fnv1a64_vetores_de_referencia ... ok
+test tests::select_task_writer_slot_e_deterministico_por_task_id ... ok
+test in_memory::tests::write_task_respeita_cap_com_eviction_de_terminais ... ok
+test workflow_space::tests::limits_defaults_match_contract_table ... ok
+test cache::tests::cache_de_deltas_no_cap_mantem_os_mais_recentes_em_ordem ... ok
+test tests::apply_tasks_knobs_preserva_a_forca_por_slot ... ok
+test in_memory::tests::write_task_output_dedup_e_cap ... ok
+test in_memory::tests::write_task_fluxo_continuo_nao_recusa_e_fica_no_teto ... ok
+test cache::admission_tests::task_ativa_aceita_nunca_desaparece_sob_pressao_concorrente ... FAILED
+test in_memory::tests::write_task_so_com_ativas_recusa_conta_e_nao_transmite ... ok
+
+failures:
+
+---- cache::admission_tests::task_ativa_aceita_nunca_desaparece_sob_pressao_concorrente stdout ----
+
+thread '<unnamed>' (20089) panicked at crates/dds-dataspace/src/cache.rs:1994:29:
+tentativa ativa de w0-t7 recusada com terminais no cache
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'cache::admission_tests::task_ativa_aceita_nunca_desaparece_sob_pressao_concorrente' (20087) panicked at crates/dds-dataspace/src/cache.rs:2023:22:
+called `Result::unwrap()` on an `Err` value: Any { .. }
+
+
+failures:
+    cache::admission_tests::task_ativa_aceita_nunca_desaparece_sob_pressao_concorrente
+
+test result: FAILED. 29 passed; 1 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.42s
+
+error: test failed, to rerun pass `-p dds-dataspace --lib`
+TEST rc=101 em 8 s

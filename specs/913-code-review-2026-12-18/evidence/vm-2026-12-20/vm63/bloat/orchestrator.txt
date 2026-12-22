@@ -1,0 +1,79 @@
+   Compiling serde_core v1.0.230
+   Compiling tracing v0.1.44
+   Compiling serde_json v1.0.157
+   Compiling httpdate v1.0.3
+   Compiling subtle v2.6.1
+   Compiling crossbeam-epoch v0.9.20
+   Compiling crossbeam-deque v0.8.7
+   Compiling dds-contract v0.1.0 (/home/agent/tese-review-2026-12-20/ws-sec/crates/dds-contract)
+   Compiling hyper v1.11.0
+   Compiling rustls v0.23.46
+   Compiling autocfg v1.5.1
+   Compiling tower v0.5.3
+   Compiling rustversion v1.0.23
+   Compiling rayon-core v1.13.0
+   Compiling getrandom v0.4.3
+   Compiling num-traits v0.2.19
+   Compiling mime v0.3.17
+   Compiling tower-http v0.6.11
+   Compiling either v1.17.0
+   Compiling axum-core v0.4.5
+   Compiling iana-time-zone v0.1.65
+   Compiling rayon v1.12.0
+   Compiling matchit v0.7.3
+   Compiling hyper-util v0.1.20
+   Compiling chrono v0.4.45
+   Compiling uuid v1.24.1
+   Compiling serde v1.0.230
+   Compiling serde_path_to_error v0.1.20
+   Compiling serde_urlencoded v0.7.1
+   Compiling toml_datetime v0.6.11
+   Compiling serde_spanned v0.6.9
+   Compiling toml_edit v0.22.27
+   Compiling tracing-serde v0.2.0
+   Compiling orch-common v0.1.0 (/home/agent/tese-review-2026-12-20/ws-sec/crates/orch-common)
+   Compiling tokio-rustls v0.26.4
+   Compiling tracing-subscriber v0.3.23
+   Compiling qos-nfcm v0.1.0 (/home/agent/tese-review-2026-12-20/ws-sec/crates/qos-nfcm)
+   Compiling hyper-rustls v0.27.9
+   Compiling reqwest v0.12.28
+   Compiling axum v0.7.9
+   Compiling toml v0.8.23
+   Compiling dds-dataspace v0.1.0 (/home/agent/tese-review-2026-12-20/ws-sec/crates/dds-dataspace)
+   Compiling openrouter v0.1.0 (/home/agent/tese-review-2026-12-20/ws-sec/crates/openrouter)
+   Compiling policy-engine v0.1.0 (/home/agent/tese-review-2026-12-20/ws-sec/crates/policy-engine)
+   Compiling llm-gateway v0.1.0 (/home/agent/tese-review-2026-12-20/ws-sec/crates/llm-gateway)
+   Compiling orchestrator v0.1.0 (/home/agent/tese-review-2026-12-20/ws-sec/crates/orchestrator)
+    Finished `release` profile [optimized] target(s) in 48.92s
+    Analyzing /home/agent/tese-review-2026-12-20/target-bloat/release/orchestrator
+
+ File  .text     Size Crate
+ 5.0%  20.4% 603.1KiB std
+ 3.1%  12.6% 373.1KiB [Unknown]
+ 2.5%  10.1% 300.4KiB cyclonedds_rust_sys
+ 1.9%   7.7% 228.4KiB orchestrator
+ 1.9%   7.6% 224.3KiB clap_builder
+ 1.2%   4.9% 145.0KiB regex_syntax
+ 1.0%   4.0% 117.5KiB tokio
+ 1.0%   3.9% 115.3KiB axum
+ 0.9%   3.8% 113.2KiB dds_dataspace
+ 0.9%   3.8% 111.7KiB regex_automata
+ 0.6%   2.4%  71.8KiB hyper
+ 0.6%   2.3%  67.5KiB qos_nfcm
+ 0.5%   2.2%  64.4KiB tracing_subscriber
+ 0.5%   2.1%  62.3KiB cyclonedds
+ 0.4%   1.7%  51.4KiB http
+ 0.3%   1.2%  34.9KiB serde_json
+ 0.3%   1.2%  34.3KiB dds_contract
+ 0.1%   0.6%  16.8KiB parking_lot
+ 0.1%   0.5%  15.6KiB hashbrown
+ 0.1%   0.4%  12.3KiB tracing_core
+ 0.1%   0.4%  12.2KiB serde_path_to_error
+ 0.1%   0.4%  12.0KiB sha2
+ 0.1%   0.3%   9.6KiB dashmap
+ 0.1%   0.3%   8.7KiB matchit
+ 0.1%   0.3%   7.9KiB axum_core
+ 0.8%   3.4%  99.8KiB And 42 more crates. Use -n N to show more.
+24.4% 100.0%   2.9MiB .text section size, the file size is 11.8MiB
+
+Note: numbers above are a result of guesswork. They are not 100% correct and never will be.

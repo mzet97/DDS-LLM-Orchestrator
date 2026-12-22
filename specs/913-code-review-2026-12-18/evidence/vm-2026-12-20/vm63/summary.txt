@@ -1,0 +1,21 @@
+=== lib gates na VM: lib ===
+GATE fmt RC=0 (1 s) alvo=
+GATE unsafe_gawk RC=0 (1 s) alvo=
+GATE selftest_gawk RC=0 (1 s) alvo=
+GATE unsafe_mawk RC=0 (1 s) alvo=
+GATE selftest_mawk RC=0 (0 s) alvo=
+GATE clippy_all RC=0 (116 s) alvo=550M
+GATE doc_all RC=0 (88 s) alvo=773M
+GATE no_std RC=0 (0 s) alvo=773M
+PHASE_A_DONE
+GATE test_all RC=0 (447 s) alvo=1.7G
+GATE doctest_all RC=0 (88 s) alvo=1.8G
+GATE sec_build_1 RC=0 (0 s) alvo=1.8G
+GATE sec_build_2 RC=0 (0 s) alvo=1.8G
+GATE sec_off RC=0 (1 s) alvo=1.8G
+GATE sec_on_again RC=0 (0 s) alvo=1.8G
+GATE msrv RC=0 (328 s) alvo=2.4G
+GATE miri_provenance RC=0 (138 s) alvo=2.4G
+GATE miri_tree RC=0 (82 s) alvo=2.4G
+GATE asan RC=0 (103 s) alvo=2.7G
+GATES_DONE

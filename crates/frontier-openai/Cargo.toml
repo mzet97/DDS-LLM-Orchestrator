@@ -1,0 +1,18 @@
+[package]
+name = "frontier-openai"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Cliente da Responses API da OpenAI (gpt-6-luna) compartilhado: transporte, retries, budget, erros tipados, redacao de segredo e guarda SSRF."
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+async-trait = "0.1"
+
+[lints]
+workspace = true

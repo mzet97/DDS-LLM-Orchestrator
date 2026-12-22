@@ -1,0 +1,12 @@
+== w128_d6_shared: 2176 registros = 2048 ok + 128 com falha
+   IDs distintos: 2176; amostras_status (contador do bench): veja summary.txt; IDs com falha distintos: 128
+   primeiros IDs com falha (tempos desde a 1ª linha do log do bench):
+     id=bcee323752df retry_count=n/d no JSONL envio=+4.947s fim=+34.948s status=timeout latency_ms=30000.858695000003
+       agente: 0 linha(s) com o ID; claim=False; concluída=False
+       cliente: 0 linha(s) com o ID; campos de tempo ausentes no registro: ['t_agent_queue_ns', 't_inference_ns']
+     id=faee9d8b6f57 retry_count=n/d no JSONL envio=+4.951s fim=+34.952s status=timeout latency_ms=30000.904115
+       agente: 0 linha(s) com o ID; claim=False; concluída=False
+       cliente: 0 linha(s) com o ID; campos de tempo ausentes no registro: ['t_agent_queue_ns', 't_inference_ns']
+     id=acb00f0e9e5b retry_count=n/d no JSONL envio=+4.954s fim=+34.956s status=timeout latency_ms=30001.878016
+       agente: 0 linha(s) com o ID; claim=False; concluída=False
+       cliente: 0 linha(s) com o ID; campos de tempo ausentes no registro: ['t_agent_queue_ns', 't_inference_ns']

@@ -1,18 +1,19 @@
 {
-  "version": 2,
+  "version": 4,
   "rules": {
     "llm_inference": {
       "allowed_agents": [
         "CodeReviewAgent",
         "EmbeddedSystemsAgent",
         "DocumentationAgent",
-        "TestAgent"
+        "TestAgent",
+        "camp"
       ],
       "agent_policies": {
         "CodeReviewAgent": {
           "allowed_model_policies": ["BALANCED", "CRITICAL"],
           "allowed_security_levels": ["PUBLIC", "INTERNAL"],
-          "allowed_providers": ["openrouter", "local-cuda", "local-amd", "local-metal"],
+          "allowed_providers": ["openrouter"],
           "default_model": "deepseek/deepseek-v4-flash",
           "max_tokens_per_request": 4096,
           "max_temperature": 0.3
@@ -20,7 +21,7 @@
         "EmbeddedSystemsAgent": {
           "allowed_model_policies": ["BALANCED", "CRITICAL"],
           "allowed_security_levels": ["PUBLIC", "INTERNAL", "CONFIDENTIAL"],
-          "allowed_providers": ["local-cuda", "local-amd", "local-metal"],
+          "allowed_providers": ["openrouter"],
           "default_model": "deepseek/deepseek-v4-pro",
           "max_tokens_per_request": 8192,
           "max_temperature": 0.2
@@ -28,7 +29,7 @@
         "DocumentationAgent": {
           "allowed_model_policies": ["LOW_COST", "BALANCED"],
           "allowed_security_levels": ["PUBLIC"],
-          "allowed_providers": ["openrouter", "local-cuda", "local-amd", "local-metal"],
+          "allowed_providers": ["openrouter"],
           "default_model": "google/gemini-3-flash-preview",
           "max_tokens_per_request": 8192,
           "max_temperature": 0.5
@@ -40,6 +41,14 @@
           "default_model": "qwen/qwen3.6-35b-a3b",
           "max_tokens_per_request": 1024,
           "max_temperature": 0.2
+        },
+        "camp": {
+          "allowed_model_policies": ["LOW_COST", "BALANCED", "CRITICAL"],
+          "allowed_security_levels": ["PUBLIC"],
+          "allowed_providers": ["openrouter"],
+          "default_model": "z-ai/glm-5.3",
+          "max_tokens_per_request": 8192,
+          "max_temperature": 0.3
         }
       },
       "default_action": "DENY"
@@ -60,13 +69,13 @@
     },
     "security_routing": {
       "PUBLIC": {
-        "allowed_providers": ["openrouter", "local-cuda", "local-amd", "local-metal"]
+        "allowed_providers": ["openrouter"]
       },
       "INTERNAL": {
-        "allowed_providers": ["openrouter", "local-cuda", "local-amd", "local-metal"]
+        "allowed_providers": ["openrouter"]
       },
       "CONFIDENTIAL": {
-        "allowed_providers": ["local-cuda", "local-amd", "local-metal"]
+        "allowed_providers": []
       }
     },
     "tool_call": {
@@ -74,7 +83,55 @@
         "CodeReviewAgent": ["filesystem.read_file", "filesystem.list_directory"],
         "EmbeddedSystemsAgent": ["filesystem.read_file", "filesystem.list_directory"],
         "DocumentationAgent": ["filesystem.read_file", "filesystem.list_directory"],
-        "TestAgent": ["filesystem.read_file"]
+        "TestAgent": ["filesystem.read_file"],
+        "camp-a1": [
+          "filesystem.read_file",
+          "filesystem.list_directory",
+          "filesystem.search_text",
+          "database.list_tables",
+          "database.describe_table",
+          "database.query",
+          "redis.get",
+          "redis.scan",
+          "redis.type",
+          "redis.info"
+        ],
+        "camp-a2": [
+          "filesystem.read_file",
+          "filesystem.list_directory",
+          "filesystem.search_text",
+          "database.list_tables",
+          "database.describe_table",
+          "database.query",
+          "redis.get",
+          "redis.scan",
+          "redis.type",
+          "redis.info"
+        ],
+        "camp-a3": [
+          "filesystem.read_file",
+          "filesystem.list_directory",
+          "filesystem.search_text",
+          "database.list_tables",
+          "database.describe_table",
+          "database.query",
+          "redis.get",
+          "redis.scan",
+          "redis.type",
+          "redis.info"
+        ],
+        "camp-a4": [
+          "filesystem.read_file",
+          "filesystem.list_directory",
+          "filesystem.search_text",
+          "database.list_tables",
+          "database.describe_table",
+          "database.query",
+          "redis.get",
+          "redis.scan",
+          "redis.type",
+          "redis.info"
+        ]
       },
       "high_risk_tools": ["filesystem.write_file"],
       "high_risk_action": "DENY",

@@ -1,0 +1,29 @@
+GATE wf_policy RC=0 (0 s) alvo=
+GATE agent_sec RC=101 (112 s) alvo=471M
+GATE miri_provenance RC=0 (258 s) alvo=803M
+GATE miri_tree RC=0 (605 s) alvo=803M
+WS_SAN_NODDS_DONE
+GATE tsan_no_ffi RC=101 (138 s) alvo=3.1G
+TSAN_DONE
+GATE tsan_no_ffi RC=1 (1154 s): crates ok=1 falharam=22, relatorios do TSan=27, binarios linkando libddsc=0
+TSAN_DONE
+alvo do valgrind apagado: 5.1G
+GATE ws_tsan_repo RC=1 (0 s); WS_TSAN_OK=0 WS_TSAN_RACE=0 WS_TSAN_FAIL=23 WS_TSAN_RELATORIOS=0 
+WS_TSAN_REPO_DONE
+CHAIN64_DONE disco livre: 11G
+GATE ws_tsan_repo RC=0 (683 s); WS_TSAN_OK=23 WS_TSAN_RACE=0 WS_TSAN_FAIL=0 WS_TSAN_RELATORIOS=0 
+WS_TSAN_REPO_DONE
+alvo do TSan (apagado em seguida): 5.8G
+TSAN_REPO_DONE disco livre: 11G
+workspace x lib: HEAD f3893fb; disco livre antes: 11G
+GATE contract RC=0 (162 s) alvo=1.7G
+GATE sec_smoke RC=0 (35 s) alvo=2.1G
+GATE agent_build RC=0 (68 s) alvo=2.5G
+GATE agent_signal RC=0 (10 s) alvo=2.5G
+GATE asan_dds RC=0 (161 s) alvo=2.9G
+GATE asan_mcp RC=0 (20 s) alvo=3.2G
+GATE asan_client RC=0 (46 s) alvo=3.7G
+GATE asan_stdio RC=0 (19 s) alvo=3.8G
+LOCK_UNCHANGED
+WS_SAN_DDS_DONE
+SAN_DDS_DONE

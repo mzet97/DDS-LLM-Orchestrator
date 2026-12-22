@@ -1,0 +1,415 @@
+=== agent (default) ===
+    Checking hyper-rustls v0.27.9
+    Checking criterion-plot v0.5.0
+    Checking is-terminal v0.4.17
+    Checking reqwest v0.12.28
+    Checking anes v0.1.6
+    Checking oorandom v11.1.5
+    Checking dds-dataspace v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/dds-dataspace)
+    Checking openrouter v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/openrouter)
+    Checking criterion v0.5.1
+    Checking workflow-engine v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/workflow-engine)
+    Checking agent v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/agent)
+    Finished `dev` profile [unoptimized] target(s) in 12.81s
+=== agent (dds) ===
+   Compiling dds-contract v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/dds-contract)
+    Checking thiserror v2.0.20
+    Checking cyclonedds-rust-sys v1.2.2
+    Checking cyclonedds v3.1.2
+    Checking dds-dataspace v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/dds-dataspace)
+    Checking workflow-engine v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/workflow-engine)
+    Checking agent v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/agent)
+    Finished `dev` profile [unoptimized] target(s) in 12.13s
+=== benchmarks (default) ===
+    Checking orch-common v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/orch-common)
+    Checking hyper-rustls v0.27.9
+    Checking hyper-tls v0.6.0
+    Checking reqwest v0.12.28
+    Checking toml v0.8.23
+    Checking openrouter v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/openrouter)
+    Checking dds-dataspace v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/dds-dataspace)
+    Checking client v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/client)
+    Checking workflow-engine v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/workflow-engine)
+    Checking benchmarks v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/benchmarks)
+    Checking agent v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/agent)
+    Finished `dev` profile [unoptimized] target(s) in 9.71s
+=== benchmarks (dds) ===
+    Checking cyclonedds v3.1.2
+   Compiling dds-contract v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/dds-contract)
+    Checking dds-dataspace v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/dds-dataspace)
+    Checking client v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/client)
+    Checking workflow-engine v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/workflow-engine)
+    Checking benchmarks v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/benchmarks)
+    Checking agent v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/agent)
+    Finished `dev` profile [unoptimized] target(s) in 11.15s
+=== client (default) ===
+   Compiling dds-contract v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/dds-contract)
+    Checking tower-http v0.6.11
+    Checking native-tls v0.2.18
+    Checking tokio-native-tls v0.3.1
+    Checking hyper-tls v0.6.0
+    Checking reqwest v0.12.28
+    Checking dds-dataspace v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/dds-dataspace)
+    Checking openrouter v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/openrouter)
+    Checking workflow-engine v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/workflow-engine)
+    Checking client v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/client)
+    Checking agent v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/agent)
+    Finished `dev` profile [unoptimized] target(s) in 10.18s
+=== client (dds) ===
+   Compiling dds-contract v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/dds-contract)
+    Checking dds-dataspace v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/dds-dataspace)
+    Checking client v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/client)
+    Checking workflow-engine v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/workflow-engine)
+    Checking agent v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/agent)
+    Finished `dev` profile [unoptimized] target(s) in 9.54s
+=== context-store (default) ===
+    Checking futures-util v0.3.34
+    Checking parking_lot v0.12.5
+    Checking dashmap v6.2.1
+    Checking tokio v1.54.2
+    Checking tracing-serde v0.2.0
+    Checking orch-common v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/orch-common)
+    Checking tracing-subscriber v0.3.23
+    Checking futures-executor v0.3.34
+    Checking futures v0.3.34
+    Checking dds-dataspace v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/dds-dataspace)
+    Checking context-store v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/context-store)
+    Finished `dev` profile [unoptimized] target(s) in 6.69s
+=== context-store (dds) ===
+    Checking futures-util v0.3.34
+    Checking thiserror v2.0.20
+   Compiling dds-contract v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/dds-contract)
+    Checking cyclonedds v3.1.2
+    Checking futures-executor v0.3.34
+    Checking futures v0.3.34
+    Checking dds-dataspace v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/dds-dataspace)
+    Checking context-store v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/context-store)
+    Finished `dev` profile [unoptimized] target(s) in 10.93s
+=== control-panel (default) ===
+    Checking thiserror v1.0.69
+    Checking tracing v0.1.44
+    Checking serde_urlencoded v0.7.1
+    Checking futures-executor v0.3.34
+    Checking axum-core v0.4.5
+    Checking futures v0.3.34
+    Checking hyper v1.11.0
+    Checking tower v0.5.3
+    Checking hyper-util v0.1.20
+    Checking axum v0.7.9
+    Checking control-panel v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/control-panel)
+    Finished `dev` profile [unoptimized] target(s) in 10.87s
+=== control-panel (dds) ===
+    Checking indexmap v2.14.0
+    Checking tower-http v0.6.11
+    Checking h2 v0.4.16
+    Checking dds-dataspace v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/dds-dataspace)
+    Checking hyper v1.11.0
+    Checking hyper-util v0.1.20
+    Checking hyper-tls v0.6.0
+    Checking axum v0.7.9
+    Checking reqwest v0.12.28
+    Checking client v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/client)
+    Checking control-panel v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/control-panel)
+    Finished `dev` profile [unoptimized] target(s) in 13.18s
+=== dds-contract (default) ===
+   Compiling dds-contract v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/dds-contract)
+    Checking aho-corasick v1.1.5
+    Checking regex-syntax v0.8.11
+    Checking serde v1.0.230
+    Checking tokio v1.54.2
+    Checking futures-channel v0.3.34
+    Checking futures-util v0.3.34
+    Checking regex-automata v0.4.18
+    Checking futures-executor v0.3.34
+    Checking futures v0.3.34
+    Checking regex v1.13.1
+    Finished `dev` profile [unoptimized] target(s) in 7.15s
+=== dds-contract (dds) ===
+   Compiling thiserror-impl v2.0.20
+   Compiling dds-contract v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/dds-contract)
+   Compiling cyclonedds-derive v3.1.2
+    Checking thiserror v2.0.20
+    Checking futures-executor v0.3.34
+    Checking futures v0.3.34
+   Compiling async-stream-impl v0.3.6
+   Compiling thiserror-impl v1.0.69
+    Checking async-stream v0.3.6
+    Checking cyclonedds v3.1.2
+    Checking thiserror v1.0.69
+    Finished `dev` profile [unoptimized] target(s) in 8.22s
+=== dds-dataspace (default) ===
+   Compiling dds-contract v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/dds-contract)
+    Checking tinytemplate v1.2.1
+    Checking regex v1.13.1
+    Checking clap v4.6.6
+    Checking half v2.7.1
+    Checking ahash v0.8.12
+    Checking orch-common v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/orch-common)
+    Checking ciborium-ll v0.2.2
+    Checking dds-dataspace v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/dds-dataspace)
+    Checking ciborium v0.2.2
+    Checking criterion v0.5.1
+    Finished `dev` profile [unoptimized] target(s) in 8.40s
+=== dds-dataspace (dds) ===
+   Compiling dds-contract v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/dds-contract)
+    Checking dds-dataspace v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/dds-dataspace)
+    Finished `dev` profile [unoptimized] target(s) in 11.93s
+=== decision-router (default) ===
+    Checking hyper-util v0.1.20
+    Checking futures-executor v0.3.34
+    Checking tower v0.5.3
+    Checking futures v0.3.34
+    Checking dds-dataspace v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/dds-dataspace)
+    Checking tower-http v0.6.11
+    Checking hyper-rustls v0.27.9
+    Checking reqwest v0.12.28
+    Checking workflow-engine v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/workflow-engine)
+    Checking frontier-openai v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/frontier-openai)
+    Checking decision-router v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/decision-router)
+    Finished `dev` profile [unoptimized] target(s) in 11.86s
+=== decision-router (dds) ===
+    Checking tower v0.5.3
+    Checking futures-executor v0.3.34
+    Checking cyclonedds v3.1.2
+    Checking futures v0.3.34
+    Checking tower-http v0.6.11
+    Checking hyper-rustls v0.27.9
+    Checking reqwest v0.12.28
+    Checking frontier-openai v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/frontier-openai)
+    Checking dds-dataspace v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/dds-dataspace)
+    Checking workflow-engine v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/workflow-engine)
+    Checking decision-router v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/decision-router)
+    Finished `dev` profile [unoptimized] target(s) in 11.76s
+=== det-responder (default) ===
+   Compiling dds-contract v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/dds-contract)
+    Checking orch-common v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/orch-common)
+    Checking dds-dataspace v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/dds-dataspace)
+    Checking det-responder v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/det-responder)
+    Finished `dev` profile [unoptimized] target(s) in 6.46s
+=== frontier-openai (default) ===
+    Checking icu_collections v2.3.0
+    Checking icu_locale_core v2.3.0
+    Checking icu_provider v2.3.0
+    Checking icu_normalizer v2.3.0
+    Checking icu_properties v2.3.0
+    Checking idna_adapter v1.2.2
+    Checking idna v1.1.0
+    Checking url v2.5.9
+    Checking tower-http v0.6.11
+    Checking reqwest v0.12.28
+    Checking frontier-openai v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/frontier-openai)
+    Finished `dev` profile [unoptimized] target(s) in 8.45s
+=== frontier-runtime (default) ===
+   Compiling dds-contract v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/dds-contract)
+    Checking reqwest v0.12.28
+    Checking openrouter v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/openrouter)
+    Checking dds-dataspace v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/dds-dataspace)
+    Checking workflow-engine v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/workflow-engine)
+    Checking luna-planner v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/luna-planner)
+    Checking frontier-runtime v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/frontier-runtime)
+    Finished `dev` profile [unoptimized] target(s) in 7.15s
+=== frontier-runtime (dds) ===
+   Compiling dds-contract v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/dds-contract)
+    Checking dds-dataspace v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/dds-dataspace)
+    Checking workflow-engine v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/workflow-engine)
+    Checking luna-planner v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/luna-planner)
+    Checking frontier-runtime v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/frontier-runtime)
+    Finished `dev` profile [unoptimized] target(s) in 10.80s
+=== llm-gateway (default) ===
+   Compiling dds-contract v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/dds-contract)
+    Checking dds-dataspace v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/dds-dataspace)
+    Checking policy-engine v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/policy-engine)
+    Checking llm-gateway v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/llm-gateway)
+    Finished `dev` profile [unoptimized] target(s) in 5.59s
+=== llm-gateway (dds) ===
+   Compiling dds-contract v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/dds-contract)
+    Checking dds-dataspace v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/dds-dataspace)
+    Checking policy-engine v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/policy-engine)
+    Checking llm-gateway v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/llm-gateway)
+    Finished `dev` profile [unoptimized] target(s) in 7.89s
+=== luna-planner (default) ===
+    Checking tracing v0.1.44
+   Compiling dds-contract v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/dds-contract)
+    Checking hyper-util v0.1.20
+    Checking orch-common v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/orch-common)
+    Checking hyper-rustls v0.27.9
+    Checking reqwest v0.12.28
+    Checking openrouter v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/openrouter)
+    Checking dds-dataspace v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/dds-dataspace)
+    Checking workflow-engine v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/workflow-engine)
+    Checking luna-planner v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/luna-planner)
+    Finished `dev` profile [unoptimized] target(s) in 7.32s
+=== luna-planner (dds) ===
+   Compiling dds-contract v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/dds-contract)
+    Checking dds-dataspace v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/dds-dataspace)
+    Checking workflow-engine v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/workflow-engine)
+    Checking luna-planner v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/luna-planner)
+    Finished `dev` profile [unoptimized] target(s) in 10.10s
+=== luna-planner (research-openai) ===
+   Compiling dds-contract v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/dds-contract)
+    Checking frontier-openai v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/frontier-openai)
+    Checking dds-dataspace v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/dds-dataspace)
+    Checking workflow-engine v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/workflow-engine)
+    Checking luna-planner v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/luna-planner)
+    Finished `dev` profile [unoptimized] target(s) in 7.59s
+=== mcp-gateway (default) ===
+   Compiling dds-contract v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/dds-contract)
+    Checking dds-dataspace v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/dds-dataspace)
+    Checking policy-engine v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/policy-engine)
+    Checking mcp-gateway v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/mcp-gateway)
+    Finished `dev` profile [unoptimized] target(s) in 6.06s
+=== mcp-gateway (dds) ===
+   Compiling dds-contract v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/dds-contract)
+    Checking dds-dataspace v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/dds-dataspace)
+    Checking policy-engine v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/policy-engine)
+    Checking mcp-gateway v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/mcp-gateway)
+    Finished `dev` profile [unoptimized] target(s) in 7.88s
+=== observability (default) ===
+   Compiling dds-contract v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/dds-contract)
+    Checking dds-dataspace v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/dds-dataspace)
+    Checking observability v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/observability)
+    Finished `dev` profile [unoptimized] target(s) in 4.63s
+=== observability (dds) ===
+   Compiling dds-contract v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/dds-contract)
+    Checking dds-dataspace v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/dds-dataspace)
+    Checking observability v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/observability)
+    Finished `dev` profile [unoptimized] target(s) in 6.66s
+=== openrouter (default) ===
+    Checking futures-util v0.3.34
+    Checking hyper-util v0.1.20
+    Checking tower v0.5.3
+    Checking tower-http v0.6.11
+    Checking hyper-rustls v0.27.9
+    Checking reqwest v0.12.28
+    Checking openrouter v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/openrouter)
+    Finished `dev` profile [unoptimized] target(s) in 5.57s
+=== orch-common (default) ===
+   Compiling syn v3.0.3
+   Compiling serde_derive v1.0.230
+    Checking serde v1.0.230
+    Checking orch-common v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/orch-common)
+    Finished `dev` profile [unoptimized] target(s) in 4.68s
+=== orchestrator (default) ===
+    Checking hyper-util v0.1.20
+    Checking toml v0.8.23
+    Checking axum v0.7.9
+    Checking dds-dataspace v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/dds-dataspace)
+    Checking tokio-rustls v0.26.4
+    Checking hyper-rustls v0.27.9
+    Checking reqwest v0.12.28
+    Checking policy-engine v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/policy-engine)
+    Checking openrouter v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/openrouter)
+    Checking llm-gateway v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/llm-gateway)
+    Checking orchestrator v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/orchestrator)
+    Finished `dev` profile [unoptimized] target(s) in 7.47s
+=== orchestrator (dds) ===
+   Compiling dds-contract v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/dds-contract)
+    Checking dds-dataspace v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/dds-dataspace)
+    Checking policy-engine v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/policy-engine)
+    Checking llm-gateway v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/llm-gateway)
+    Checking orchestrator v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/orchestrator)
+    Finished `dev` profile [unoptimized] target(s) in 9.70s
+=== orchestrator-studio (default) ===
+    Checking serde_spanned v1.1.1
+    Checking axum v0.7.9
+    Checking kittest v0.4.0
+    Checking toml v1.1.6+spec-1.1.0
+    Checking egui-wgpu v0.36.2
+    Checking egui_kittest v0.36.2
+    Checking eframe v0.36.2
+    Checking rusqlite v0.41.1
+    Checking studio-node v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/studio-node)
+    Checking russh v0.65.4
+    Checking studio-ssh v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/studio-ssh)
+    Finished `dev` profile [unoptimized] target(s) in 1m 04s
+=== orchestrator-studio (dds) ===
+    Checking egui_kittest v0.36.2
+    Checking dds-dataspace v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/dds-dataspace)
+    Checking atspi-common v0.13.0
+    Checking client v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/client)
+    Checking atspi-proxies v0.13.0
+    Checking accesskit_atspi_common v0.18.1
+    Checking atspi v0.29.0
+    Checking accesskit_unix v0.21.1
+    Checking accesskit_winit v0.32.2
+    Checking egui-winit v0.36.2
+    Checking eframe v0.36.2
+    Finished `dev` profile [unoptimized] target(s) in 19.24s
+=== policy-engine (default) ===
+   Compiling dds-contract v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/dds-contract)
+    Checking dds-dataspace v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/dds-dataspace)
+    Checking policy-engine v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/policy-engine)
+    Finished `dev` profile [unoptimized] target(s) in 4.85s
+=== policy-engine (dds) ===
+   Compiling dds-contract v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/dds-contract)
+    Checking dds-dataspace v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/dds-dataspace)
+    Checking policy-engine v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/policy-engine)
+    Finished `dev` profile [unoptimized] target(s) in 7.00s
+=== qos-nfcm (default) ===
+    Checking qos-nfcm v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/qos-nfcm)
+    Finished `dev` profile [unoptimized] target(s) in 0.82s
+=== spike-interop (default) ===
+   Compiling dds-contract v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/dds-contract)
+    Checking orch-common v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/orch-common)
+    Checking tracing-serde v0.2.0
+    Checking criterion v0.5.1
+    Checking tracing-subscriber v0.3.23
+    Checking dds-dataspace v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/dds-dataspace)
+    Checking spike-interop v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/spike-interop)
+    Finished `dev` profile [unoptimized] target(s) in 4.12s
+=== spike-interop (dds) ===
+   Compiling dds-contract v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/dds-contract)
+    Checking dds-dataspace v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/dds-dataspace)
+    Checking spike-interop v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/spike-interop)
+    Finished `dev` profile [unoptimized] target(s) in 6.64s
+=== studio-core (default) ===
+    Checking studio-core v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/studio-core)
+    Finished `dev` profile [unoptimized] target(s) in 0.55s
+=== studio-node (default) ===
+    Checking hyper v1.11.0
+    Checking axum-core v0.4.5
+    Checking tower v0.5.3
+    Checking studio-core v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/studio-core)
+    Checking hyper-util v0.1.20
+    Checking axum v0.7.9
+    Checking studio-node v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/studio-node)
+    Finished `dev` profile [unoptimized] target(s) in 7.15s
+=== studio-node (dds) ===
+   Compiling dds-contract v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/dds-contract)
+    Checking studio-core v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/studio-core)
+    Checking orch-common v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/orch-common)
+    Checking futures-executor v0.3.34
+    Checking cyclonedds v3.1.2
+    Checking tower v0.5.3
+    Checking axum-core v0.4.5
+    Checking futures v0.3.34
+    Checking axum v0.7.9
+    Checking dds-dataspace v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/dds-dataspace)
+    Checking studio-node v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/studio-node)
+    Finished `dev` profile [unoptimized] target(s) in 11.03s
+=== studio-ssh (default) ===
+    Checking russh-cryptovec v0.62.0
+    Checking primeorder v0.14.0
+    Checking ecdsa v0.17.1
+    Checking russh-util v0.52.0
+    Checking p256 v0.14.0
+    Checking p521 v0.14.1
+    Checking p384 v0.14.0
+    Checking rsa v0.10.0
+    Checking ssh-key v0.7.0-rc.12
+    Checking russh v0.65.4
+    Checking studio-ssh v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/studio-ssh)
+    Finished `dev` profile [unoptimized] target(s) in 14.75s
+=== workflow-engine (default) ===
+   Compiling dds-contract v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/dds-contract)
+    Checking rusqlite v0.41.1
+    Checking dds-dataspace v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/dds-dataspace)
+    Checking workflow-engine v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/workflow-engine)
+    Finished `dev` profile [unoptimized] target(s) in 5.09s
+=== workflow-engine (dds) ===
+   Compiling dds-contract v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/dds-contract)
+    Checking dds-dataspace v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/dds-dataspace)
+    Checking workflow-engine v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/workflow-engine)
+    Finished `dev` profile [unoptimized] target(s) in 8.05s
+WS_CLIPPY_FAIL=0
+WS_CLIPPY_ENV_BLOCKED=0

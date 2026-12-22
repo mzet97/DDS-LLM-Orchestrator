@@ -36,9 +36,24 @@ pub enum ToolError {
     #[error("ferramenta não configurada: {0}")]
     NotConfigured(String),
 
+    /// Falha na comunicação com o servidor MCP (transporte, protocolo,
+    /// timeout). A mensagem é curta e sem conteúdo: não carrega argumentos
+    /// da chamada nem material de credencial.
+    #[error("erro do servidor MCP: {0}")]
+    Mcp(String),
+
+    /// O servidor MCP respondeu `isError: true` para a ferramenta.
+    #[error("ferramenta MCP falhou: {0}")]
+    McpToolFailed(String),
+
     /// Erro de E/S do filesystem.
     #[error("erro de E/S: {0}")]
     Io(#[from] std::io::Error),
+
+    /// Primitiva inexistente no sistema (sandbox por directory fd / openat2 é
+    /// Unix-only): a operação FALHA FECHADA em vez de executar sem contenção.
+    #[error("não suportado neste sistema: {0}")]
+    Unsupported(String),
 }
 
 impl ToolError {
@@ -51,7 +66,10 @@ impl ToolError {
             Self::TooLarge { .. } => "TOO_LARGE",
             Self::UnknownTool(_) => "UNKNOWN_TOOL",
             Self::NotConfigured(_) => "NOT_CONFIGURED",
+            Self::Mcp(_) => "MCP_ERROR",
+            Self::McpToolFailed(_) => "MCP_TOOL_FAILED",
             Self::Io(_) => "IO_ERROR",
+            Self::Unsupported(_) => "UNSUPPORTED",
         }
     }
 

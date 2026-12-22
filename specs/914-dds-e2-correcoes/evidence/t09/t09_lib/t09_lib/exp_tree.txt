@@ -1,0 +1,41 @@
+=== cyclonedds ===
+    Updating crates.io index
+     Locking 5 packages to latest compatible versions
+      Adding cyclonedds v3.1.3 (<HOME>/dds-e2-2026-12-21/lib/cyclonedds)
+      Adding cyclonedds-build v3.1.3 (<HOME>/dds-e2-2026-12-21/lib/cyclonedds-build)
+      Adding cyclonedds-derive v3.1.3 (<HOME>/dds-e2-2026-12-21/lib/cyclonedds-derive)
+      Adding cyclonedds-rust-sys v1.2.3 (<HOME>/dds-e2-2026-12-21/lib/cyclonedds-rust-sys)
+      Adding cyclonedds-src v1.0.3 (<HOME>/dds-e2-2026-12-21/lib/cyclonedds-src)
+cyclonedds v3.1.3 (<HOME>/dds-e2-2026-12-21/lib/cyclonedds)
+├── dds-contract v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-t09-exp/crates/dds-contract)
+│   └── dds-dataspace v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-t09-exp/crates/dds-dataspace)
+└── dds-dataspace v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-t09-exp/crates/dds-dataspace)
+=== cyclonedds-rust-sys ===
+cyclonedds-rust-sys v1.2.3 (<HOME>/dds-e2-2026-12-21/lib/cyclonedds-rust-sys)
+└── cyclonedds v3.1.3 (<HOME>/dds-e2-2026-12-21/lib/cyclonedds)
+    ├── dds-contract v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-t09-exp/crates/dds-contract)
+    │   └── dds-dataspace v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-t09-exp/crates/dds-dataspace)
+    └── dds-dataspace v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-t09-exp/crates/dds-dataspace)
+[dev-dependencies]
+└── dds-dataspace v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-t09-exp/crates/dds-dataspace)
+=== cyclonedds-src ===
+cyclonedds-src v1.0.3 (<HOME>/dds-e2-2026-12-21/lib/cyclonedds-src)
+[build-dependencies]
+└── cyclonedds-rust-sys v1.2.3 (<HOME>/dds-e2-2026-12-21/lib/cyclonedds-rust-sys)
+    └── cyclonedds v3.1.3 (<HOME>/dds-e2-2026-12-21/lib/cyclonedds)
+        ├── dds-contract v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-t09-exp/crates/dds-contract)
+        │   └── dds-dataspace v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-t09-exp/crates/dds-dataspace)
+        └── dds-dataspace v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-t09-exp/crates/dds-dataspace)
+    [dev-dependencies]
+    └── dds-dataspace v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-t09-exp/crates/dds-dataspace)
+=== cyclonedds-build ===
+cyclonedds-build v3.1.3 (<HOME>/dds-e2-2026-12-21/lib/cyclonedds-build)
+[build-dependencies]
+└── dds-contract v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-t09-exp/crates/dds-contract)
+    └── dds-dataspace v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-t09-exp/crates/dds-dataspace)
+=== cyclonedds-derive ===
+cyclonedds-derive v3.1.3 (proc-macro) (<HOME>/dds-e2-2026-12-21/lib/cyclonedds-derive)
+└── cyclonedds v3.1.3 (<HOME>/dds-e2-2026-12-21/lib/cyclonedds)
+    ├── dds-contract v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-t09-exp/crates/dds-contract)
+    │   └── dds-dataspace v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-t09-exp/crates/dds-dataspace)
+    └── dds-dataspace v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-t09-exp/crates/dds-dataspace)

@@ -29,7 +29,6 @@ use crate::fixture::{self, Invalid};
 use dds_contract::generated::orchestrator::{
     LLMInferenceError, LLMInferenceRequest, LLMInferenceResult,
 };
-use std::io::Write;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -42,13 +41,13 @@ pub fn wall_ns() -> u64 {
         .as_nanos() as u64
 }
 
-pub type Log = std::sync::Mutex<std::fs::File>;
+/// Registro JSONL por requisição, em thread de escrita própria. P2 do
+/// review de 2026-12-18: era `Mutex<File>` + `flush()` no contexto async —
+/// 0,70 ms de mediana por linha num compartilhamento SMB, por requisição.
+pub type Log = orch_common::TraceFile;
 
 pub fn log_record(log: &Log, rec: serde_json::Value) {
-    if let Ok(mut f) = log.lock() {
-        let _ = writeln!(f, "{rec}");
-        let _ = f.flush();
-    }
+    log.write_json(&rec);
 }
 
 /// Resultado registrado por requisição atendida, rejeitada ou falha.

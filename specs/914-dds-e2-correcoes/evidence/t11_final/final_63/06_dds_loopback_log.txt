@@ -1,0 +1,21 @@
+   Compiling dds-contract v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/dds-contract)
+   Compiling dds-dataspace v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/dds-dataspace)
+   Compiling client v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/client)
+   Compiling workflow-engine v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/workflow-engine)
+   Compiling benchmarks v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/benchmarks)
+   Compiling agent v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/agent)
+    Finished `test` profile [unoptimized] target(s) in 12.50s
+     Running tests/dds_loopback.rs (<HOME>/dds-e2-2026-12-21/target/chk/debug/deps/dds_loopback-740d23ad136a130b)
+
+running 8 tests
+test driver_closed_loop_tasks_reader_shared ... ok
+test driver_closed_loop_workers_concorrentes ... ok
+test driver_open_loop_publica_e_coleta ... ok
+test driver_priority_marca_background_e_injecoes ... ok
+test t06_e2_observe_stream_coleta_saida_completa ... ok
+test t06_e4_arm_aplica_qos_efetiva_e_chegadas_abertas ... ok
+test t06_e5_finished_at_ns_reflete_evento_terminal ... ok
+test t06_shared_sem_dupla_contagem_e_particao_exata ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 44.53s
+

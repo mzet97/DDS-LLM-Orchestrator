@@ -1,0 +1,66 @@
+{
+  "generated_at_utc": "2026-12-09T02:04:00.345615+00:00",
+  "mode": "B",
+  "paid_inference": true,
+  "arms": [
+    "dds",
+    "maf",
+    "langgraph"
+  ],
+  "conditions": [
+    "low",
+    "medium",
+    "advanced",
+    "ultra"
+  ],
+  "runs_per_condition": 30,
+  "warmup_per_condition": 10,
+  "calls_per_workflow": 3,
+  "reserve_microusd_per_call": 50000,
+  "catalog": {
+    "path": "src/rust/config/models.openrouter.toml",
+    "limits": {
+      "max_parallel_nodes": 3,
+      "require_budget": true,
+      "max_attempts": 2,
+      "max_input_tokens": 8192,
+      "max_output_tokens": 2048
+    }
+  },
+  "per_condition": {
+    "low": {
+      "workflows": 120,
+      "calls": 360,
+      "tokens_ceiling": 3686400,
+      "budget_ceiling_microusd": 18000000,
+      "model_requested": "deepseek/deepseek-v4.1-flash-1017"
+    },
+    "medium": {
+      "workflows": 120,
+      "calls": 360,
+      "tokens_ceiling": 3686400,
+      "budget_ceiling_microusd": 18000000,
+      "model_requested": "z-ai/glm-5.3"
+    },
+    "advanced": {
+      "workflows": 120,
+      "calls": 360,
+      "tokens_ceiling": 3686400,
+      "budget_ceiling_microusd": 18000000,
+      "model_requested": "moonshotai/kimi-k3.1-pro"
+    },
+    "ultra": {
+      "workflows": 120,
+      "calls": 360,
+      "tokens_ceiling": 3686400,
+      "budget_ceiling_microusd": 18000000,
+      "model_requested": "~google/gemini-carbon-latest"
+    }
+  },
+  "total_calls": 1440,
+  "total_budget_ceiling_microusd": 72000000,
+  "real_cost": "DESCONHECIDO antes da campanha (usage.cost por chamada; precos por modelo nao estao no catalogo)",
+  "authorized_microusd": 0,
+  "verdict": "OK",
+  "reason": "teto dentro do autorizado (ou nenhum teto autorizado)"
+}

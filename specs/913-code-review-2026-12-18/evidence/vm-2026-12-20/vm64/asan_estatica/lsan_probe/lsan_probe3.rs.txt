@@ -1,0 +1,11 @@
+// Variante 3 do controle positivo: o bloco de 1 MB e vazado dentro de uma
+// thread que termina antes do fim do processo — pilha e registradores dela
+// somem, nao sobra ponteiro nenhum. E a checagem de saida que os passos
+// `leakw_*` do gate usam.
+fn main() {
+    let t = std::thread::spawn(|| {
+        let b: &'static mut [u8] = Box::leak(vec![7u8; 1 << 20].into_boxed_slice());
+        std::hint::black_box(b.as_ptr());
+    });
+    t.join().unwrap();
+}

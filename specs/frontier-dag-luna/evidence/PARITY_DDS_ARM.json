@@ -1,0 +1,96 @@
+{
+  "generated_at_utc": "2026-12-09T05:30:20.786347+00:00",
+  "purpose": "braco DDS da equivalencia offline contra o mesmo mock",
+  "provider": "mock_openrouter (loopback, sem rede, sem gasto)",
+  "workload": "seq_chain_v1",
+  "domain": 96,
+  "tier": "medium",
+  "model_expected": "z-ai/glm-5.3",
+  "requests": [
+    {
+      "model": "z-ai/glm-5.3",
+      "stream": true,
+      "messages": [
+        {
+          "content": "PROMPT_VERSION: seq_analyst_v1\nSYSTEM: Voce e o analista. Produza analise estruturada da ENTRADA em 3 bullets.\nRULES: Responda apenas a analise. Nao invente fatos alem da entrada.\n",
+          "role": "user"
+        }
+      ],
+      "reply": "RESPOSTA-DETERMINISTICA-0e294a9d843d8aa3"
+    },
+    {
+      "model": "z-ai/glm-5.3",
+      "stream": true,
+      "messages": [
+        {
+          "content": "PROMPT_VERSION: seq_reviewer_v1\nSYSTEM: Voce e o revisor. Recebera ENTRADA e ANALISE. Produza revisao estruturada da analise em 3 bullets.\nRULES: Responda apenas a revisao. Nao invente fatos alem do recebido.\n\n\n=== input a.analysis (sha256 6c29b287313f) ===\nRESPOSTA-DETERMINISTICA-0e294a9d843d8aa3",
+          "role": "user"
+        }
+      ],
+      "reply": "RESPOSTA-DETERMINISTICA-79025d9f875e188f"
+    },
+    {
+      "model": "z-ai/glm-5.3",
+      "stream": true,
+      "messages": [
+        {
+          "content": "PROMPT_VERSION: seq_consolidator_v1\nSYSTEM: Voce e o consolidador. Recebera ENTRADA, ANALISE e REVISAO. Produza a consolidacao final em 1 paragrafo.\nRULES: Responda apenas a consolidacao. Nao invente fatos alem do recebido.\n\n\n=== input a.analysis (sha256 6c29b287313f) ===\nRESPOSTA-DETERMINISTICA-0e294a9d843d8aa3\n\n=== input b.review (sha256 5e638a7047ab) ===\nRESPOSTA-DETERMINISTICA-79025d9f875e188f",
+          "role": "user"
+        }
+      ],
+      "reply": "RESPOSTA-DETERMINISTICA-d1b01f8147630aad"
+    }
+  ],
+  "artifacts": [
+    {
+      "node_id": "a",
+      "output_name": "analysis",
+      "content": "RESPOSTA-DETERMINISTICA-0e294a9d843d8aa3"
+    },
+    {
+      "node_id": "b",
+      "output_name": "review",
+      "content": "RESPOSTA-DETERMINISTICA-79025d9f875e188f"
+    },
+    {
+      "node_id": "c",
+      "output_name": "final",
+      "content": "RESPOSTA-DETERMINISTICA-d1b01f8147630aad"
+    }
+  ],
+  "journal_summary": {
+    "decisions": 1,
+    "workflows": 1,
+    "plans": 1,
+    "attempts": 3,
+    "artifacts": 3,
+    "attempts_rows": [
+      [
+        "wf-d36cb76a699d0740584fe2d10f3ae44b28824855",
+        "a",
+        1,
+        "laya1-24be251136d9ee8fc421f56b01fa642028873c0734a8a7040d0b3e8fc654b0d8",
+        "done"
+      ],
+      [
+        "wf-d36cb76a699d0740584fe2d10f3ae44b28824855",
+        "b",
+        1,
+        "laya1-900ba61a39b8473ceca53da0e71d3eb719b235e11ca0fd3a182eed7397d035d3",
+        "done"
+      ],
+      [
+        "wf-d36cb76a699d0740584fe2d10f3ae44b28824855",
+        "c",
+        1,
+        "laya1-966dc0efc50854d59a9113ff97a6c3218923a5e6a68a29aec0c45bfc7b1092f1",
+        "done"
+      ]
+    ]
+  },
+  "luna_run_stdout_tail": "\u001b[2m2026-12-09T05:30:19.083375Z\u001b[0m \u001b[32m INFO\u001b[0m \u001b[2mdds_dataspace\u001b[0m\u001b[2m:\u001b[0m DataSpace iniciado com 19 tópicos \u001b[3mdomain_id\u001b[0m\u001b[2m=\u001b[0m96 \u001b[3mownership_strength\u001b[0m\u001b[2m=\u001b[0m10\n\u001b[2m2026-12-09T05:30:19.199140Z\u001b[0m \u001b[32m INFO\u001b[0m \u001b[2mfrontier_runtime\u001b[0m\u001b[2m:\u001b[0m pedido publicado apos as assinaturas \u001b[3mrequest\u001b[0m\u001b[2m=\u001b[0mparity-dds-1\n{\"failed\":\"\",\"terminal\":true,\"workflow\":\"wf-d36cb76a699d0740584fe2d10f3ae44b28824855\"}\n",
+  "luna_run_stderr_tail": "",
+  "agent_stdout_tail": "\u001b[2m2026-12-09T05:30:16.075244Z\u001b[0m \u001b[33m WARN\u001b[0m \u001b[2magent\u001b[0m\u001b[2m:\u001b[0m DDS running in local-only mode without authentication or encryption; do not expose this deployment to untrusted networks\n\u001b[2m2026-12-09T05:30:16.075326Z\u001b[0m \u001b[32m INFO\u001b[0m \u001b[2magent\u001b[0m\u001b[2m:\u001b[0m agent iniciando (DDS) \u001b[3magent_id\u001b[0m\u001b[2m=\u001b[0mparity-agent \u001b[3mdomain\u001b[0m\u001b[2m=\u001b[0m96 \u001b[3mslots\u001b[0m\u001b[2m=\u001b[0m1 \u001b[3mmodel\u001b[0m\u001b[2m=\u001b[0mqwen3.5-0.8b \u001b[3mspecialization\u001b[0m\u001b[2m=\u001b[0mText \u001b[3mengine\u001b[0m\u001b[2m=\u001b[0mcloud\n\u001b[2m2026-12-09T05:30:16.088071Z\u001b[0m \u001b[32m INFO\u001b[0m \u001b[2mdds_dataspace\u001b[0m\u001b[2m:\u001b[0m DataSpace iniciado com 19 tópicos \u001b[3mdomain_id\u001b[0m\u001b[2m=\u001b[0m96 \u001b[3mownership_strength\u001b[0m\u001b[2m=\u001b[0m100\n\u001b[2m2026-12-09T05:30:16.096720Z\u001b[0m \u001b[32m INFO\u001b[0m \u001b[2magent::dds\u001b[0m\u001b[2m:\u001b[0m claim loop iniciado \u001b[3magent_id\u001b[0m\u001b[2m=\u001b[0mparity-agent \u001b[3mqueue_cap\u001b[0m\u001b[2m=\u001b[0m16\n\u001b[2m2026-12-09T05:30:19.285358Z\u001b[0m \u001b[32m INFO\u001b[0m \u001b[2magent::engine_cloud\u001b[0m\u001b[2m:\u001b[0m telemetria de inferencia cloud \u001b[3mrequest_id\u001b[0m\u001b[2m=\u001b[0mlaya1-24be251136d9ee8fc421f56b01fa642028873c0734a8a7040d0b3e8fc654b0d8#0 \u001b[3mgeneration_id\u001b[0m\u001b[2m=\u001b[0mSome(\"gen-mock\") \u001b[3mmodel_resolved\u001b[0m\u001b[2m=\u001b[0mSome(\"z-ai/glm-5.3\") \u001b[3mprompt_tokens\u001b[0m\u001b[2m=\u001b[0m11 \u001b[3mcompletion_tokens\u001b[0m\u001b[2m=\u001b[0m7 \u001b[3mcost_microusd\u001b[0m\u001b[2m=\u001b[0mSome(500) \u001b[3mttft_ms\u001b[0m\u001b[2m=\u001b[0m2 \u001b[3mtotal_ms\u001b[0m\u001b[2m=\u001b[0m2 \u001b[3mitl_max_us\u001b[0m\u001b[2m=\u001b[0m49 \u001b[3mitl_mean_us\u001b[0m\u001b[2m=\u001b[0m49 \u001b[3mchunks\u001b[0m\u001b[2m=\u001b[0m2 \u001b[3mfailure\u001b[0m\u001b[2m=\u001b[0mNone\n\u001b[2m2026-12-09T05:30:19.285866Z\u001b[0m \u001b[32m INFO\u001b[0m \u001b[2magent::dds\u001b[0m\u001b[2m:\u001b[0m task concluída \u001b[3mtask_id\u001b[0m\u001b[2m=\u001b[0m\"laya1-24be251136d9ee8fc421f56b01fa642028873c0734a8a7040d0b3e8fc654b0d8\" \u001b[3mlatency_ms\u001b[0m\u001b[2m=\u001b[0m2\n\u001b[2m2026-12-09T05:30:19.509431Z\u001b[0m \u001b[32m INFO\u001b[0m \u001b[2magent::engine_cloud\u001b[0m\u001b[2m:\u001b[0m telemetria de inferencia cloud \u001b[3mrequest_id\u001b[0m\u001b[2m=\u001b[0mlaya1-900ba61a39b8473ceca53da0e71d3eb719b235e11ca0fd3a182eed7397d035d3#0 \u001b[3mgeneration_id\u001b[0m\u001b[2m=\u001b[0mSome(\"gen-mock\") \u001b[3mmodel_resolved\u001b[0m\u001b[2m=\u001b[0mSome(\"z-ai/glm-5.3\") \u001b[3mprompt_tokens\u001b[0m\u001b[2m=\u001b[0m11 \u001b[3mcompletion_tokens\u001b[0m\u001b[2m=\u001b[0m7 \u001b[3mcost_microusd\u001b[0m\u001b[2m=\u001b[0mSome(500) \u001b[3mttft_ms\u001b[0m\u001b[2m=\u001b[0m1 \u001b[3mtotal_ms\u001b[0m\u001b[2m=\u001b[0m1 \u001b[3mitl_max_us\u001b[0m\u001b[2m=\u001b[0m71 \u001b[3mitl_mean_us\u001b[0m\u001b[2m=\u001b[0m71 \u001b[3mchunks\u001b[0m\u001b[2m=\u001b[0m2 \u001b[3mfailure\u001b[0m\u001b[2m=\u001b[0mNone\n\u001b[2m2026-12-09T05:30:19.509643Z\u001b[0m \u001b[32m INFO\u001b[0m \u001b[2magent::dds\u001b[0m\u001b[2m:\u001b[0m task concluída \u001b[3mtask_id\u001b[0m\u001b[2m=\u001b[0m\"laya1-900ba61a39b8473ceca53da0e71d3eb719b235e11ca0fd3a182eed7397d035d3\" \u001b[3mlatency_ms\u001b[0m\u001b[2m=\u001b[0m2\n\u001b[2m2026-12-09T05:30:19.841096Z\u001b[0m \u001b[32m INFO\u001b[0m \u001b[2magent::engine_cloud\u001b[0m\u001b[2m:\u001b[0m telemetria de inferencia cloud \u001b[3mrequest_id\u001b[0m\u001b[2m=\u001b[0mlaya1-966dc0efc50854d59a9113ff97a6c3218923a5e6a68a29aec0c45bfc7b1092f1#0 \u001b[3mgeneration_id\u001b[0m\u001b[2m=\u001b[0mSome(\"gen-mock\") \u001b[3mmodel_resolved\u001b[0m\u001b[2m=\u001b[0mSome(\"z-ai/glm-5.3\") \u001b[3mprompt_tokens\u001b[0m\u001b[2m=\u001b[0m11 \u001b[3mcompletion_tokens\u001b[0m\u001b[2m=\u001b[0m7 \u001b[3mcost_microusd\u001b[0m\u001b[2m=\u001b[0mSome(500) \u001b[3mttft_ms\u001b[0m\u001b[2m=\u001b[0m1 \u001b[3mtotal_ms\u001b[0m\u001b[2m=\u001b[0m1 \u001b[3mitl_max_us\u001b[0m\u001b[2m=\u001b[0m50 \u001b[3mitl_mean_us\u001b[0m\u001b[2m=\u001b[0m50 \u001b[3mchunks\u001b[0m\u001b[2m=\u001b[0m2 \u001b[3mfailure\u001b[0m\u001b[2m=\u001b[0mNone\n\u001b[2m2026-12-09T05:30:19.841368Z\u001b[0m \u001b[32m INFO\u001b[0m \u001b[2magent::dds\u001b[0m\u001b[2m:\u001b[0m task concluída \u001b[3mtask_id\u001b[0m\u001b[2m=\u001b[0m\"laya1-966dc0efc50854d59a9113ff97a6c3218923a5e6a68a29aec0c45bfc7b1092f1\" \u001b[3mlatency_ms\u001b[0m\u001b[2m=\u001b[0m1\n",
+  "agent_stderr_tail": "",
+  "note": "o braco DDS monta o prompt como template + secoes de artefato resolvidos (input_refs), enquanto os baselines usam build_messages (prompt + entrada + saidas anteriores rotuladas) — a montagem NAO e byte-identica, logo as respostas deterministicas do mock diferem. Registrado como diferenca estrutural (M6: nao alegar comparacao identica); a equivalencia byte a byte vale para LangGraph x MAF."
+}

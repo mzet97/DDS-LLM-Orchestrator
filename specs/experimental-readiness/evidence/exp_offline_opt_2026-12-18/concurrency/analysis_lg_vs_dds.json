@@ -1,0 +1,30 @@
+{
+  "baseline": {
+    "file": "/home/agent/.cache/tese-offline-opt-2026-12-18/concurrency/langgraph-concurrency.jsonl",
+    "n": 30,
+    "p50_s": 0.42359284499980276,
+    "p95_s": 0.5249106981515068,
+    "mean_s": 0.43963540976692456
+  },
+  "comparison": {
+    "file": "/home/agent/.cache/tese-offline-opt-2026-12-18/concurrency/dds-concurrency.jsonl",
+    "n": 30,
+    "p50_s": 0.6700100615016709,
+    "p95_s": 0.81634968274775,
+    "mean_s": 0.6833140054666729
+  },
+  "tost": {
+    "verdict": "NAO-equivalente",
+    "n": 30,
+    "mean_delta": 0.24367859569974826,
+    "sd_delta": 0.09150411476287344,
+    "ci90_low": 0.21529248811622873,
+    "ci90_high": 0.27206470328326776,
+    "mei": 0.02,
+    "hodges_lehmann": 0.24207496049712063,
+    "p_tost": 0.9999999999999697
+  },
+  "mei_s": 0.02,
+  "alpha": 0.05,
+  "nota": "veredicto de equivalência (TOST), não de superioridade"
+}

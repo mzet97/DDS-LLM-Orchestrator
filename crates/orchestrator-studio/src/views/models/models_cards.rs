@@ -24,7 +24,8 @@ pub(super) fn show_cards(ui: &mut egui::Ui, state: &mut ModelsState) {
     // Subtextos vinculados antes (temporário em `&format!` não sobrevive).
     // Valor do volume CURTO: texto longo quebra em 3 linhas no HERO 32px
     // (provado na captura) — o total do fs vai no subtexto.
-    let fs_total = fs_total_bytes(&state.dir);
+    // Do cache (sondado em segundo plano no máx. 1×/s), não do syscall.
+    let (_, fs_total) = state.fs.get(&state.dir);
     let volume_value = format!("{:.2} GB", total_bytes as f64 / 1_000_000_000.0);
     let volume_sub = match fs_total {
         Some(total) => format!(

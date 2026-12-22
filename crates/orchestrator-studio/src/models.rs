@@ -122,10 +122,14 @@ impl ModelsManifest {
     }
 }
 
+mod models_fs;
 mod models_poll;
 mod models_scan;
 mod models_state;
 
+pub(crate) use models_fs::FsCache;
+#[cfg(test)]
+pub(crate) use models_fs::{fs_info, fs_total_bytes};
 pub(crate) use models_scan::HashMsg;
 pub use models_scan::{
     hash_file, hash_file_with_progress, manifest_status, quick_inventory, HashProgress,

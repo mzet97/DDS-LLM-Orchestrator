@@ -1,0 +1,57 @@
+   Compiling dds-contract v0.1.0 (<R>/ws-dev/crates/dds-contract)
+   Compiling dds-dataspace v0.1.0 (<R>/ws-dev/crates/dds-dataspace)
+   Compiling client v0.1.0 (<R>/ws-dev/crates/client)
+   Compiling workflow-engine v0.1.0 (<R>/ws-dev/crates/workflow-engine)
+   Compiling agent v0.1.0 (<R>/ws-dev/crates/agent)
+    Finished `test` profile [unoptimized] target(s) in 12.56s
+     Running unittests src/lib.rs (<R>/target/chk/debug/deps/client-63e37c4c16816d71)
+
+running 11 tests
+test dds_impl::tests::aborted_pump_closes_its_event_channel ... ok
+test dds_impl::tests::finish_attempt_detecta_buraco_na_tentativa_terminal ... ok
+test dds_impl::tests::finish_attempt_ignora_tentativas_superadas ... ok
+test dds_impl::tests::finish_attempt_nao_fecha_com_final_de_tentativa_superada ... ok
+test dds_impl::tests::lagged_conta_as_amostras_perdidas_por_topico ... ok
+test tests::seq_gap_aceita_sequencia_contigua_fora_de_ordem ... ok
+test tests::seq_gap_detecta_chunk_perdido_no_meio ... ok
+test tests::seq_gap_from_aceita_tentativa_reatribuida ... ok
+test tests::seq_gap_from_rejeita_chunks_de_outra_tentativa ... ok
+test tests::seq_gap_tolera_duplicata_at_least_once ... ok
+test wf_assembly::tests::montagem_igual_ao_python ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running unittests src/bin/e2e_bench.rs (<R>/target/chk/debug/deps/e2e_bench-57d0133a2468818a)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/bin/submit_one.rs (<R>/target/chk/debug/deps/submit_one-99f93cd3ae657365)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/bin/wf_run.rs (<R>/target/chk/debug/deps/wf_run-48b57beacf88e2ec)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/client.rs (<R>/target/chk/debug/deps/client-6cd6720c9885750c)
+
+running 3 tests
+test constructor_without_tokio_runtime_returns_error ... ok
+test r2_shared_waitset_sob_client_submit_concorrente ... ok
+test stress_50_concurrent_submits_um_participante ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.44s
+
+   Doc-tests client
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+TEST rc=0 em 22 s

@@ -1,0 +1,36 @@
+   Compiling dds-contract v0.1.0 (<R>/ws-dev/crates/dds-contract)
+    Checking dds-dataspace v0.1.0 (<R>/ws-dev/crates/dds-dataspace)
+    Checking workflow-engine v0.1.0 (<R>/ws-dev/crates/workflow-engine)
+    Checking client v0.1.0 (<R>/ws-dev/crates/client)
+    Checking agent v0.1.0 (<R>/ws-dev/crates/agent)
+    Checking benchmarks v0.1.0 (<R>/ws-dev/crates/benchmarks)
+error: field assignment outside of initializer for an instance created with Default::default()
+    --> crates/agent/src/dds.rs:1524:9
+     |
+1524 |         terminal.status = 3;
+     |         ^^^^^^^^^^^^^^^^^^^^
+     |
+note: consider initializing the variable with `dds_contract::generated::dds_llm_orchestrator::Task { status: 3, assigned_agent: "agente".into(), ..Default::default() }` and removing relevant reassignments
+    --> crates/agent/src/dds.rs:1523:9
+     |
+1523 |         let mut terminal = Task::default();
+     |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#field_reassign_with_default
+     = note: `-D clippy::field-reassign-with-default` implied by `-D warnings`
+     = help: to override `-D warnings` add `#[allow(clippy::field_reassign_with_default)]`
+
+error: field assignment outside of initializer for an instance created with Default::default()
+    --> crates/agent/src/dds.rs:1544:9
+     |
+1544 |         pending.status = 0;
+     |         ^^^^^^^^^^^^^^^^^^^
+     |
+note: consider initializing the variable with `dds_contract::generated::dds_llm_orchestrator::Task { status: 0, assigned_agent: "agente".into(), ..Default::default() }` and removing relevant reassignments
+    --> crates/agent/src/dds.rs:1543:9
+     |
+1543 |         let mut pending = Task::default();
+     |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#field_reassign_with_default
+
+error: could not compile `agent` (lib test) due to 2 previous errors
+warning: build failed, waiting for other jobs to finish...

@@ -1,0 +1,13 @@
+sequenceDiagram
+    autonumber
+    participant MON as tick_timeouts / monitor
+    participant ENG as EngineRuntime
+    participant T as Tasks
+    participant AG as Agentes
+
+    MON->>ENG: task estagnada em ASSIGNED/RUNNING
+    MON->>T: requeue → PENDING (+ retry_count)
+    Note over MON,T: o reaper relê a malha e não reatribui terminal nem task de dono vivo
+    MON->>ENG: deadline do workflow estourado
+    ENG->>ENG: publish_state(7) — WS_IN_DOUBT na primeira ocorrência
+    AG->>T: (O-4b) republisher do terminal — default OFF, é no-op no caminho medido

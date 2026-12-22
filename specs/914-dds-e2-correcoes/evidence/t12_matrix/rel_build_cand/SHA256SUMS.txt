@@ -1,0 +1,5 @@
+# Somas dos arquivos originais baixados da VM
+3540b83e554a3d4c8ba88626a816abe3e15aee1e35dce6ebcf912aeb12586d18  build.log
+71cd52cc87bc3e25bb018496081f002fd6d95bc451a21109efbf2b3fddbd87fb  manifest.txt
+e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  pids
+8b5651f7c36646fc5d4237ade318cf14c0dee1e242c457af37e355c27e8e911a  script.pid

@@ -1,0 +1,29 @@
+   Compiling dds-contract v0.1.0 (<R>/ws-dev/crates/dds-contract)
+   Compiling dds-dataspace v0.1.0 (<R>/ws-dev/crates/dds-dataspace)
+    Finished `test` profile [unoptimized] target(s) in 9.81s
+     Running tests/writer_pool.rs (<R>/target/chk/debug/deps/writer_pool-76a1019480b449a1)
+
+running 19 tests
+test ack_abandonado_nao_escreve_final_fantasma ... ok
+test ack_write_final_confirma_sucesso ... ok
+test ack_write_final_propaga_falha_pos_enqueue ... ok
+test cancelar_antes_de_iniciar_nao_escreve ... ok
+test cancelar_com_escrita_em_andamento_devolve_o_resultado_real ... ok
+test cancelar_com_escrita_em_andamento_e_falha_real ... ok
+test chunk_do_meio_que_falha_fica_registrado_no_estado_da_task ... ok
+test drain_responde_acks_pendentes ... ok
+test erro_definitivo_nao_e_retratado ... ok
+test erro_transiente_e_retratado_ate_dar_certo ... ok
+test erro_transiente_persistente_vira_falha_definitiva ... ok
+test make_write_fn_pool_vazio_falha_sem_panic ... ok
+test metricas_separam_sucesso_e_falha_de_write ... ok
+test ordem_invertida_final_antes_do_chunk_do_meio_que_falha ... ok
+test rejeicao_de_enqueue_devolve_a_contagem_e_registra_a_falha ... ok
+test segundo_prazo_esgotado_vira_unresolved ... ok
+test worker_que_panica_fecha_o_canal_do_final ... ok
+test writer_pool_backpressure_fail_fast ... ok
+test writer_pool_throughput_5k ... ok
+
+test result: ok. 19 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 32.69s
+
+TEST rc=0 em 42 s

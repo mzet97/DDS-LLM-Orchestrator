@@ -7,11 +7,16 @@
 //! - Heartbeat dedicado: `AgentState` a cada 5 s (Liveliness ManualByTopic, lease 10 s).
 
 use crate::claim::{self, ClaimConfig};
-use crate::engine::{Engine, InferRequest};
+use crate::engine::{Chunk, Engine, EngineError, InferRequest};
 use crate::heartbeat::SlotGuard;
+use crate::tool_loop::{
+    classify_tool_call, ToolCallState, ToolExecutor, ToolLoopConfig, ToolSpec, TurnContext,
+    TurnModel,
+};
 use crate::{Agent, AgentConfig};
 use anyhow::Result;
-use dds_contract::generated::dds_llm_orchestrator::{Task, TaskOutput};
+use dashmap::DashMap;
+use dds_contract::generated::dds_llm_orchestrator::{Task, TaskOutput, ToolCallRequest};
 use dds_dataspace::api::DataSpaceApi;
 use dds_dataspace::writer_pool::{WriteRequest, WriterPool};
 use dds_dataspace::DataSpace;
@@ -25,6 +30,39 @@ fn now_ns() -> u64 {
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
         .as_nanos() as u64
+}
+
+/// O que uma iteração da republicação do terminal deve fazer (T-914-12).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Republish {
+    /// Terminal de outro dono no mesh: encerrar.
+    Stop,
+    /// Terminal deste agente no mesh, e a chave já saiu do cache local sob
+    /// pressão: não reescrever. A reescrita recriaria a chave no cache e
+    /// evictaria outra terminal, sem mudar o que o mesh já mostra — era por
+    /// isso que `tasks_evicted` passava do número de tarefas (achado da
+    /// T-914-08b, `REPORT.md` §2.9). Se o writer morrer depois, a leitura
+    /// seguinte não acha a task no mesh e a reescrita acontece.
+    Skip,
+    /// Reescrever o terminal.
+    Rewrite,
+}
+
+/// Regra pura da republicação: `mesh` é a releitura da task, `own_agent` é o
+/// dono da tentativa que este agente publicou, `cached` diz se a chave ainda
+/// está no cache local.
+fn republish_decision(mesh: Option<&Task>, own_agent: &str, cached: bool) -> Republish {
+    let Some(current) = mesh else {
+        return Republish::Rewrite;
+    };
+    let terminal = current.status == 3 || current.status == 4;
+    if terminal && current.assigned_agent != own_agent {
+        return Republish::Stop;
+    }
+    if terminal && !cached {
+        return Republish::Skip;
+    }
+    Republish::Rewrite
 }
 
 /// Janela de propagação para a confirmação de ownership (readback).
@@ -45,12 +83,82 @@ fn confirm_delay() -> Duration {
         )
     })
 }
+
+/// Opt-in (T-914-17): emite um evento `claim_phases` por início de execução
+/// confirmado com as 6 fases monotônicas separadas. Sem a variável não loga.
+fn claim_phases_log_enabled() -> bool {
+    static V: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *V.get_or_init(|| std::env::var("AGENT_CLAIM_PHASES_LOG").ok().as_deref() == Some("1"))
+}
+
+/// Opt-in (T-914-17): atraso variável controlado na aplicação (0..=max_ms)
+/// antes de escrever `ASSIGNED`, para testar disputa assíncrona entre agentes.
+fn claim_jitter_max_ms() -> u64 {
+    static V: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+    *V.get_or_init(|| {
+        std::env::var("AGENT_CLAIM_JITTER_MS")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(0)
+    })
+}
+
+/// Semente monotônica passada do confirm do claim ao `process_and_publish` (T-914-17).
+struct ClaimPhaseSeed {
+    slot_wait_ns: u64,
+    write_assigned_ns: u64,
+    confirm_delay_ns: u64,
+    readback_ns: u64,
+    readback_polls: u32,
+    assigned_monotonic: Instant,
+    confirmed_at: Instant,
+    exec_seq: u64,
+}
 const CONFIRM_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Timeout do ack do write final de TaskOutput (RUST-PROTO-005): se o pool
 /// não confirmar o `dds_write` do chunk final nesse prazo, a task vai para
 /// FAILED com causa observável em vez de DONE sem saída final.
 const FINAL_WRITE_ACK_TIMEOUT: Duration = Duration::from_secs(10);
+/// T-914-10: depois do ack do final, quanto esperar os chunks NÃO finais
+/// saírem do pool. Eles foram enfileirados antes do final e só ficam para trás
+/// sob retry transiente (<= 1+2+4+8 ms) ou backpressure pesada na fila. Sem
+/// dreno não há DONE: estourado o prazo, a task vai a FAILED.
+const NON_FINAL_DRAIN_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// Prazo do ack do chunk final: 10 s, ou `AGENT_FINAL_WRITE_ACK_TIMEOUT_MS`
+/// quando definido (experimento de backpressure do P1-10).
+fn final_write_ack_timeout() -> Duration {
+    std::env::var("AGENT_FINAL_WRITE_ACK_TIMEOUT_MS")
+        .ok()
+        .and_then(|v| v.parse::<u64>().ok())
+        .filter(|ms| *ms > 0)
+        .map(Duration::from_millis)
+        .unwrap_or(FINAL_WRITE_ACK_TIMEOUT)
+}
+
+/// Prazo do dreno dos chunks não finais: 10 s, ou
+/// `AGENT_NON_FINAL_DRAIN_TIMEOUT_MS` quando definido (T-914-10).
+fn non_final_drain_timeout() -> Duration {
+    std::env::var("AGENT_NON_FINAL_DRAIN_TIMEOUT_MS")
+        .ok()
+        .and_then(|v| v.parse::<u64>().ok())
+        .filter(|ms| *ms > 0)
+        .map(Duration::from_millis)
+        .unwrap_or(NON_FINAL_DRAIN_TIMEOUT)
+}
+
+/// Período opt-in de um diagnóstico periódico (REQ-914-01, fase 914): os
+/// milissegundos da variável dada. Sem a variável (ou com valor inválido) o
+/// período é de um dia — o tique nunca chega numa corrida, e nada é logado.
+fn stats_period_from_env(var: &str) -> Duration {
+    std::env::var(var)
+        .ok()
+        .and_then(|v| v.parse::<u64>().ok())
+        .filter(|ms| *ms > 0)
+        .map(Duration::from_millis)
+        .unwrap_or(Duration::from_secs(86_400))
+}
 
 /// Item enfileirado para claim (RUST-CLAIM-012): carrega o instante de
 /// enfileiramento para medir tempo de fila e detectar task vencida enquanto
@@ -72,6 +180,259 @@ pub struct AgentDds {
     /// T-900 (V06): tasks laya1- que chegaram ANTES de Plan/State (barreira
     /// incompleta) — re-checadas pelo sweeper até completar ou vencer.
     deferred: std::sync::Mutex<Vec<dds_contract::generated::dds_llm_orchestrator::Task>>,
+    /// M3: coalescência de deltas do streaming (`None` = um chunk por delta,
+    /// comportamento histórico).
+    coalescing: Option<crate::coalesce::CoalescingConfig>,
+    /// Loop de ferramentas (function calling) OPT-IN; `None` = caminho
+    /// histórico de streaming, intocado.
+    tools: std::sync::OnceLock<ToolRuntime>,
+    /// P2 (review de 2026-12-18): quanto [`run_until`](Self::run_until) espera
+    /// as tentativas de claim em curso depois do sinal de desligamento.
+    shutdown_grace: Duration,
+    /// T-914-17: contagem bruta de inícios de execução confirmados (antes de
+    /// qualquer deduplicação) e claims perdidos na arbitragem.
+    exec_starts_total: std::sync::atomic::AtomicU64,
+    claims_lost_total: std::sync::atomic::AtomicU64,
+}
+
+/// Resultado de um desligamento ([`AgentDds::run_until`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ShutdownReport {
+    /// Tentativas de claim que terminaram (antes do sinal ou na carência).
+    pub finished: u32,
+    /// Tentativas de claim que entraram em pânico. Antes o `JoinHandle` era
+    /// descartado e o erro sumia sem deixar rastro.
+    pub panicked: u32,
+    /// Tentativas ainda em curso quando a carência acabou — abortadas. A task
+    /// fica `ASSIGNED`/`RUNNING` e a recuperação é do reaper do orquestrador.
+    pub aborted: u32,
+    /// Quanto o desligamento esperou as tentativas em curso.
+    pub waited: Duration,
+}
+
+/// Runtime de ferramentas do agente: modelo de turno, executor e specs.
+pub struct ToolRuntime {
+    pub model: Arc<dyn TurnModel>,
+    pub executor: Arc<dyn ToolExecutor>,
+    pub cfg: ToolLoopConfig,
+    pub specs: Vec<ToolSpec>,
+}
+
+type ToolPendingMap = Arc<DashMap<String, tokio::sync::oneshot::Sender<ToolCallState>>>;
+
+struct ToolPendingGuard {
+    pending: ToolPendingMap,
+    call_id: String,
+}
+
+impl Drop for ToolPendingGuard {
+    fn drop(&mut self) {
+        self.pending.remove(&self.call_id);
+    }
+}
+
+/// Executor de ferramentas sobre o barramento: publica `ToolCall.Request`
+/// (SEM ownership) e aguarda o estado terminal via stream orientado a eventos
+/// (`SharedWaitSet`, sem polling fixo de 50 ms).
+pub struct DdsToolExecutor {
+    space: Arc<DataSpace>,
+    requester_id: String,
+    timeout: Duration,
+    pending: ToolPendingMap,
+    watcher: tokio::task::JoinHandle<()>,
+    telemetry: Option<Arc<orch_common::TraceFile>>,
+}
+
+impl Drop for DdsToolExecutor {
+    fn drop(&mut self) {
+        self.watcher.abort();
+    }
+}
+
+impl DdsToolExecutor {
+    pub fn new(
+        space: Arc<DataSpace>,
+        requester_id: String,
+        timeout: Duration,
+        telemetry: Option<Arc<orch_common::TraceFile>>,
+    ) -> Self {
+        let pending: ToolPendingMap = Arc::new(DashMap::new());
+        let watcher_pending = Arc::clone(&pending);
+        let mut stream = space.subscribe_tool_calls();
+        let watcher = tokio::spawn(async move {
+            while let Some(call) = stream.next().await {
+                let state = classify_tool_call(&call);
+                if !matches!(state, ToolCallState::Pending | ToolCallState::Executing) {
+                    if let Some((_, tx)) = watcher_pending.remove(&call.call_id) {
+                        let _ = tx.send(state);
+                    }
+                }
+            }
+        });
+        Self {
+            space,
+            requester_id,
+            timeout,
+            pending,
+            watcher,
+            telemetry,
+        }
+    }
+
+    /// Uma linha JSONL por chamada (allowlist: sem argumentos e sem resultado).
+    fn record(
+        &self,
+        call_id: &str,
+        tool_name: &str,
+        ok: bool,
+        duration_ms: u64,
+        error: Option<&str>,
+    ) {
+        let Some(trace) = &self.telemetry else { return };
+        let line = serde_json::json!({
+            "event": "tool_call",
+            "source": "agent",
+            "ts_unix_ns": now_ns(),
+            "call_id": call_id,
+            "tool_name": tool_name,
+            "ok": ok,
+            "duration_ms": duration_ms,
+            "error": error,
+        });
+        // A escrita é da thread do `TraceFile`: nunca bloqueia este worker.
+        trace.write_json(&line);
+    }
+}
+
+impl ToolExecutor for DdsToolExecutor {
+    fn call<'a>(
+        &'a self,
+        call_id: &'a str,
+        tool_name: &'a str,
+        arguments_json: &'a str,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<String, String>> + Send + 'a>>
+    {
+        Box::pin(async move {
+            let started = Instant::now();
+            let call = ToolCallRequest {
+                call_id: call_id.to_string(),
+                request_id: call_id.to_string(),
+                requester_id: self.requester_id.clone(),
+                tool_name: tool_name.to_string(),
+                arguments_json: arguments_json.to_string(),
+                security_level: 0, // PUBLIC
+                status: 0,         // PENDING
+                ..ToolCallRequest::default()
+            };
+            let (tx, rx) = tokio::sync::oneshot::channel();
+            self.pending.insert(call_id.to_string(), tx);
+            let _guard = ToolPendingGuard {
+                pending: Arc::clone(&self.pending),
+                call_id: call_id.to_string(),
+            };
+
+            if let Err(e) = self.space.write_tool_call_without_ownership(call).await {
+                let msg = format!("falha ao publicar ToolCall.Request: {e}");
+                self.record(
+                    call_id,
+                    tool_name,
+                    false,
+                    started.elapsed().as_millis() as u64,
+                    Some(&msg),
+                );
+                return Err(msg);
+            }
+
+            // Checagem rápida pós-write: cobre caso raro em que a instância já
+            // estava terminal no RHC (reentrega/cache TransientLocal) antes do
+            // stream disparar.
+            let terminal = match self.space.read_tool_call_mesh(call_id) {
+                Ok(Some(current)) => match classify_tool_call(&current) {
+                    ToolCallState::Pending | ToolCallState::Executing => None,
+                    done => Some(done),
+                },
+                Ok(None) => None,
+                Err(e) => {
+                    let msg = format!("falha ao ler ToolCall.Request: {e}");
+                    self.record(
+                        call_id,
+                        tool_name,
+                        false,
+                        started.elapsed().as_millis() as u64,
+                        Some(&msg),
+                    );
+                    return Err(msg);
+                }
+            };
+
+            let state = match terminal {
+                Some(done) => done,
+                None => match tokio::time::timeout(self.timeout, rx).await {
+                    Ok(Ok(done)) => done,
+                    Ok(Err(_)) => {
+                        let msg = format!("watcher de ToolCall.Request encerrado para {tool_name}");
+                        self.record(
+                            call_id,
+                            tool_name,
+                            false,
+                            started.elapsed().as_millis() as u64,
+                            Some(&msg),
+                        );
+                        return Err(msg);
+                    }
+                    Err(_) => {
+                        let msg = format!(
+                            "timeout de {} ms aguardando resultado de {tool_name}",
+                            self.timeout.as_millis()
+                        );
+                        self.record(
+                            call_id,
+                            tool_name,
+                            false,
+                            started.elapsed().as_millis() as u64,
+                            Some(&msg),
+                        );
+                        return Err(msg);
+                    }
+                },
+            };
+
+            match state {
+                ToolCallState::Completed(result) => {
+                    self.record(
+                        call_id,
+                        tool_name,
+                        true,
+                        started.elapsed().as_millis() as u64,
+                        None,
+                    );
+                    Ok(result)
+                }
+                ToolCallState::Denied(msg) => {
+                    let msg = format!("negado: {msg}");
+                    self.record(
+                        call_id,
+                        tool_name,
+                        false,
+                        started.elapsed().as_millis() as u64,
+                        Some(&msg),
+                    );
+                    Err(msg)
+                }
+                ToolCallState::Failed(msg) => {
+                    self.record(
+                        call_id,
+                        tool_name,
+                        false,
+                        started.elapsed().as_millis() as u64,
+                        Some(&msg),
+                    );
+                    Err(msg)
+                }
+                ToolCallState::Pending | ToolCallState::Executing => unreachable!(),
+            }
+        })
+    }
 }
 
 impl AgentDds {
@@ -106,7 +467,25 @@ impl AgentDds {
             writer_pool: Arc::new(writer_pool),
             adaptive: None,
             deferred: std::sync::Mutex::new(Vec::new()),
+            coalescing: None,
+            tools: std::sync::OnceLock::new(),
+            shutdown_grace: Self::DEFAULT_SHUTDOWN_GRACE,
+            exec_starts_total: std::sync::atomic::AtomicU64::new(0),
+            claims_lost_total: std::sync::atomic::AtomicU64::new(0),
         })
+    }
+
+    /// T-914-17: total bruto de inícios de execução confirmados neste processo
+    /// (antes de qualquer deduplicação de saída).
+    pub fn exec_starts_total(&self) -> u64 {
+        self.exec_starts_total
+            .load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// T-914-17: total de claims perdidos na arbitragem de ownership.
+    pub fn claims_lost_total(&self) -> u64 {
+        self.claims_lost_total
+            .load(std::sync::atomic::Ordering::Relaxed)
     }
 
     /// T-900-M3-02: liga a barreira adaptativa (builder; sem isso o
@@ -118,6 +497,76 @@ impl AgentDds {
 
     pub fn adaptive(&self) -> Option<&Arc<crate::adaptive::AdaptiveBarrier>> {
         self.adaptive.as_ref()
+    }
+
+    /// M3: liga a coalescência de deltas (builder). Sem isso, um chunk por
+    /// delta — comportamento histórico.
+    pub fn with_coalescing(mut self, cfg: crate::coalesce::CoalescingConfig) -> Self {
+        self.coalescing = Some(cfg);
+        self
+    }
+
+    /// Carência padrão do desligamento ([`Self::with_shutdown_grace`]).
+    pub const DEFAULT_SHUTDOWN_GRACE: Duration = Duration::from_secs(15);
+
+    /// P2 (review de 2026-12-18): quanto [`run_until`](Self::run_until) espera
+    /// as tentativas de claim em curso depois do sinal de desligamento
+    /// (default [`Self::DEFAULT_SHUTDOWN_GRACE`]).
+    pub fn with_shutdown_grace(mut self, grace: Duration) -> Self {
+        self.shutdown_grace = grace;
+        self
+    }
+
+    /// Liga o loop de ferramentas (opt-in, uma única vez por processo).
+    pub fn set_tools(&self, rt: ToolRuntime) -> Result<()> {
+        self.tools
+            .set(rt)
+            .map_err(|_| anyhow::anyhow!("tools ja configurado neste agente"))?;
+        Ok(())
+    }
+
+    /// Conduz o laço de turnos com ferramentas de uma task e devolve o chunk
+    /// final (a resposta consolidada) com os tokens somados de todos os turnos.
+    async fn run_tool_turns(
+        &self,
+        rt: &ToolRuntime,
+        task: &Task,
+        request_id: &str,
+    ) -> std::result::Result<Chunk, String> {
+        let messages =
+            crate::tool_loop::parse_conversation(&task.messages_json).map_err(|e| e.to_string())?;
+        let defs: Vec<openrouter::ToolDefinition> =
+            rt.specs.iter().map(|s| s.definition()).collect();
+        let ctx = TurnContext {
+            request_id: request_id.to_string(),
+            model_name: task.model_name.clone(),
+            temperature: task.temperature,
+            max_tokens: task.max_tokens,
+        };
+        let outcome = crate::tool_loop::run_tool_loop(
+            &*rt.model,
+            &*rt.executor,
+            &rt.cfg,
+            &ctx,
+            messages,
+            &defs,
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+        tracing::info!(
+            task_id = %task.task_id,
+            turns = outcome.turns,
+            tool_calls = outcome.calls.len(),
+            ok_calls = outcome.calls.iter().filter(|c| c.ok).count(),
+            "loop de tools concluido"
+        );
+        Ok(Chunk {
+            content: outcome.content,
+            seq_num: 0,
+            is_final: true,
+            tokens_prompt: u32::try_from(outcome.prompt_tokens).unwrap_or(u32::MAX),
+            tokens_completion: u32::try_from(outcome.completion_tokens).unwrap_or(u32::MAX),
+        })
     }
 
     /// Filtro combinado: legado + barreira (se ativa). Usado ANTES do
@@ -196,6 +645,17 @@ impl AgentDds {
         })
     }
 
+    /// Guard da fila de tasks diferidas, recuperando o `Mutex` se estiver
+    /// envenenado (P2 do review de 2026-12-18): com `expect("deferred")`, um
+    /// pânico com o guard preso derrubava a ingestão E o sweeper de diferidas
+    /// — o agente parava de reivindicar tasks para sempre. O `Vec` interno é
+    /// sempre válido.
+    fn deferred_guard(&self) -> std::sync::MutexGuard<'_, Vec<Task>> {
+        self.deferred
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
     /// T-202/T-203: claim loop principal.
     ///
     /// Duas camadas separadas por uma fila bounded (RUST-CLAIM-012):
@@ -212,35 +672,77 @@ impl AgentDds {
     ///    (write ASSIGNED → `CONFIRM_DELAY` → readback → processa) como
     ///    task tokio independente. Várias janelas de confirmação correm em
     ///    paralelo (ver histórico no `docs/history/OPTIMIZATION_REPORT.md`).
+    ///
+    /// Nunca retorna por construção (o sinal nunca chega) — os chamadores e
+    /// testes antigos continuam válidos. O binário usa
+    /// [`run_until`](Self::run_until) com o sinal de desligamento.
     pub async fn run<E: Engine + 'static>(self: Arc<Self>, engine: Arc<E>) -> Result<()> {
+        self.run_until(engine, std::future::pending())
+            .await
+            .map(|_| ())
+    }
+
+    /// Como [`run`](Self::run), encerrando de forma limpa quando `shutdown`
+    /// resolve (Ctrl-C, SIGTERM).
+    ///
+    /// P2 (review de 2026-12-18): o `run` nunca retornava — o teardown no fim
+    /// era código inalcançável — e não havia tratamento de sinal: o processo
+    /// morria no primeiro Ctrl-C com as tasks em curso no meio, e um pânico
+    /// numa tentativa de claim sumia com o `JoinHandle` descartado.
+    ///
+    /// Ao sinal: para de reivindicar na hora e espera as tentativas em curso
+    /// até [`with_shutdown_grace`](Self::with_shutdown_grace) (default 15 s).
+    /// As que não terminarem são abortadas — a task fica `ASSIGNED`/`RUNNING`
+    /// e a recuperação é do reaper do orquestrador; um agente que está saindo
+    /// NÃO publica `FAILED`.
+    pub async fn run_until<E, S>(
+        self: Arc<Self>,
+        engine: Arc<E>,
+        shutdown: S,
+    ) -> Result<ShutdownReport>
+    where
+        E: Engine + 'static,
+        S: std::future::Future<Output = ()> + Send + 'static,
+    {
         let claim_cfg: ClaimConfig = self.agent.claim_config();
         let queue_cap = (self.agent.config.slots as usize * 4).max(16);
         let (tx, mut rx) = tokio::sync::mpsc::channel::<QueuedClaim>(queue_cap);
 
         tracing::info!(agent_id = %claim_cfg.agent_id, queue_cap, "claim loop iniciado");
 
+        // REQ-914-01: diagnóstico periódico do laço de claim, opt-in por
+        // `AGENT_STATS_EVERY_MS` (fila, tentativas em curso e pool de writers).
+        let stats_period = stats_period_from_env("AGENT_STATS_EVERY_MS");
+        let mut stats_tick =
+            tokio::time::interval_at(tokio::time::Instant::now() + stats_period, stats_period);
+
+        // Tarefas de fundo num `JoinSet`: o fim do `run_until`, em qualquer
+        // caminho, aborta as três. Antes o handle do sweeper de diferidas era
+        // descartado e o resto só era alcançado por código morto.
+        let mut background = tokio::task::JoinSet::new();
+
         // RUST-CACHE-006: sweeper de eviction também no agente (antes só o
         // orquestrador tinha) — o cache local não cresce sem limite em
         // campanhas longas e o upsert sob pressão consegue aliviar terminais.
-        let sweeper = {
+        {
             let ds = Arc::clone(&self.dataspace);
-            tokio::spawn(async move {
+            background.spawn(async move {
                 let mut interval = tokio::time::interval(Duration::from_secs(15));
                 loop {
                     interval.tick().await;
                     ds.caches().evict_terminal_tasks(Duration::from_secs(30));
                 }
-            })
-        };
+            });
+        }
 
         // T-900 (V06): tx do sweeper ANTES da ingestão (que move o original).
         let sweeper_tx = tx.clone();
 
         // Ingestão: drena o stream DDS para a fila bounded.
-        let ingestion = {
+        {
             let this = Arc::clone(&self);
             let cfg = claim_cfg.clone();
-            tokio::spawn(async move {
+            background.spawn(async move {
                 let mut stream = Box::pin(this.dataspace.stream_tasks());
                 while let Some(task) = stream.next().await {
                     // T-820-09: point-check de claimed (sem clonar o HashSet
@@ -258,7 +760,7 @@ impl AgentDds {
                                     crate::adaptive::Blocked::UnresolvedNode
                                 )
                             ) {
-                                let mut d = this.deferred.lock().expect("deferred");
+                                let mut d = this.deferred_guard();
                                 if d.len() < 64 {
                                     d.push((*task).clone());
                                 }
@@ -276,18 +778,20 @@ impl AgentDds {
                         break; // dispatcher encerrou
                     }
                 }
-            })
-        };
+            });
+        }
 
+        // T-900 (V06): sweeper de diferidas — re-checa a cada 1 s as tasks
+        // que chegaram antes de a barreira adaptativa completar.
         {
             let this = Arc::clone(&self);
             let cfg = claim_cfg.clone();
-            tokio::spawn(async move {
+            background.spawn(async move {
                 let mut interval = tokio::time::interval(Duration::from_secs(1));
                 loop {
                     interval.tick().await;
                     let retry: Vec<_> = {
-                        let mut d = this.deferred.lock().expect("deferred");
+                        let mut d = this.deferred_guard();
                         std::mem::take(&mut *d)
                     };
                     for task in retry {
@@ -300,7 +804,7 @@ impl AgentDds {
                                 })
                                 .await;
                         } else {
-                            let mut d = this.deferred.lock().expect("deferred");
+                            let mut d = this.deferred_guard();
                             if d.len() < 64 {
                                 d.push((*arc).clone());
                             }
@@ -310,16 +814,130 @@ impl AgentDds {
             });
         }
 
+        // Conta uma tentativa de claim que saiu da `JoinSet`.
+        fn tally_attempt(
+            joined: Option<std::result::Result<(), tokio::task::JoinError>>,
+            finished: &mut u32,
+            panicked: &mut u32,
+        ) {
+            match joined {
+                Some(Ok(())) => *finished += 1,
+                Some(Err(e)) if e.is_panic() => {
+                    *panicked += 1;
+                    tracing::error!(error = %e, "tentativa de claim terminou em pânico");
+                }
+                Some(Err(e)) => tracing::warn!(error = %e, "tentativa de claim cancelada"),
+                None => {}
+            }
+        }
+
         // Dispatcher: 1 permit por tentativa de claim, com revalidação
-        // imediatamente antes do write de ASSIGNED.
-        while let Some(queued) = rx.recv().await {
-            let task_id = queued.task.task_id.clone();
-            // Sem `expect`: o semáforo é nosso (nunca fechado), mas o
-            // dispatcher não deve panicar se a invariante um dia cair.
-            let permit = match Arc::clone(&self.claim_permits).acquire_owned().await {
-                Ok(p) => p,
-                Err(_) => break, // semáforo fechado: encerra o dispatcher
+        // imediatamente antes do write de ASSIGNED. As tentativas vivem num
+        // `JoinSet` (pânico observado, contado, e dreno no desligamento).
+        let mut claims = tokio::task::JoinSet::new();
+        let mut finished = 0u32;
+        let mut panicked = 0u32;
+        // O sinal também vira flag: o `select!` escolhe ao acaso entre os
+        // ramos prontos — um ramo de fila/vaga pode vencer o do sinal quando
+        // os dois acordam juntos, e a checagem logo depois do `select!` é o
+        // que impede de disparar a tentativa nesse caso.
+        let stopping = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let stop_flag = std::sync::Arc::clone(&stopping);
+        let shutdown = async move {
+            shutdown.await;
+            stop_flag.store(true, std::sync::atomic::Ordering::Relaxed);
+        };
+        tokio::pin!(shutdown);
+        let requested = |stopping: &std::sync::Arc<std::sync::atomic::AtomicBool>| {
+            stopping.load(std::sync::atomic::Ordering::Relaxed)
+        };
+        // Item retirado da fila sem vaga livre fica estacionado aqui: a fila
+        // (bounded) segue segurando a pressão e o laço volta ao `select!`,
+        // onde o sinal continua sendo sondado. Esperar o permit DENTRO do
+        // ramo do `recv` pendurava o desligamento quando todas as vagas
+        // estavam com tentativas que não terminam.
+        let mut parked: Option<QueuedClaim> = None;
+        while !requested(&stopping) {
+            // Item com vaga em mãos, pronto para a revalidação — feita fora do
+            // `select!`, depois do ramo escolhido.
+            let mut ready: Option<(QueuedClaim, tokio::sync::OwnedSemaphorePermit)> = None;
+            tokio::select! {
+                () = &mut shutdown => {}
+                // Tarefa de fundo saiu: só registra — se as duas produtoras
+                // morrerem, o `rx` fecha e o laço termina logo abaixo.
+                joined = background.join_next(), if !background.is_empty() => {
+                    if let Some(Err(e)) = joined {
+                        if e.is_panic() {
+                            tracing::error!(error = %e, "tarefa de fundo do agente terminou em pânico");
+                        }
+                    }
+                }
+                joined = claims.join_next(), if !claims.is_empty() => {
+                    tally_attempt(joined, &mut finished, &mut panicked);
+                }
+                // Só dispara com `AGENT_STATS_EVERY_MS` (ver `stats_period_from_env`).
+                _ = stats_tick.tick() => {
+                    let pool = self.writer_pool_stats();
+                    let status = self.agent.status();
+                    tracing::info!(
+                        target: "agent_stats",
+                        claim_queue_len = rx.len(),
+                        in_flight = claims.len(),
+                        slots_busy = status.slots_busy.load(std::sync::atomic::Ordering::Relaxed),
+                        completed_total = status
+                            .completed_total
+                            .load(std::sync::atomic::Ordering::Relaxed),
+                        failed_total = status
+                            .failed_total
+                            .load(std::sync::atomic::Ordering::Relaxed),
+                        pool_submitted = pool.submitted,
+                        pool_completed = pool.completed,
+                        pool_failed = pool.failed,
+                        output_write_retries = pool.output_write_retries,
+                        output_chunks_failed = pool.output_chunks_failed,
+                        output_ghost_final = pool.output_ghost_final,
+                        output_ack_timeouts = pool.output_ack_timeouts,
+                        output_final_unresolved = pool.output_final_unresolved,
+                        output_drain_timeouts = pool.output_drain_timeouts,
+                        exec_starts_total = self.exec_starts_total(),
+                        claims_lost_total = self.claims_lost_total(),
+                        "agent_stats"
+                    );
+                }
+                // Há item estacionado: a vaga chega por este ramo — e o sinal
+                // continua sendo sondado enquanto ela não vem.
+                permit = Arc::clone(&self.claim_permits).acquire_owned(), if parked.is_some() => {
+                    // Sem `expect`: o semáforo é nosso (nunca fechado), mas o
+                    // dispatcher não deve panicar se a invariante um dia cair.
+                    match permit {
+                        Ok(permit) => ready = parked.take().map(|queued| (queued, permit)),
+                        Err(_) => break, // semáforo fechado: encerra o dispatcher
+                    }
+                }
+                queued = rx.recv(), if parked.is_none() => {
+                    // Só acontece se a ingestão E o sweeper de diferidos
+                    // saírem (pânico nas duas). Antes o `tx` original mantinha
+                    // o `rx` vivo: o laço ficava pendurado para sempre —
+                    // agente vivo, batendo heartbeat, sem reivindicar nada.
+                    let Some(queued) = queued else {
+                        break;
+                    };
+                    match Arc::clone(&self.claim_permits).try_acquire_owned() {
+                        Ok(permit) => ready = Some((queued, permit)),
+                        Err(tokio::sync::TryAcquireError::NoPermits) => parked = Some(queued),
+                        Err(tokio::sync::TryAcquireError::Closed) => break,
+                    }
+                }
+            }
+            let Some((queued, permit)) = ready else {
+                continue;
             };
+            let task_id = queued.task.task_id.clone();
+            // O sinal pode ter chegado enquanto este item esperava a vaga: não
+            // reivindica (o permit volta com o `break`).
+            if requested(&stopping) {
+                break;
+            }
 
             // Revalidação com estado FRESCO DO MESH (O-2/RUST-CLAIM-012): o
             // CACHE da aplicação é alimentado pelo stream de ingestão, que
@@ -364,20 +982,75 @@ impl AgentDds {
             // task (ainda PENDING na visão local antes do nosso write
             // propagar de volta) dispare uma segunda tentativa concorrente
             // enquanto a primeira está na janela de confirmação.
+            let slot_wait = queued.enqueued_at.elapsed();
             self.agent.mark_claimed(task_id);
 
             let this = Arc::clone(&self);
             let engine = Arc::clone(&engine);
             let claim_cfg = claim_cfg.clone();
-            tokio::spawn(async move {
-                this.attempt_claim_and_process(Arc::new(fresh), &claim_cfg, &*engine, permit)
-                    .await;
+            claims.spawn(async move {
+                this.attempt_claim_and_process(
+                    Arc::new(fresh),
+                    &claim_cfg,
+                    &*engine,
+                    permit,
+                    slot_wait,
+                )
+                .await;
             });
         }
 
-        ingestion.abort();
-        sweeper.abort();
-        Ok(())
+        if requested(&stopping) {
+            tracing::info!(
+                in_flight = claims.len(),
+                grace_secs = self.shutdown_grace.as_secs_f64(),
+                "desligamento: não reivindica mais; aguardando as tentativas em curso"
+            );
+        }
+        // Dreno: espera as tentativas em curso até a carência; as que não
+        // terminarem são abortadas (o guard RAII do slot é liberado no Drop).
+        let wait_started = Instant::now();
+        let deadline = tokio::time::Instant::now() + self.shutdown_grace;
+        let mut aborted = 0u32;
+        while !claims.is_empty() {
+            match tokio::time::timeout_at(deadline, claims.join_next()).await {
+                Ok(joined) => tally_attempt(joined, &mut finished, &mut panicked),
+                Err(_elapsed) => {
+                    aborted = u32::try_from(claims.len()).unwrap_or(u32::MAX);
+                    claims.abort_all();
+                    while let Some(joined) = claims.join_next().await {
+                        tally_attempt(Some(joined), &mut finished, &mut panicked);
+                    }
+                    break;
+                }
+            }
+        }
+        background.abort_all();
+        while background.join_next().await.is_some() {}
+
+        let report = ShutdownReport {
+            finished,
+            panicked,
+            aborted,
+            waited: wait_started.elapsed(),
+        };
+        if !requested(&stopping) {
+            // As duas produtoras saíram sem sinal: sair do processo deixa o
+            // supervisor reiniciar o agente (antes: zombie para sempre).
+            anyhow::bail!(
+                "ingestão do stream de tasks encerrou sem sinal de desligamento: {report:?}"
+            );
+        }
+        tracing::info!(
+            finished,
+            panicked,
+            aborted,
+            exec_starts_total = self.exec_starts_total(),
+            claims_lost_total = self.claims_lost_total(),
+            waited_ms = report.waited.as_millis() as u64,
+            "agente encerrado"
+        );
+        Ok(report)
     }
 
     /// Uma tentativa de claim completa: claim otimista → readback de
@@ -390,24 +1063,50 @@ impl AgentDds {
         claim_cfg: &ClaimConfig,
         engine: &E,
         permit: tokio::sync::OwnedSemaphorePermit,
+        slot_wait: Duration,
     ) {
         let task_id = task.task_id.clone();
 
+        let jitter_ms = claim::controlled_claim_jitter_ms(
+            &claim_cfg.agent_id,
+            &task_id,
+            task.retry_count,
+            claim_jitter_max_ms(),
+        );
+        if jitter_ms > 0 {
+            tokio::time::sleep(Duration::from_millis(jitter_ms)).await;
+        }
+
         // Claim otimista: escreve ASSIGNED com o meu id
+        let assigned_monotonic = Instant::now();
         let claimed_task = claim::claim_task(&task, &claim_cfg.agent_id);
+        let write_start = Instant::now();
         if let Err(e) = self.dataspace.write_task(claimed_task.clone()).await {
             tracing::warn!(task_id, error = %e, "claim: falha ao escrever ASSIGNED");
             self.agent.unmark_claimed(&task_id);
             return;
         }
+        let write_assigned_ns = write_start.elapsed().as_nanos() as u64;
 
         // T-203: confirma ownership no RHC por handle de instância. Essa leitura
         // independe do stream de ingestão, que pode estar sob backpressure com
         // a fila cheia, e não varre o limite global de 256 amostras.
         let confirmation_deadline = Instant::now() + CONFIRM_TIMEOUT;
+        let mut confirm_delay_ns = 0u64;
+        let mut readback_ns = 0u64;
+        let mut readback_polls = 0u32;
         let mine = loop {
+            let sleep_start = Instant::now();
             tokio::time::sleep(confirm_delay()).await;
-            match self.dataspace.read_task_mesh(&task_id) {
+            confirm_delay_ns =
+                confirm_delay_ns.saturating_add(sleep_start.elapsed().as_nanos() as u64);
+
+            let rb_start = Instant::now();
+            let mesh = self.dataspace.read_task_mesh(&task_id);
+            readback_ns = readback_ns.saturating_add(rb_start.elapsed().as_nanos() as u64);
+            readback_polls = readback_polls.saturating_add(1);
+
+            match mesh {
                 Err(e) => {
                     tracing::warn!(task_id, error = %e, "claim: falha ao confirmar ownership");
                     if Instant::now() >= confirmation_deadline {
@@ -423,10 +1122,18 @@ impl AgentDds {
             }
         };
         if !mine {
+            self.claims_lost_total
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             tracing::info!(task_id, "claim perdido na arbitragem (outro agente venceu)");
             self.agent.unmark_claimed(&task_id);
             return;
         }
+
+        let confirmed_at = Instant::now();
+        let exec_seq = self
+            .exec_starts_total
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+            + 1;
 
         // A partir daqui a task é NOSSA (ASSIGNED, confirmada). O guard RAII
         // amarra o permit do semáforo e o `slots_busy` numa única posse
@@ -457,7 +1164,17 @@ impl AgentDds {
             }
         };
 
-        if let Err(e) = self.process_and_publish(&claimed_task, engine).await {
+        let seed = ClaimPhaseSeed {
+            slot_wait_ns: slot_wait.as_nanos() as u64,
+            write_assigned_ns,
+            confirm_delay_ns,
+            readback_ns,
+            readback_polls,
+            assigned_monotonic,
+            confirmed_at,
+            exec_seq,
+        };
+        if let Err(e) = self.process_and_publish(&claimed_task, engine, seed).await {
             tracing::error!(task_id, error = %e, "processamento falhou");
         }
         self.agent.unmark_claimed(&task_id);
@@ -474,24 +1191,24 @@ impl AgentDds {
     /// `dds_write` do chunk final (submit_with_ack + timeout). Falha ou
     /// timeout do write final vira FAILED com causa observável — enqueue
     /// sozinho nunca conta como entrega.
-    async fn process_and_publish<E: Engine>(&self, task: &Task, engine: &E) -> Result<()> {
+    async fn process_and_publish<E: Engine>(
+        &self,
+        task: &Task,
+        engine: &E,
+        phase_seed: ClaimPhaseSeed,
+    ) -> Result<()> {
         let task_id = task.task_id.clone();
+        // P1-11: a janela de republicação do terminal conta daqui (o claim já
+        // foi confirmado pelo chamador) — ver `spawn_terminal_republish`.
+        let claimed_at = Instant::now();
 
         // RUNNING
         let mut running = task.clone();
         running.status = 2;
         running.started_at_ns = now_ns();
-        // T-E1: tempo de fila no agente (claim confirmado → início da
-        // inferência), inteiramente local a este processo — sem risco de
-        // desvio de relógio entre máquinas (ver docs/history/OPTIMIZATION_REPORT.md,
-        // "Itens pendentes" — os campos t_*_ns nunca eram populados até
-        // aqui). Os componentes de transporte/serialização (t_transport_*,
-        // t_*serialization_ns) cruzam processos e ficam de fora
-        // deliberadamente: medi-los exigiria comparar relógios de máquinas
-        // distintas, o que a própria dissertação evita (§protocolo de
-        // medição) calculando-os por diferença a partir do T_total
-        // observado no cliente, não por timestamp direto aqui.
-        let t_agent_queue_ns = running.started_at_ns.saturating_sub(task.assigned_at_ns);
+        // T-914-17: tempo de fila local medido com relógio monotônico
+        // (`assigned_monotonic`), imune a saltos de NTP/wall clock.
+        let t_agent_queue_ns = phase_seed.assigned_monotonic.elapsed().as_nanos() as u64;
         if let Err(e) = self.dataspace.write_task(running).await {
             // T-820-09: o `?` original deixava a task em ASSIGNED (confirmada,
             // dona: este agente) sem terminalidade quando o write de RUNNING
@@ -500,6 +1217,7 @@ impl AgentDds {
             self.publish_failed_best_effort(task, cause).await;
             anyhow::bail!(e);
         }
+        let exec_start_ns = phase_seed.confirmed_at.elapsed().as_nanos() as u64;
 
         let timeout_ms = task
             .deadline_ns
@@ -513,8 +1231,13 @@ impl AgentDds {
         // tentativas, o retry re-playa os chunks da tentativa anterior antes
         // dos novos (conteúdo duplicado/fora de ordem no consumidor).
         let request_id = format!("{}#{}", task.task_id, task.retry_count);
+        // FIX09: a numeração publicada é POR TENTATIVA — a chave do contrato
+        // `(task_id, seq_num)` não carrega `retry_count`, então duas tentativas
+        // do mesmo agente colidiam. A base vem do `retry_count` da Task lida no
+        // mesh e é a mesma que o engine deriva para validar.
+        let seq_base = dds_contract::attempt::seq_base(task.retry_count);
         let req = InferRequest {
-            request_id,
+            request_id: request_id.clone(),
             messages_json: task.messages_json.clone(),
             model_name: task.model_name.clone(),
             temperature: task.temperature,
@@ -524,51 +1247,103 @@ impl AgentDds {
         };
 
         let start = Instant::now();
-        let mut stream = engine.infer_stream(req);
         let mut failed: Option<String> = None;
         let mut final_ack = None;
+        // P1-10: estado de escrita dos chunks DESTA tentativa — um por task.
+        let write_state = dds_dataspace::writer_pool::OutputWriteState::new();
+        // P1-8: lido do config uma vez por task. O clone que segue é o do
+        // campo `String` do `TaskOutput` (piso do IDL), não mais um do config.
+        let agent_id = self.agent.config.agent_id.as_str();
+        // Com ferramentas: o laço de turnos produz UM chunk final (a resposta
+        // consolidada). Sem ferramentas: o streaming histórico, intocado.
+        let mut stream: std::pin::Pin<
+            Box<dyn futures_core::Stream<Item = std::result::Result<Chunk, EngineError>> + Send>,
+        > = match self.tools.get() {
+            Some(rt) => match self.run_tool_turns(rt, task, &request_id).await {
+                Ok(chunk) => Box::pin(futures_util::stream::iter(vec![Ok(chunk)])),
+                Err(e) => {
+                    failed = Some(e);
+                    Box::pin(futures_util::stream::iter(Vec::<
+                        std::result::Result<Chunk, EngineError>,
+                    >::new()))
+                }
+            },
+            None => engine.infer_stream(req),
+        };
+
+        // M3: com coalescência, a numeração publicada é própria e contígua a
+        // partir de 0; o `is_final` sai só no encerramento.
+        let mut coalescer = self
+            .coalescing
+            .map(|cfg| crate::coalesce::Coalescer::new(cfg, Instant::now()));
 
         while let Some(chunk_result) = stream.next().await {
             match chunk_result {
-                Ok(chunk) => {
-                    let out = TaskOutput {
-                        task_id: task_id.clone(),
-                        seq_num: chunk.seq_num,
-                        content: chunk.content,
-                        is_final: chunk.is_final,
-                        // T-820-09: campo i32 unificado do IDL — valores do
-                        // enum canônico `orch_common::FinishReason`
-                        // (FR_COMPLETION=1), não literais soltos.
-                        finish_reason: if chunk.is_final {
-                            i32::from(orch_common::FinishReason::Completion)
-                        } else {
-                            i32::from(orch_common::FinishReason::None)
-                        },
-                        agent_id: self.agent.config.agent_id.clone(),
-                        token_count: chunk.tokens_completion,
-                        emitted_at_ns: now_ns(),
-                    };
-                    if out.is_final {
-                        // Chunk final: exige ack do dds_write (RUST-PROTO-005).
-                        match self.writer_pool.submit_with_ack(out) {
-                            Ok(rx) => final_ack = Some(rx),
-                            Err(e) => {
-                                let error = format!("falha ao enfileirar output final DDS: {e}");
-                                tracing::warn!(task_id, error = %error, "backpressure no pool de outputs");
-                                failed = Some(error);
+                Ok(chunk) => match coalescer.as_mut() {
+                    Some(c) => {
+                        for e in c.push(&chunk.content, chunk.tokens_completion, Instant::now()) {
+                            if let Err(msg) = self.enqueue_output(
+                                &write_state,
+                                &task_id,
+                                seq_base,
+                                agent_id,
+                                e,
+                                &mut final_ack,
+                            ) {
+                                tracing::warn!(task_id, error = %msg, "backpressure no pool de outputs");
+                                failed = Some(msg);
                                 break;
                             }
                         }
-                    } else if let Err(e) = self.writer_pool.submit(WriteRequest::Output(out)) {
-                        let error = format!("falha ao enfileirar output DDS: {e}");
-                        tracing::warn!(task_id, error = %error, "backpressure no pool de outputs");
-                        failed = Some(error);
-                        break;
                     }
-                }
+                    // P1-8: sem coalescência o chunk vira o `TaskOutput`
+                    // direto. Antes era `vec![Emitted{..}]` — um Vec (e uma
+                    // cópia do conteúdo) alocado por chunk só para caber no
+                    // mesmo laço do coalescer.
+                    None => {
+                        let e = crate::coalesce::Emitted {
+                            content: chunk.content,
+                            seq_num: chunk.seq_num,
+                            is_final: chunk.is_final,
+                            token_count: chunk.tokens_completion,
+                        };
+                        if let Err(msg) = self.enqueue_output(
+                            &write_state,
+                            &task_id,
+                            seq_base,
+                            agent_id,
+                            e,
+                            &mut final_ack,
+                        ) {
+                            tracing::warn!(task_id, error = %msg, "backpressure no pool de outputs");
+                            failed = Some(msg);
+                        }
+                    }
+                },
                 Err(e) => {
                     failed = Some(e.to_string());
                     break;
+                }
+            }
+            if failed.is_some() {
+                break;
+            }
+        }
+
+        // M3: encerramento da coalescência — publica o resto com `is_final`.
+        if failed.is_none() {
+            if let Some(c) = coalescer.as_mut() {
+                if let Some(last) = c.finish() {
+                    if let Err(msg) = self.enqueue_output(
+                        &write_state,
+                        &task_id,
+                        seq_base,
+                        agent_id,
+                        last,
+                        &mut final_ack,
+                    ) {
+                        failed = Some(msg);
+                    }
                 }
             }
         }
@@ -583,22 +1358,70 @@ impl AgentDds {
         final_task.t_agent_queue_ns = t_agent_queue_ns;
         final_task.t_inference_ns = inference_elapsed.as_nanos() as u64;
 
-        if failed.is_none() {
-            // RUST-PROTO-005: DONE exige o ack do dds_write do chunk final.
-            failed = match final_ack {
-                Some(rx) => match tokio::time::timeout(FINAL_WRITE_ACK_TIMEOUT, rx).await {
-                    Ok(Ok(Ok(()))) => None, // write final confirmado pelo pool
-                    Ok(Ok(Err(e))) => Some(format!("write final DDS falhou: {e}")),
-                    Ok(Err(_closed)) => {
-                        Some("writer pool encerrou sem confirmar o write final".into())
-                    }
-                    Err(_elapsed) => Some(format!(
-                        "timeout ({FINAL_WRITE_ACK_TIMEOUT:?}) aguardando ack do write final"
-                    )),
-                },
-                None => Some("inferência terminou sem output final publicado".into()),
+        if claim_phases_log_enabled() {
+            let phases = claim::ClaimPhaseTimings {
+                slot_wait_ns: phase_seed.slot_wait_ns,
+                write_assigned_ns: phase_seed.write_assigned_ns,
+                confirm_delay_ns: phase_seed.confirm_delay_ns,
+                readback_ns: phase_seed.readback_ns,
+                readback_polls: phase_seed.readback_polls,
+                exec_start_ns,
+                inference_ns: final_task.t_inference_ns,
             };
+            tracing::info!(
+                target: "claim_phases",
+                agent_id = %self.agent.config.agent_id,
+                task_id = %task_id,
+                retry_count = task.retry_count,
+                exec_seq = phase_seed.exec_seq,
+                slot_wait_ns = phases.slot_wait_ns,
+                write_assigned_ns = phases.write_assigned_ns,
+                confirm_delay_ns = phases.confirm_delay_ns,
+                readback_ns = phases.readback_ns,
+                readback_polls = phases.readback_polls,
+                exec_start_ns = phases.exec_start_ns,
+                inference_ns = phases.inference_ns,
+                t_agent_queue_ns,
+                non_delay_overhead_ns = phases.non_delay_overhead_ns(),
+                confirm_delay_cfg_ms = confirm_delay().as_millis() as u64,
+                "claim_phases"
+            );
         }
+
+        // RUST-PROTO-005 + P1-10: o terminal sai do que os writes fizeram —
+        // stream sem erro, final confirmado pelo worker (T-914-09: o prazo
+        // estourado cancela o write ou espera o desfecho real, nunca decide
+        // sozinho) e dreno dos chunks não finais sem falha (T-914-10). A
+        // regra é pura (`output_terminal::decide_terminal`) e testada à parte.
+        let ack_timeout = final_write_ack_timeout();
+        let final_result = match (failed.is_none(), final_ack) {
+            (true, Some(rx)) => Some(
+                crate::output_terminal::await_final_ack(&self.writer_pool, rx, ack_timeout).await,
+            ),
+            _ => None,
+        };
+        // O dreno só decide o terminal de quem pode ir a DONE: com o final
+        // cancelado ou falho a causa já está dada, e esperar aqui só seguraria
+        // a vaga à toa (os chunks já enfileirados saem de qualquer forma).
+        let chunk_error = if failed.is_none() && matches!(&final_result, Some(Ok(()))) {
+            crate::output_terminal::non_final_error(
+                &self.writer_pool,
+                &write_state,
+                non_final_drain_timeout(),
+            )
+            .await
+        } else {
+            None
+        };
+        let failed =
+            match crate::output_terminal::decide_terminal(&crate::output_terminal::WriteOutcome {
+                stream_error: failed,
+                final_ack: final_result,
+                chunk_error,
+            }) {
+                crate::output_terminal::TerminalDecision::Done => None,
+                crate::output_terminal::TerminalDecision::Failed(msg) => Some(msg),
+            };
 
         match failed {
             None => {
@@ -615,14 +1438,13 @@ impl AgentDds {
                     self.agent.status().record_failure();
                     anyhow::bail!("falha ao publicar DONE: {e}");
                 }
-                // O-4b: verificação de chegada + republish idempotente. Se
-                // esta task foi HERDADA de um agente morto cujo writer tinha
-                // força maior, o RHC de TODOS os readers (inclusive o nosso)
-                // rejeita o nosso DONE enquanto o lease do writer morto não
-                // expira (~10 s) — o ack do dds_write só cobre transporte,
-                // não arbitragem de ownership. Republicamos até o readback
-                // do MESH mostrar o nosso DONE (bounded ~lease+margem).
-                self.ensure_terminal_visible(&final_task, 3).await;
+                // O-4b: verificação de chegada + republish idempotente (ver
+                // `spawn_terminal_republish`).
+                Self::spawn_terminal_republish(
+                    Arc::clone(&self.dataspace),
+                    &final_task,
+                    claimed_at,
+                );
                 self.agent.status().record_completion(latency_ms);
                 tracing::info!(task_id, latency_ms, "task concluída");
             }
@@ -639,7 +1461,11 @@ impl AgentDds {
                     );
                 }
                 // O-4b: mesma garantia para o FAILED (herança de writer morto).
-                self.ensure_terminal_visible(&final_task, 4).await;
+                Self::spawn_terminal_republish(
+                    Arc::clone(&self.dataspace),
+                    &final_task,
+                    claimed_at,
+                );
                 self.agent.status().record_failure();
                 anyhow::bail!(err_msg);
             }
@@ -648,60 +1474,135 @@ impl AgentDds {
         Ok(())
     }
 
-    /// O-4b (PARCIAL, default OFF — ver specs/905-otimizacao/o4b/README.md):
-    /// republish idempotente do terminal até o readback do mesh confirmar.
-    /// No cenário real medido (kill -9 + herança pós-lease), o readback do
-    /// PRÓPRIO sobrevivente já aceita o seu DONE (o republisher nunca dispara)
-    /// e o CLIENTE continua sem receber — a perda está adiante (cliente
-    /// condição dupla DONE+chunk, ou interferência do requeue strength-200
-    /// do orchestrator). Ativar experimentalmente com AGENT_ENSURE_TERMINAL=1.
-    async fn ensure_terminal_visible(&self, task: &Task, want_status: i32) {
-        if std::env::var("AGENT_ENSURE_TERMINAL").is_err() {
+    /// Enfileira um chunk da task no pool de writers; nunca bloqueia. O chunk
+    /// final vai com o tíquete de ack (RUST-PROTO-005, T-914-09) e todos levam
+    /// o estado de escrita da tentativa (P1-10). `Err` é falha de enqueue — o
+    /// chamador decide.
+    fn enqueue_output(
+        &self,
+        state: &dds_dataspace::writer_pool::OutputWrite,
+        task_id: &str,
+        seq_base: u32,
+        agent_id: &str,
+        e: crate::coalesce::Emitted,
+        final_ack: &mut Option<dds_dataspace::writer_pool::FinalAck>,
+    ) -> Result<(), String> {
+        let out = TaskOutput {
+            task_id: task_id.to_string(),
+            seq_num: seq_base.saturating_add(e.seq_num),
+            content: e.content,
+            is_final: e.is_final,
+            // T-820-09: campo i32 unificado do IDL — valores do enum canônico
+            // `orch_common::FinishReason` (FR_COMPLETION=1), não literais soltos.
+            finish_reason: if e.is_final {
+                i32::from(orch_common::FinishReason::Completion)
+            } else {
+                i32::from(orch_common::FinishReason::None)
+            },
+            agent_id: agent_id.to_string(),
+            token_count: e.token_count,
+            emitted_at_ns: now_ns(),
+        };
+        if out.is_final {
+            self.writer_pool
+                .submit_final_with_ack(state, out)
+                .map(|rx| *final_ack = Some(rx))
+                .map_err(|e| format!("falha ao enfileirar output final DDS: {e}"))
+        } else {
+            self.writer_pool
+                .submit(WriteRequest::Output(Arc::clone(state), out))
+                .map_err(|e| format!("falha ao enfileirar output DDS: {e}"))
+        }
+    }
+
+    /// Contadores do pool de writers (P1-10: `output_ack_timeouts`,
+    /// `output_ghost_final`, `output_chunks_failed`, `output_write_retries`;
+    /// T-914-09: `output_final_unresolved`; T-914-10: `output_drain_timeouts`).
+    pub fn writer_pool_stats(&self) -> dds_dataspace::writer_pool::WriterPoolStats {
+        self.writer_pool.stats()
+    }
+
+    /// Janela de republicação do terminal: lease de liveliness do tópico
+    /// `Tasks` (10 s — `qos::profiles::tasks`) + margem de 2 s, contada da
+    /// CONFIRMAÇÃO DO CLAIM.
+    const TERMINAL_REPUBLISH_WINDOW: Duration = Duration::from_secs(12);
+    const TERMINAL_REPUBLISH_INTERVAL: Duration = Duration::from_secs(2);
+
+    /// O-4b (ver `specs/905-otimizacao/o4b/`): numa task herdada de um agente
+    /// morto, o terminal pode perder a arbitragem de Exclusive Ownership para
+    /// o writer do agente morto — o ack do `dds_write` só cobre transporte,
+    /// não arbitragem. Enquanto o lease desse writer não expira, o RHC dos
+    /// readers rejeita o nosso terminal; republicar depois é o que o torna
+    /// visível (regressão `republish_isolated` em `tests/o4b_observer.rs`).
+    ///
+    /// P1-11 (review de 2026-12-18): a janela era contada do TERMINAL (12 s
+    /// depois dele, 5 reescritas completas da `Task` em toda task). Agora é
+    /// contada da confirmação do claim: o agente morto deixou de ser dono
+    /// antes desse instante, então o lease dele expira no máximo um lease
+    /// depois — uma inferência mais longa que a janela não republica nada.
+    ///
+    /// Por que NÃO é condicional a `retry_count >= 1` (como o plano previa):
+    /// medido em `tests/o4b_process.rs` (`reaper_asserted`), a task herdada
+    /// termina com `retry=0` — o sobrevivente herda pelo replay de um PENDING
+    /// antigo, não pelo requeue do reaper. O sinal exato seria o status de
+    /// ownership perdido do writer (`dds_get_ownership_lost_status`), que
+    /// nem a lib nem os bindings expõem hoje; fica como follow-up da lib.
+    /// Para antes se OUTRO dono publicar terminal.
+    /// `AGENT_ENSURE_TERMINAL=0` desliga.
+    fn spawn_terminal_republish(dataspace: Arc<DataSpace>, task: &Task, claimed_at: Instant) {
+        if std::env::var("AGENT_ENSURE_TERMINAL").as_deref() == Ok("0") {
             return;
         }
-        let task_id = task.task_id.clone();
-        let deadline = Instant::now() + Duration::from_secs(12);
-        let mut attempts = 0u32;
-        loop {
-            match self.dataspace.read_task_mesh(&task_id) {
-                Ok(Some(current))
-                    if current.status == want_status
-                        && current.assigned_agent == task.assigned_agent =>
-                {
-                    if attempts > 0 {
+        let deadline = claimed_at + Self::TERMINAL_REPUBLISH_WINDOW;
+        // Inferência mais longa que lease + margem: o lease do writer morto
+        // já expirou quando o terminal foi escrito — nada a republicar.
+        if Instant::now() >= deadline {
+            return;
+        }
+        let task = task.clone();
+        // Em BACKGROUND: não segura o slot do agente.
+        tokio::spawn(async move {
+            let task_id = task.task_id.clone();
+            let mut attempts = 0u32;
+            let mut skipped = 0u32;
+            while Instant::now() < deadline {
+                // Espera antes da primeira reescrita: o terminal acabou de ser
+                // escrito e cada reescrita é uma amostra nova na malha.
+                tokio::time::sleep(Self::TERMINAL_REPUBLISH_INTERVAL).await;
+                if Instant::now() >= deadline {
+                    break;
+                }
+                let mesh = dataspace.read_task_mesh(&task_id).ok().flatten();
+                let cached = dataspace.caches().read_task(&task_id).is_some();
+                match republish_decision(mesh.as_ref(), &task.assigned_agent, cached) {
+                    Republish::Stop => {
                         tracing::info!(
                             task_id,
-                            attempts,
-                            "terminal confirmado no mesh pós-republish"
+                            status = mesh.as_ref().map(|t| t.status),
+                            "terminal publicado por outro dono; republish encerrado"
                         );
+                        return;
                     }
-                    return;
+                    Republish::Skip => {
+                        skipped += 1;
+                        continue;
+                    }
+                    Republish::Rewrite => {}
                 }
-                Ok(Some(current)) if current.status == 3 || current.status == 4 => {
-                    // terminal por outro dono: recuperação paralela venceu
-                    tracing::info!(
-                        task_id,
-                        status = current.status,
-                        "terminal publicado por outro dono"
-                    );
-                    return;
+                attempts += 1;
+                if let Err(e) = dataspace.write_task(task.clone()).await {
+                    tracing::warn!(task_id, error = %e, "republish do terminal falhou");
                 }
-                _ => {}
             }
-            if Instant::now() >= deadline {
-                tracing::warn!(
+            if attempts > 0 || skipped > 0 {
+                tracing::info!(
                     task_id,
                     attempts,
-                    "terminal não visível no mesh pós prazo (republisher exausto)"
+                    skipped,
+                    "terminal republicado dentro da janela do lease"
                 );
-                return;
             }
-            attempts += 1;
-            tokio::time::sleep(Duration::from_secs(2)).await;
-            if let Err(e) = self.dataspace.write_task(task.clone()).await {
-                tracing::warn!(task_id, error = %e, "republish do terminal falhou");
-            }
-        }
+        });
     }
 
     /// T-820-09: publica FAILED best-effort em caminhos de erro pós-claim.
@@ -746,5 +1647,42 @@ mod tests {
         });
 
         assert!(result.is_err());
+    }
+
+    /// T-914-12: a republicação não recria chave de terminal que já saiu do
+    /// cache local sob pressão; e continua reescrevendo nos outros casos.
+    #[test]
+    fn republish_pula_quando_o_terminal_ja_saiu_do_cache_local() {
+        let terminal = Task {
+            status: 3,
+            assigned_agent: "agente".into(),
+            ..Task::default()
+        };
+        assert_eq!(
+            republish_decision(Some(&terminal), "agente", false),
+            Republish::Skip,
+            "terminal no mesh e fora do cache local: reescrever só recriaria a chave"
+        );
+        assert_eq!(
+            republish_decision(Some(&terminal), "agente", true),
+            Republish::Rewrite
+        );
+        assert_eq!(
+            republish_decision(Some(&terminal), "outro", true),
+            Republish::Stop
+        );
+        assert_eq!(
+            republish_decision(None, "agente", false),
+            Republish::Rewrite
+        );
+        let pending = Task {
+            status: 0,
+            assigned_agent: "agente".into(),
+            ..Task::default()
+        };
+        assert_eq!(
+            republish_decision(Some(&pending), "agente", false),
+            Republish::Rewrite
+        );
     }
 }

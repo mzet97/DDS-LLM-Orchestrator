@@ -1,0 +1,19 @@
+   Compiling dds-contract v0.1.0 (<R>/ws-dev/crates/dds-contract)
+   Compiling dds-dataspace v0.1.0 (<R>/ws-dev/crates/dds-dataspace)
+   Compiling workflow-engine v0.1.0 (<R>/ws-dev/crates/workflow-engine)
+   Compiling agent v0.1.0 (<R>/ws-dev/crates/agent)
+    Finished `test` profile [unoptimized] target(s) in 12.75s
+     Running tests/output_ghost_final.rs (<R>/target/chk/debug/deps/output_ghost_final-2effcfdee8b81bd8)
+
+running 1 test
+test com_prazos_normais_a_task_vai_a_done_com_um_unico_final ... [2m2026-12-21T23:16:25.054962Z[0m [32m INFO[0m [2mdds_dataspace[0m[2m:[0m DataSpace iniciado com 19 tópicos [3mdomain_id[0m[2m=[0m117 [3mownership_strength[0m[2m=[0m10
+[2m2026-12-21T23:16:25.572075Z[0m [32m INFO[0m [2mdds_dataspace[0m[2m:[0m DataSpace iniciado com 19 tópicos [3mdomain_id[0m[2m=[0m117 [3mownership_strength[0m[2m=[0m100
+[2m2026-12-21T23:16:25.574251Z[0m [32m INFO[0m [2magent::dds[0m[2m:[0m claim loop iniciado [3magent_id[0m[2m=[0magent-p1-10 [3mqueue_cap[0m[2m=[0m16
+[2m2026-12-21T23:16:28.218246Z[0m [32m INFO[0m [2magent::dds[0m[2m:[0m task concluída [3mtask_id[0m[2m=[0m"t04-normal" [3mlatency_ms[0m[2m=[0m4
+[t04-normal] terminal em 153.649662ms: status=3 causa="COMPLETION" | stats do pool: WriterPoolStats { submitted: 3001, completed: 3001, failed: 0, output_write_retries: 0, output_chunks_failed: 0, output_ghost_final: 0, output_ack_timeouts: 0, output_final_unresolved: 0, output_drain_timeouts: 0 } | observador: não finais=3000 finais=1
+[2m2026-12-21T23:16:29.730990Z[0m [32m INFO[0m [2mdds_dataspace[0m[2m:[0m DataSpace encerrando
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 4.72s
+
+TEST rc=0 em 17 s

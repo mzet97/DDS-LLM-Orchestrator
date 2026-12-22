@@ -1,0 +1,4 @@
+# Somas dos arquivos originais baixados da VM
+954cc59dff3943c846bddb9ef157cdf71a9dc1d252e2e8e23647fcb20e125a4b  ANALISE_T12.txt
+c92e5f14fbf0500885e1e1d8b7d4fc82c3d9a557ad08deb6b43abcf222866c15  manifest.txt
+d0c23735544b28035d50aefa8a0b0610ebad0bc3a894c3f77c715fdcc7a699a5  summary.txt

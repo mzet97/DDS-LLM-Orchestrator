@@ -1,0 +1,300 @@
+{
+  "summary": {
+    "domain": 83,
+    "server_vm": "192.168.1.62",
+    "client_vm": "192.168.1.63",
+    "cyclonedds": "3.1.2",
+    "seq_ok": 10,
+    "seq_total": 10,
+    "seq_dds_latency_p50_ms": 54,
+    "seq_dds_latency_p95_ms": 164,
+    "seq_wall_p50_ms": 97.15,
+    "seq_wall_p95_ms": 200.11,
+    "conc_ok": 20,
+    "conc_total": 20,
+    "conc_makespan_ms": 348.74,
+    "conc_dds_latency_p50_ms": 168,
+    "conc_dds_latency_p95_ms": 228,
+    "conc_wall_p50_ms": 253.57,
+    "conc_wall_p95_ms": 294.47,
+    "seq_errors": [],
+    "conc_errors": []
+  },
+  "raw": {
+    "seq": [
+      {
+        "idx": 0,
+        "ok": true,
+        "latency_ms": 54,
+        "ttfc_ms": 54,
+        "wall_ms": 94.31,
+        "content_len": 40,
+        "output_bytes_peak": 119
+      },
+      {
+        "idx": 1,
+        "ok": true,
+        "latency_ms": 164,
+        "ttfc_ms": 164,
+        "wall_ms": 200.11,
+        "content_len": 40,
+        "output_bytes_peak": 238
+      },
+      {
+        "idx": 2,
+        "ok": true,
+        "latency_ms": 53,
+        "ttfc_ms": 53,
+        "wall_ms": 97.15,
+        "content_len": 40,
+        "output_bytes_peak": 357
+      },
+      {
+        "idx": 3,
+        "ok": true,
+        "latency_ms": 64,
+        "ttfc_ms": 64,
+        "wall_ms": 100.26,
+        "content_len": 40,
+        "output_bytes_peak": 476
+      },
+      {
+        "idx": 4,
+        "ok": true,
+        "latency_ms": 63,
+        "ttfc_ms": 63,
+        "wall_ms": 100.33,
+        "content_len": 40,
+        "output_bytes_peak": 595
+      },
+      {
+        "idx": 5,
+        "ok": true,
+        "latency_ms": 52,
+        "ttfc_ms": 52,
+        "wall_ms": 91.97,
+        "content_len": 40,
+        "output_bytes_peak": 714
+      },
+      {
+        "idx": 6,
+        "ok": true,
+        "latency_ms": 63,
+        "ttfc_ms": 62,
+        "wall_ms": 100.33,
+        "content_len": 40,
+        "output_bytes_peak": 833
+      },
+      {
+        "idx": 7,
+        "ok": true,
+        "latency_ms": 52,
+        "ttfc_ms": 52,
+        "wall_ms": 91.58,
+        "content_len": 40,
+        "output_bytes_peak": 952
+      },
+      {
+        "idx": 8,
+        "ok": true,
+        "latency_ms": 164,
+        "ttfc_ms": 164,
+        "wall_ms": 196.81,
+        "content_len": 40,
+        "output_bytes_peak": 1071
+      },
+      {
+        "idx": 9,
+        "ok": true,
+        "latency_ms": 52,
+        "ttfc_ms": 52,
+        "wall_ms": 94.13,
+        "content_len": 40,
+        "output_bytes_peak": 1190
+      }
+    ],
+    "conc": [
+      {
+        "idx": 100,
+        "ok": true,
+        "latency_ms": 143,
+        "ttfc_ms": 143,
+        "wall_ms": 203.53,
+        "content_len": 40,
+        "output_bytes_peak": 1904
+      },
+      {
+        "idx": 101,
+        "ok": true,
+        "latency_ms": 120,
+        "ttfc_ms": 109,
+        "wall_ms": 281.48,
+        "content_len": 40,
+        "output_bytes_peak": 2499
+      },
+      {
+        "idx": 102,
+        "ok": true,
+        "latency_ms": 90,
+        "ttfc_ms": 84,
+        "wall_ms": 246.0,
+        "content_len": 40,
+        "output_bytes_peak": 2023
+      },
+      {
+        "idx": 103,
+        "ok": true,
+        "latency_ms": 220,
+        "ttfc_ms": 220,
+        "wall_ms": 276.89,
+        "content_len": 40,
+        "output_bytes_peak": 2856
+      },
+      {
+        "idx": 104,
+        "ok": true,
+        "latency_ms": 186,
+        "ttfc_ms": 186,
+        "wall_ms": 238.83,
+        "content_len": 40,
+        "output_bytes_peak": 2380
+      },
+      {
+        "idx": 105,
+        "ok": true,
+        "latency_ms": 89,
+        "ttfc_ms": 89,
+        "wall_ms": 186.83,
+        "content_len": 40,
+        "output_bytes_peak": 1428
+      },
+      {
+        "idx": 106,
+        "ok": true,
+        "latency_ms": 58,
+        "ttfc_ms": 58,
+        "wall_ms": 177.99,
+        "content_len": 40,
+        "output_bytes_peak": 1547
+      },
+      {
+        "idx": 107,
+        "ok": true,
+        "latency_ms": 213,
+        "ttfc_ms": 213,
+        "wall_ms": 256.45,
+        "content_len": 40,
+        "output_bytes_peak": 2618
+      },
+      {
+        "idx": 108,
+        "ok": true,
+        "latency_ms": 239,
+        "ttfc_ms": 239,
+        "wall_ms": 273.3,
+        "content_len": 40,
+        "output_bytes_peak": 2975
+      },
+      {
+        "idx": 109,
+        "ok": true,
+        "latency_ms": 94,
+        "ttfc_ms": 94,
+        "wall_ms": 157.88,
+        "content_len": 40,
+        "output_bytes_peak": 1785
+      },
+      {
+        "idx": 110,
+        "ok": true,
+        "latency_ms": 168,
+        "ttfc_ms": 168,
+        "wall_ms": 217.43,
+        "content_len": 40,
+        "output_bytes_peak": 2380
+      },
+      {
+        "idx": 111,
+        "ok": true,
+        "latency_ms": 126,
+        "ttfc_ms": 126,
+        "wall_ms": 261.53,
+        "content_len": 40,
+        "output_bytes_peak": 2737
+      },
+      {
+        "idx": 112,
+        "ok": true,
+        "latency_ms": 56,
+        "ttfc_ms": 56,
+        "wall_ms": 184.85,
+        "content_len": 40,
+        "output_bytes_peak": 1666
+      },
+      {
+        "idx": 113,
+        "ok": true,
+        "latency_ms": 140,
+        "ttfc_ms": 140,
+        "wall_ms": 289.41,
+        "content_len": 40,
+        "output_bytes_peak": 3332
+      },
+      {
+        "idx": 114,
+        "ok": true,
+        "latency_ms": 192,
+        "ttfc_ms": 192,
+        "wall_ms": 253.57,
+        "content_len": 40,
+        "output_bytes_peak": 2499
+      },
+      {
+        "idx": 115,
+        "ok": true,
+        "latency_ms": 199,
+        "ttfc_ms": 199,
+        "wall_ms": 294.47,
+        "content_len": 40,
+        "output_bytes_peak": 3451
+      },
+      {
+        "idx": 116,
+        "ok": true,
+        "latency_ms": 228,
+        "ttfc_ms": 227,
+        "wall_ms": 303.83,
+        "content_len": 40,
+        "output_bytes_peak": 3570
+      },
+      {
+        "idx": 117,
+        "ok": true,
+        "latency_ms": 163,
+        "ttfc_ms": 163,
+        "wall_ms": 248.07,
+        "content_len": 40,
+        "output_bytes_peak": 3094
+      },
+      {
+        "idx": 118,
+        "ok": true,
+        "latency_ms": 199,
+        "ttfc_ms": 199,
+        "wall_ms": 252.51,
+        "content_len": 40,
+        "output_bytes_peak": 3332
+      },
+      {
+        "idx": 119,
+        "ok": true,
+        "latency_ms": 188,
+        "ttfc_ms": 188,
+        "wall_ms": 254.05,
+        "content_len": 40,
+        "output_bytes_peak": 3213
+      }
+    ],
+    "conc_makespan_ms": 348.74
+  }
+}

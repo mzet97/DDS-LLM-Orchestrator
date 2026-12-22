@@ -17,7 +17,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     if args.len() < 4 {
         eprintln!(
             "uso: submit-one -- <domain> <model> <messages_json> \
-             [--timeout-ms N] [--max-tokens N] [--temperature F] [--stream]"
+             [--timeout-ms N] [--event-channel-capacity N] \
+             [--max-tokens N] [--temperature F] [--stream]"
         );
         std::process::exit(2);
     }
@@ -25,6 +26,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let model = args[2].clone();
     let messages_json = args[3].clone();
     let mut timeout_ms = 120_000u64;
+    let mut event_channel_capacity = client::DEFAULT_EVENT_CHANNEL_CAPACITY;
     let mut max_tokens = 256u32;
     let mut temperature = 0.7f32;
     let mut stream = false;
@@ -32,6 +34,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     while i < args.len() {
         if args[i] == "--timeout-ms" {
             timeout_ms = args.get(i + 1).ok_or("--timeout-ms exige valor")?.parse()?;
+            i += 2;
+        } else if args[i] == "--event-channel-capacity" {
+            // Amostras por canal de eventos do cliente (Tasks/TaskOutput).
+            // Consumidor mais lento que a malha enche o canal; a partir daí
+            // a request falha com EventLagged.
+            event_channel_capacity = args
+                .get(i + 1)
+                .ok_or("--event-channel-capacity exige valor")?
+                .parse()?;
             i += 2;
         } else if args[i] == "--max-tokens" {
             max_tokens = args.get(i + 1).ok_or("--max-tokens exige valor")?.parse()?;
@@ -54,6 +65,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         client_id: "submit-one".to_string(),
         dds_domain: domain,
         timeout_ms,
+        event_channel_capacity,
     };
     let helper = DdsClient::new(config.clone());
     let client = DdsClientDds::new(config)?;
@@ -76,6 +88,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     "ttfc_ms": r.ttfc_ms,
                     "tokens_prompt": r.tokens_prompt,
                     "tokens_completion": r.tokens_completion,
+                    "output_bytes_peak": client.output_bytes_peak(),
                 })
             );
             if !r.success {

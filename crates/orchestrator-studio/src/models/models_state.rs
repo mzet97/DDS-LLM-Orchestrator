@@ -19,6 +19,9 @@ pub struct ModelsState {
     pub notice: String,
     pub(crate) receiver: Option<mpsc::Receiver<HashMsg>>,
     pub(crate) cancel: Option<Arc<AtomicBool>>,
+    /// Filesystem do diretório (tipo + tamanho total), sondado em segundo
+    /// plano no máximo 1×/s — ver [`FsCache`](crate::models::FsCache).
+    pub(crate) fs: FsCache,
 }
 
 /// Ordem de resolução do diretório de modelos (T-830-06): `env_dir` vence;
@@ -77,6 +80,7 @@ impl ModelsState {
             notice: String::new(),
             receiver: None,
             cancel: None,
+            fs: FsCache::default(),
         }
     }
 

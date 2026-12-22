@@ -1,0 +1,37 @@
+Diff in <R>/ws-dev/crates/dds-dataspace/tests/output_cache_flow.rs:92:
+     let ds_pub = DataSpace::new(DOMAIN, DataSpace::STRENGTH_ORCHESTRATOR).unwrap();
+     let ds_sub = DataSpace::new(DOMAIN, DataSpace::STRENGTH_ORCHESTRATOR).unwrap();
+     let caches = Arc::new(ds_sub.caches());
+-    assert_eq!(caches.max_tasks(), CAP, "a capacidade do teste não foi aplicada");
++    assert_eq!(
++        caches.max_tasks(),
++        CAP,
++        "a capacidade do teste não foi aplicada"
++    );
+ 
+     // O assinante consome os dois streams, como um processo de verdade: as
+     // tasks entram no cache (e saem dele sob pressão, levando os blocos) e os
+Diff in <R>/ws-dev/crates/dds-dataspace/tests/output_cache_flow.rs:106:
+             contador.lock().unwrap().insert(o.task_id.clone());
+         }
+     });
+-    let leitor_tasks = tokio::spawn(async move {
+-        while tasks.next().await.is_some() {}
+-    });
++    let leitor_tasks = tokio::spawn(async move { while tasks.next().await.is_some() {} });
+     // Casamento dos participantes (como em `tests/streams.rs`).
+     tokio::time::sleep(Duration::from_millis(2000)).await;
+ 
+Diff in <R>/ws-dev/crates/dds-dataspace/tests/output_cache_flow.rs:157:
+     ds_sub.shutdown().await.unwrap();
+     ds_pub.shutdown().await.unwrap();
+ 
+-    assert_eq!(vistos, N as usize, "bloco de tarefa não entregue ao assinante");
++    assert_eq!(
++        vistos, N as usize,
++        "bloco de tarefa não entregue ao assinante"
++    );
+     assert_eq!(
+         stats.keys_rejected,
+         [0, 0, 0],
+FMT rc=1; CLIPPY rc=0; 16 s

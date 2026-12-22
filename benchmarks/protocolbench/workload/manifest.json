@@ -1,0 +1,247 @@
+{
+  "schema": "frozen-artifacts.v1",
+  "repository_url": "https://github.com/ulab-uiuc/AgentProtocols",
+  "repository_commit": "6349eb97f0ca83db9cbfd44dea0bbdbb3ea9d37f",
+  "identity": "git blob sha1 (git hash-object) + tamanho em bytes",
+  "redistribution_policy": {
+    "default": "nao_versionado: baixado em tempo de execucao por fetch_artifacts.py e verificado por sha1; nenhum arquivo de dados de terceiros entra neste repositorio",
+    "vendored": [
+      "scenarios/streaming_queue/core/performance_metrics.py",
+      "LICENSE"
+    ],
+    "vendored_reason": "codigo MIT; validador preservado literalmente para o calculo das metricas originais"
+  },
+  "artifacts": [
+    {
+      "path": "LICENSE",
+      "git_blob_sha1": "8f31ff82519eb4e23f554f8960a6119d39eee137",
+      "size": 1066,
+      "role": "license",
+      "url": "https://raw.githubusercontent.com/ulab-uiuc/AgentProtocols/6349eb97f0ca83db9cbfd44dea0bbdbb3ea9d37f/LICENSE"
+    },
+    {
+      "path": "README.md",
+      "git_blob_sha1": "36ca17ead8c0def144e74c8166d7533ee79cc8be",
+      "size": 12765,
+      "role": "doc",
+      "url": "https://raw.githubusercontent.com/ulab-uiuc/AgentProtocols/6349eb97f0ca83db9cbfd44dea0bbdbb3ea9d37f/README.md"
+    },
+    {
+      "path": "scenarios/streaming_queue/core/network_base.py",
+      "git_blob_sha1": "fc37c3d19571a3b373a8339f37e4b83b5391c247",
+      "size": 8105,
+      "role": "code",
+      "url": "https://raw.githubusercontent.com/ulab-uiuc/AgentProtocols/6349eb97f0ca83db9cbfd44dea0bbdbb3ea9d37f/scenarios/streaming_queue/core/network_base.py"
+    },
+    {
+      "path": "scenarios/streaming_queue/core/performance_metrics.py",
+      "git_blob_sha1": "4ea23ac845e98bedc3564a7083612840ef4c702b",
+      "size": 12167,
+      "role": "validator",
+      "url": "https://raw.githubusercontent.com/ulab-uiuc/AgentProtocols/6349eb97f0ca83db9cbfd44dea0bbdbb3ea9d37f/scenarios/streaming_queue/core/performance_metrics.py"
+    },
+    {
+      "path": "scenarios/streaming_queue/core/qa_coordinator_base.py",
+      "git_blob_sha1": "79bb3103ea47421f557828d496e61c3968e92f72",
+      "size": 17050,
+      "role": "code",
+      "url": "https://raw.githubusercontent.com/ulab-uiuc/AgentProtocols/6349eb97f0ca83db9cbfd44dea0bbdbb3ea9d37f/scenarios/streaming_queue/core/qa_coordinator_base.py"
+    },
+    {
+      "path": "scenarios/streaming_queue/core/qa_worker_base.py",
+      "git_blob_sha1": "98070a668366d0d3014a4d04676349c39524f964",
+      "size": 5119,
+      "role": "code",
+      "url": "https://raw.githubusercontent.com/ulab-uiuc/AgentProtocols/6349eb97f0ca83db9cbfd44dea0bbdbb3ea9d37f/scenarios/streaming_queue/core/qa_worker_base.py"
+    },
+    {
+      "path": "scenarios/streaming_queue/config/a2a.yaml",
+      "git_blob_sha1": "0858898ab56e0122b2690a7d0c0e4ffa9aaf10a0",
+      "size": 642,
+      "role": "config",
+      "url": "https://raw.githubusercontent.com/ulab-uiuc/AgentProtocols/6349eb97f0ca83db9cbfd44dea0bbdbb3ea9d37f/scenarios/streaming_queue/config/a2a.yaml"
+    },
+    {
+      "path": "scenarios/streaming_queue/config/acp.yaml",
+      "git_blob_sha1": "ebec09dddb5731d4b04c31ee0067af913f8155d4",
+      "size": 619,
+      "role": "config",
+      "url": "https://raw.githubusercontent.com/ulab-uiuc/AgentProtocols/6349eb97f0ca83db9cbfd44dea0bbdbb3ea9d37f/scenarios/streaming_queue/config/acp.yaml"
+    },
+    {
+      "path": "scenarios/streaming_queue/config/agora.yaml",
+      "git_blob_sha1": "dd3ea8f1e949bbc4810ed5eec0b08e03f9eb4093",
+      "size": 621,
+      "role": "config",
+      "url": "https://raw.githubusercontent.com/ulab-uiuc/AgentProtocols/6349eb97f0ca83db9cbfd44dea0bbdbb3ea9d37f/scenarios/streaming_queue/config/agora.yaml"
+    },
+    {
+      "path": "scenarios/streaming_queue/config/anp.yaml",
+      "git_blob_sha1": "16de36990635f53a56736816e3db27ed1d020efc",
+      "size": 709,
+      "role": "config",
+      "url": "https://raw.githubusercontent.com/ulab-uiuc/AgentProtocols/6349eb97f0ca83db9cbfd44dea0bbdbb3ea9d37f/scenarios/streaming_queue/config/anp.yaml"
+    },
+    {
+      "path": "scenarios/streaming_queue/config/meta.yaml",
+      "git_blob_sha1": "9992987fba346367a2707667d7bbf951e2d56fe8",
+      "size": 619,
+      "role": "config",
+      "url": "https://raw.githubusercontent.com/ulab-uiuc/AgentProtocols/6349eb97f0ca83db9cbfd44dea0bbdbb3ea9d37f/scenarios/streaming_queue/config/meta.yaml"
+    },
+    {
+      "path": "scenarios/streaming_queue/runner/runner_base.py",
+      "git_blob_sha1": "4707333060eb1d4a5d9a8bb0be99e94b55e06656",
+      "size": 9028,
+      "role": "code",
+      "url": "https://raw.githubusercontent.com/ulab-uiuc/AgentProtocols/6349eb97f0ca83db9cbfd44dea0bbdbb3ea9d37f/scenarios/streaming_queue/runner/runner_base.py"
+    },
+    {
+      "path": "scenarios/streaming_queue/data/top1000_simplified.jsonl",
+      "git_blob_sha1": "9936ffaba6f297b0e52dfb0973b82df88dc23b01",
+      "size": 55388,
+      "role": "workload",
+      "url": "https://raw.githubusercontent.com/ulab-uiuc/AgentProtocols/6349eb97f0ca83db9cbfd44dea0bbdbb3ea9d37f/scenarios/streaming_queue/data/top1000_simplified.jsonl"
+    },
+    {
+      "path": "scenarios/streaming_queue/data/top1000.jsonl",
+      "git_blob_sha1": "a58bb573a0a1721b44e4a77d76cc1024c8a3851d",
+      "size": 763652,
+      "role": "workload",
+      "url": "https://raw.githubusercontent.com/ulab-uiuc/AgentProtocols/6349eb97f0ca83db9cbfd44dea0bbdbb3ea9d37f/scenarios/streaming_queue/data/top1000.jsonl"
+    },
+    {
+      "path": "scenarios/fail_storm_recovery/core/answer_validator.py",
+      "git_blob_sha1": "85213b29473c7bb98f700c055820d2d407df9e4c",
+      "size": 17061,
+      "role": "validator",
+      "url": "https://raw.githubusercontent.com/ulab-uiuc/AgentProtocols/6349eb97f0ca83db9cbfd44dea0bbdbb3ea9d37f/scenarios/fail_storm_recovery/core/answer_validator.py"
+    },
+    {
+      "path": "scenarios/fail_storm_recovery/core/failstorm_metrics.py",
+      "git_blob_sha1": "b2c6b673fdd9b75899b1988c837dc5236749eb5f",
+      "size": 29268,
+      "role": "validator",
+      "url": "https://raw.githubusercontent.com/ulab-uiuc/AgentProtocols/6349eb97f0ca83db9cbfd44dea0bbdbb3ea9d37f/scenarios/fail_storm_recovery/core/failstorm_metrics.py"
+    },
+    {
+      "path": "scenarios/fail_storm_recovery/core/network_base.py",
+      "git_blob_sha1": "98d9257e922b5822f3ded7db7c86ea66e7430871",
+      "size": 18496,
+      "role": "code",
+      "url": "https://raw.githubusercontent.com/ulab-uiuc/AgentProtocols/6349eb97f0ca83db9cbfd44dea0bbdbb3ea9d37f/scenarios/fail_storm_recovery/core/network_base.py"
+    },
+    {
+      "path": "scenarios/fail_storm_recovery/core/result_manager.py",
+      "git_blob_sha1": "703444be7919da08cb8501d1c96e45ba69d36f31",
+      "size": 11964,
+      "role": "code",
+      "url": "https://raw.githubusercontent.com/ulab-uiuc/AgentProtocols/6349eb97f0ca83db9cbfd44dea0bbdbb3ea9d37f/scenarios/fail_storm_recovery/core/result_manager.py"
+    },
+    {
+      "path": "scenarios/fail_storm_recovery/core/simple_base_agent.py",
+      "git_blob_sha1": "b214a9c3ebd4f98da59e6a49909b3639a56ed1b3",
+      "size": 8107,
+      "role": "code",
+      "url": "https://raw.githubusercontent.com/ulab-uiuc/AgentProtocols/6349eb97f0ca83db9cbfd44dea0bbdbb3ea9d37f/scenarios/fail_storm_recovery/core/simple_base_agent.py"
+    },
+    {
+      "path": "scenarios/fail_storm_recovery/configs/config_a2a.yaml",
+      "git_blob_sha1": "0a41461ac915d05797f5cea8130df25a980cc66d",
+      "size": 1766,
+      "role": "config",
+      "url": "https://raw.githubusercontent.com/ulab-uiuc/AgentProtocols/6349eb97f0ca83db9cbfd44dea0bbdbb3ea9d37f/scenarios/fail_storm_recovery/configs/config_a2a.yaml"
+    },
+    {
+      "path": "scenarios/fail_storm_recovery/configs/config_acp.yaml",
+      "git_blob_sha1": "e38e586b9ec2ef779eae689f2648972c312a6ead",
+      "size": 1541,
+      "role": "config",
+      "url": "https://raw.githubusercontent.com/ulab-uiuc/AgentProtocols/6349eb97f0ca83db9cbfd44dea0bbdbb3ea9d37f/scenarios/fail_storm_recovery/configs/config_acp.yaml"
+    },
+    {
+      "path": "scenarios/fail_storm_recovery/configs/config_agora.yaml",
+      "git_blob_sha1": "64b476022ac6a9f21b5c3c7b2e18d52a97b1b72b",
+      "size": 1497,
+      "role": "config",
+      "url": "https://raw.githubusercontent.com/ulab-uiuc/AgentProtocols/6349eb97f0ca83db9cbfd44dea0bbdbb3ea9d37f/scenarios/fail_storm_recovery/configs/config_agora.yaml"
+    },
+    {
+      "path": "scenarios/fail_storm_recovery/configs/config_anp.yaml",
+      "git_blob_sha1": "db8d0c1b932d9c9ad19d71a4e74beb1c61482152",
+      "size": 1633,
+      "role": "config",
+      "url": "https://raw.githubusercontent.com/ulab-uiuc/AgentProtocols/6349eb97f0ca83db9cbfd44dea0bbdbb3ea9d37f/scenarios/fail_storm_recovery/configs/config_anp.yaml"
+    },
+    {
+      "path": "scenarios/fail_storm_recovery/configs/config_meta.yaml",
+      "git_blob_sha1": "8f7db43e8c9b99c43160c77a6c4396eeb6dc1704",
+      "size": 2011,
+      "role": "config",
+      "url": "https://raw.githubusercontent.com/ulab-uiuc/AgentProtocols/6349eb97f0ca83db9cbfd44dea0bbdbb3ea9d37f/scenarios/fail_storm_recovery/configs/config_meta.yaml"
+    },
+    {
+      "path": "scenarios/fail_storm_recovery/runners/fail_storm_runner.py",
+      "git_blob_sha1": "9f97140f3d8f1de1861e833246a8b1ecebe58472",
+      "size": 56498,
+      "role": "code",
+      "url": "https://raw.githubusercontent.com/ulab-uiuc/AgentProtocols/6349eb97f0ca83db9cbfd44dea0bbdbb3ea9d37f/scenarios/fail_storm_recovery/runners/fail_storm_runner.py"
+    },
+    {
+      "path": "scenarios/fail_storm_recovery/data/shards/shard0.jsonl",
+      "git_blob_sha1": "4f77366a46370fb782c625a312a20353ae3d82e3",
+      "size": 533503,
+      "role": "workload",
+      "url": "https://raw.githubusercontent.com/ulab-uiuc/AgentProtocols/6349eb97f0ca83db9cbfd44dea0bbdbb3ea9d37f/scenarios/fail_storm_recovery/data/shards/shard0.jsonl"
+    },
+    {
+      "path": "scenarios/fail_storm_recovery/data/shards/shard1.jsonl",
+      "git_blob_sha1": "351656235abb57cb158f20903711d937e06d3211",
+      "size": 541706,
+      "role": "workload",
+      "url": "https://raw.githubusercontent.com/ulab-uiuc/AgentProtocols/6349eb97f0ca83db9cbfd44dea0bbdbb3ea9d37f/scenarios/fail_storm_recovery/data/shards/shard1.jsonl"
+    },
+    {
+      "path": "scenarios/fail_storm_recovery/data/shards/shard2.jsonl",
+      "git_blob_sha1": "8030b311a1b83d770544978356141861b576cfe1",
+      "size": 539515,
+      "role": "workload",
+      "url": "https://raw.githubusercontent.com/ulab-uiuc/AgentProtocols/6349eb97f0ca83db9cbfd44dea0bbdbb3ea9d37f/scenarios/fail_storm_recovery/data/shards/shard2.jsonl"
+    },
+    {
+      "path": "scenarios/fail_storm_recovery/data/shards/shard3.jsonl",
+      "git_blob_sha1": "9688bb2fd36b57e0ca3c12f761b2b4145c73be56",
+      "size": 530944,
+      "role": "workload",
+      "url": "https://raw.githubusercontent.com/ulab-uiuc/AgentProtocols/6349eb97f0ca83db9cbfd44dea0bbdbb3ea9d37f/scenarios/fail_storm_recovery/data/shards/shard3.jsonl"
+    },
+    {
+      "path": "scenarios/fail_storm_recovery/data/shards/shard4.jsonl",
+      "git_blob_sha1": "8866ded62b6e7715adc91db93ca7e28743265a55",
+      "size": 535336,
+      "role": "workload",
+      "url": "https://raw.githubusercontent.com/ulab-uiuc/AgentProtocols/6349eb97f0ca83db9cbfd44dea0bbdbb3ea9d37f/scenarios/fail_storm_recovery/data/shards/shard4.jsonl"
+    },
+    {
+      "path": "scenarios/fail_storm_recovery/data/shards/shard5.jsonl",
+      "git_blob_sha1": "f9a2a369fb8b3dec9f7defbeca94e56e24b52f64",
+      "size": 536355,
+      "role": "workload",
+      "url": "https://raw.githubusercontent.com/ulab-uiuc/AgentProtocols/6349eb97f0ca83db9cbfd44dea0bbdbb3ea9d37f/scenarios/fail_storm_recovery/data/shards/shard5.jsonl"
+    },
+    {
+      "path": "scenarios/fail_storm_recovery/data/shards/shard6.jsonl",
+      "git_blob_sha1": "a7fe72e0303c5f300b97d72269ff730c7c39197a",
+      "size": 538915,
+      "role": "workload",
+      "url": "https://raw.githubusercontent.com/ulab-uiuc/AgentProtocols/6349eb97f0ca83db9cbfd44dea0bbdbb3ea9d37f/scenarios/fail_storm_recovery/data/shards/shard6.jsonl"
+    },
+    {
+      "path": "scenarios/fail_storm_recovery/data/shards/shard7.jsonl",
+      "git_blob_sha1": "279ebfdac2ea74ed781d6882f859077e7f99b1da",
+      "size": 533018,
+      "role": "workload",
+      "url": "https://raw.githubusercontent.com/ulab-uiuc/AgentProtocols/6349eb97f0ca83db9cbfd44dea0bbdbb3ea9d37f/scenarios/fail_storm_recovery/data/shards/shard7.jsonl"
+    }
+  ]
+}

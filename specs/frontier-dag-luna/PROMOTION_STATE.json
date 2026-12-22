@@ -1,0 +1,116 @@
+{
+  "milestone": "M10 — freeze, entrega, rollback e atualização da dissertação",
+  "generated_at": "2026-12-08",
+  "promotion_state": "BLOCKED_WITH_IMPLEMENTATION",
+  "ready_for_author_review": false,
+  "reason": "gates nao verdes: 0 FAIL e 2 BLOCKED — G19 (a comparacao cloud existe e os tres bracos completam 8/8 no piloto 4, mas ha ressalvas de comparabilidade: teto de tokens por no 526 x 512 e montagem de prompt diferente; e nao e campanha confirmatoria) e G20 (aprovacao do orientador e margens TOST). G24 PASSOU no Linux em 2026-12-09 (WS_TEST_FAIL=0 e WS_TEST_ENV_BLOCKED=0)",
+  "gates_summary": {
+    "source": "specs/frontier-dag-luna/CLOUD_MIGRATION_GATES.json",
+    "pass": 22,
+    "fail": 0,
+    "blocked": 2
+  },
+  "delivered": [
+    "correcao da admissao do workflow no braco DDS: a semente (pedido v2 + diretiva de tier + intencao + decisao) e republicada DENTRO do laco principal, a cada 200 ms, ate o journal registrar a chamada ao planner; teste seed_republish.rs (espaco v1 que descarta as primeiras escritas) com controle negativo verificado; 5/5 completas na VM (evidence/DDS_ADMISSION_FIX.md)",
+    "piloto cloud 4 (2026-12-09, dominio 104, 8 runs + 2 warmup por braco): os TRES bracos completam 8/8 — LangGraph 20,49 s (DP 15,14), MAF 15,36 s (DP 1,56), DDS 17,97 s (DP 2,73); 30 inferencias do agente com 0 falhas e custo real; gasto medido US$ 0,050 (evidence/CLOUD_PILOT4_SUMMARY.md)",
+    "caminho ativo cloud-only: openrouter (catalogo, budget, SSE, erros tipados) + luna-planner v2 + frontier-runtime (luna-run) + agent --engine cloud",
+    "engine: recovery por plano persistido, revisao de estado duravel, artefatos + input_refs, conversao checada, teto de prompt, plan_only com zero Tasks, planner_calls com reserva, telemetria de estado",
+    "W4 parcial: Workflow.PlanMeta publicado e consumidor de Workflow.Approval",
+    "M0: M0_INVENTORY.md + ADR-09 + CLOUD_ONLY_FREEZE.json",
+    "M5: POLICY_COST_SECURITY_GATES.md + gates de anexos, dupla chave de opt-in e teto do catalogo",
+    "M6: provider OpenRouter dos baselines + BASELINE_CLOUD_PARITY.md + evidence/workflow_fixture.json + paridade offline executada nos tres bracos (LangGraph x MAF byte-identicos; braco DDS com o mesmo modelo e artefatos completos; diferenca estrutural de montagem de prompt registrada em evidence/PARITY_CROSS_ARM.json)",
+    "M7: BENCHMARK_CLOUD_PROTOCOL.md + EXPERIMENTAL_AMENDMENT.md v1 (proposta) + tools/budget_dry_run.py",
+    "M8: OBSERVABILITY_COVERAGE.md + telemetria de inferencia e do planner + evidence/OBSERVABILITY_TRACE_EXAMPLE.jsonl",
+    "M9: CLOUD_MIGRATION_GATES.json + smoke DDS com OpenRouter mockado + job rust no CI",
+    "M10: README_CLOUD_ONLY.md + este arquivo + TESE_SECAO_CLOUD_ONLY.md (rascunho; o .tex nao foi alterado)",
+    "correcao do artefato do engine: assemble_task_output concatena TODOS os chunks de TaskOutput (antes so os is_final, o que truncava toda resposta em streaming ao ultimo delta), com dedup/ordenacao/contiguidade e falha tipada apos 20 ticks sem stream completo; 5 testes unitarios + 2 de integracao (frontier-runtime/tests/output_assembly.rs) e braco DDS reexecutado na VM (notes.md I.11)",
+    "residuais de codigo fechados (2026-12-09): lock de instancia do journal por File::try_lock (piso do workspace 1.85 -> 1.89; o teste que falhava no Windows passa), --provider-constraint derivado do --engine com contradicao fail-closed, e frontier-openai fora do build padrao (feature research-openai em luna-planner; G03 reexecutado com a terceira configuracao)",
+    "braco DDS do driver no caminho ativo: baselines/systems/dds_active.py + --dds-mode active (luna-run + agent --engine cloud externo, leitura do journal), validado na VM contra o mock em seq/forkjoin/serial; 6 testes offline",
+    "coletor de telemetria do agente: `agent --telemetry-jsonl` (uma linha por inferencia, allowlist sem chave/prompt/conteudo) + correlacao no driver (`--dds-agent-telemetry`) com tokens, custo, generation id, TTFT e ITL por no e total por workflow; validado na VM (3 nos, 33/21 tokens, 1500 microusd)",
+    "ensaio offline dos TRES bracos de campanha (langgraph + maf + dds ativo) contra o mock deterministico: comando validado ponta a ponta, com tokens e custo por chamada; evidencia em evidence/THREE_ARM_DRY_RUN_*",
+    "gate de testes do workspace INTEIRO por crate (tools/ws_test.sh + ws_test.ps1): 247 blocos verdes no host Windows; corrigidos det-responder (teste nao portavel), control-panel (comando dummy), context-store (signal::unix) e studio-node (permissoes em teste + DEFEITO REAL de rollback do journal no Windows, com o erro do truncate engolido)",
+    "mcp-gateway compila no Windows com stub fail-closed: rustix so em cfg(unix); sandbox e FileClaimStore nao-Unix recusam com ToolError/ClaimError::Unsupported (codigo UNSUPPORTED) em vez de executar sem contencao; 7 alvos de teste Unix-only gateados"
+  ],
+  "backlog_prioritized": [
+    {
+      "priority": "P1",
+      "item": "O-4b: refeito o A/B historico (5 runs por braco) na campanha confirmatoria de falha",
+      "blocks": ["EXP4 confirmatorio"]
+    },
+    {
+      "priority": "P0",
+      "item": "G19 (piloto cloud 2026-12-09): o braco DDS nao completa com respostas reais de 121-474 chunks — TaskOutput KeepLast(64) e cache do leitor MAX_CHUNKS_PER_KEY=256; a montagem de artefato falha o no de forma tipada e o luna-run da timeout. Decidir: aumentar os tetos (mudanca de contrato/QoS), coalescer chunks no agente ou acumular no runtime a partir do stream",
+      "blocks": ["G19", "campanha cloud"]
+    },
+    {
+      "priority": "P1",
+      "item": "G19: alinhar max_tokens entre os bracos (Python 512 x DDS 4096) e corrigir o laco de stream do cliente Rust para consumir o usage final (hoje tokens 0 e custo desconhecido no braco DDS)",
+      "blocks": ["G19"]
+    },
+    {
+      "priority": "P1",
+      "item": "G19: tratar content nulo no provider Python (3 de 16 execucoes medidas falharam com 'content nao e string') e reexecutar o piloto apos as correcoes",
+      "blocks": ["G19"]
+    },
+    {
+      "priority": "P0",
+      "item": "VM .62 com o disco 100% cheio (48 G, 0 livre): 11 G de alvo de build, 7,2 G de modelos, 4,2 G do repo sincronizado, 3,6 G de /var/log. Builds falham com 'failed to create directory .fingerprint'. Liberar espaco (cargo clean no alvo, journalctl --vacuum-size=500M, modelos antigos) antes da campanha — nada foi apagado pelo agente",
+      "blocks": ["builds e gates na VM", "campanha"]
+    },
+    {
+      "priority": "P0",
+      "item": "Aprovacao formal da emenda experimental pelo orientador (o autor liberou a coleta cloud em 2026-12-09 e os pilotos 1-4 foram executados; nenhuma coleta CONFIRMATORIA antes da aprovacao)",
+      "blocks": ["toda a campanha cloud"]
+    },
+    {
+      "priority": "P1",
+      "item": "Margens cloud pre-registradas para TOST nos modos B/C + metrica de qualidade",
+      "blocks": ["analise dos modos B/C"]
+    },
+    {
+      "priority": "P1",
+      "item": "Comparacao CLOUD executada no piloto 4 (2026-12-09): os tres bracos completam 8/8, com custo e tokens por chamada. Para fechar o G19 faltam: (a) teto de tokens por no explicito na politica (hoje o compilador deriva 526 do agregado, contra 512 por chamada nos bracos Python); (b) a campanha confirmatoria com repeticao independente",
+      "blocks": ["G19"]
+    },
+    {
+      "priority": "P2",
+      "item": "TaskOutput e KeepLast(64) + TransientLocal: streams com mais de 64 chunks podem falhar tipado se o reader atrasar (nunca truncar); mitigacao: acumular do stream em vez de ler o cache no DONE",
+      "blocks": []
+    },
+    {
+      "priority": "P2",
+      "item": "Custo por workflow DENTRO do engine: o journal nao carrega tokens/custo da inferencia; hoje o total por workflow sai da telemetria do agente no driver (--dds-agent-telemetry). Agregar no engine exige campo de custo no contrato — decisao",
+      "blocks": ["paridade de campanha"]
+    },
+    {
+      "priority": "P2",
+      "item": "G23 PASS: o rust.yml rodou verde no GitHub Actions (f06de83, 1f67ffd). Pendencia: o security.yml (cargo-audit/cargo-deny com --workspace --all-features) falha em todos os runs — ajustar o ci.yml do Gitea e o cargo-audit",
+      "blocks": []
+    },
+    {
+      "priority": "P2",
+      "item": "Aplicar o rascunho de secao da tese (TESE_SECAO_CLOUD_ONLY.md) ao .tex pelo autor",
+      "blocks": []
+    },
+    {
+      "priority": "P2",
+      "item": "G24 (higiene do workspace, fora do caminho ativo): orchestrator-studio e studio-ssh nao compilam no Windows por aws-lc-sys (NASM ausente) — instalar NASM ou trocar o backend criptografico. O mcp-gateway ja tem stub fail-closed no Windows (rustix so em cfg(unix))",
+      "blocks": []
+    },
+    {
+      "priority": "P2",
+      "item": "G24 PASS no Linux (VM .63, 2026-12-09): 46 secoes, 301 blocos 'test result: ok', WS_TEST_FAIL=0 e WS_TEST_ENV_BLOCKED=0, com libssl-dev instalado na VM. No Windows restam 3 bloqueios por aws-lc-sys/NASM (orchestrator-studio default/dds e studio-ssh) — decisao do autor, fora do caminho ativo",
+      "blocks": []
+    },
+    {
+      "priority": "P3",
+      "item": "ITL por chunk, agregacao de custo por workflow, auditoria dos campos t_* da Task",
+      "blocks": []
+    }
+  ],
+  "manual_pending": [
+    "remover src/rust/crates/frontier-runtime/tests/frontier_path.rs.append",
+    "rotacionar a chave OpenRouter que apareceu no chat"
+  ],
+  "destructive_actions": "nenhuma: nada apagado, movido ou regravado. Commits e push apenas na branch candidate/cloud-only-2026-12 (f06de83..2eb2060); nenhuma tag, nenhum merge em main, nenhum force-push"
+}

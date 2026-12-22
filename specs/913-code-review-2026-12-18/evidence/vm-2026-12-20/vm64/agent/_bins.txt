@@ -1,0 +1,16 @@
+/home/agent/tese-review-2026-12-20/target-vg/debug/agent
+/home/agent/tese-review-2026-12-20/target-vg/debug/deps/cloud_e2e-735160950b8e85e6
+/home/agent/tese-review-2026-12-20/target-vg/debug/deps/o4b_observer-5c2224554e6b243d
+/home/agent/tese-review-2026-12-20/target-vg/debug/deps/output_ghost_final-14cf72c38670aa75
+/home/agent/tese-review-2026-12-20/target-vg/debug/deps/adaptive_boot-02bfd26adb06b04f
+/home/agent/tese-review-2026-12-20/target-vg/debug/deps/engine_dds-e7a1b646ef8b4fba
+/home/agent/tese-review-2026-12-20/target-vg/debug/deps/engine-bf93d2ce1a065706
+/home/agent/tese-review-2026-12-20/target-vg/debug/deps/agent-4f13a77017992006
+/home/agent/tese-review-2026-12-20/target-vg/debug/deps/shutdown-a6cb243a3b570705
+/home/agent/tese-review-2026-12-20/target-vg/debug/deps/coalesce_dds-7aba11c2b26cafad
+/home/agent/tese-review-2026-12-20/target-vg/debug/deps/engine_overhead-68a222f99a2567cb
+/home/agent/tese-review-2026-12-20/target-vg/debug/deps/o4b_process-fd918acf1ef01514
+/home/agent/tese-review-2026-12-20/target-vg/debug/deps/agent_e2e-a49ac6c1119d8a39
+/home/agent/tese-review-2026-12-20/target-vg/debug/deps/writer_reuse-e056fb2476762ee8
+/home/agent/tese-review-2026-12-20/target-vg/debug/deps/adaptive_barrier-5c2e4207b3b92a2c
+/home/agent/tese-review-2026-12-20/target-vg/debug/deps/agent-861d06a3fea2ad23

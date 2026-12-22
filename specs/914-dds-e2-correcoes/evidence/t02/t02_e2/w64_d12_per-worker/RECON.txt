@@ -1,0 +1,3 @@
+== w64_d12_per-worker: 2228 registros = 2228 ok + 0 com falha
+   IDs distintos: 2228; amostras_status (contador do bench): veja summary.txt; IDs com falha distintos: 0
+   primeiros IDs com falha (tempos desde a 1ª linha do log do bench):

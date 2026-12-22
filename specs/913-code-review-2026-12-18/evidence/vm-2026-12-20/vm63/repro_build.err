@@ -1,0 +1,17 @@
+   Compiling tsan_repro v0.0.0 (/home/agent/tese-review-2026-12-20/tsan-repro)
+warning: function `gato` is never used
+ --> src/lib.rs:7:4
+  |
+7 | fn gato() -> Command {
+  |    ^^^^
+  |
+  = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: function `ida_e_volta` is never used
+  --> src/lib.rs:16:10
+   |
+16 | async fn ida_e_volta(child: &mut tokio::process::Child) -> String {
+   |          ^^^^^^^^^^^
+
+warning: `tsan_repro` (lib) generated 2 warnings
+    Finished `test` profile [unoptimized + partial debuginfo] target(s) in 3.77s

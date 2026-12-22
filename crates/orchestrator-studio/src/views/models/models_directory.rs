@@ -8,7 +8,12 @@ pub(super) fn show_directory(ui: &mut egui::Ui, state: &mut ModelsState) {
         ui.vertical(|ui| {
             ui.label(caption(&format!(
                 "DIRETÓRIO DE MODELOS · {}",
-                fs_info(&state.dir).unwrap_or_else(|| String::from("—"))
+                // Do cache (sondado em segundo plano no máx. 1×/s).
+                state
+                    .fs
+                    .get(&state.dir)
+                    .0
+                    .unwrap_or_else(|| String::from("—"))
             )));
             let mut dir = state.dir.display().to_string();
             if ui

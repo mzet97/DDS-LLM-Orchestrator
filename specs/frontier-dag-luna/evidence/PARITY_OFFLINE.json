@@ -1,0 +1,151 @@
+{
+  "generated_at_utc": "2026-12-09T04:38:26.537493+00:00",
+  "purpose": "equivalencia funcional sobre respostas fixas (mock deterministico)",
+  "provider": "mock_openrouter (loopback, sem rede, sem gasto)",
+  "model": "z-ai/glm-5.3",
+  "workload": "seq_chain_v1",
+  "arms": [
+    "langgraph",
+    "maf"
+  ],
+  "comparison": {
+    "A": {
+      "langgraph": "RESPOSTA-DETERMINISTICA-5bc3dfa3ddc7aa96",
+      "maf": "RESPOSTA-DETERMINISTICA-5bc3dfa3ddc7aa96",
+      "identical": true
+    },
+    "B": {
+      "langgraph": "RESPOSTA-DETERMINISTICA-1afe429d6603205a",
+      "maf": "RESPOSTA-DETERMINISTICA-1afe429d6603205a",
+      "identical": true
+    },
+    "C": {
+      "langgraph": "RESPOSTA-DETERMINISTICA-4ad0cc932eb1abb7",
+      "maf": "RESPOSTA-DETERMINISTICA-4ad0cc932eb1abb7",
+      "identical": true
+    }
+  },
+  "identical": true,
+  "requests": {
+    "langgraph": [
+      {
+        "model": "z-ai/glm-5.3",
+        "stream": false,
+        "messages": [
+          {
+            "role": "system",
+            "content": "PROMPT_VERSION: seq_analyst_v1\nSYSTEM: Voce e o analista. Produza analise estruturada da ENTRADA em 3 bullets.\nRULES: Responda apenas a analise. Nao invente fatos alem da entrada.\n"
+          },
+          {
+            "role": "user",
+            "content": "ENTRADA: Texto de entrada fixo para a equivalencia funcional."
+          }
+        ],
+        "reply": "RESPOSTA-DETERMINISTICA-5bc3dfa3ddc7aa96"
+      },
+      {
+        "model": "z-ai/glm-5.3",
+        "stream": false,
+        "messages": [
+          {
+            "role": "system",
+            "content": "PROMPT_VERSION: seq_reviewer_v1\nSYSTEM: Voce e o revisor. Recebera ENTRADA e ANALISE. Produza revisao estruturada da analise em 3 bullets.\nRULES: Responda apenas a revisao. Nao invente fatos alem do recebido.\n"
+          },
+          {
+            "role": "user",
+            "content": "ENTRADA: Texto de entrada fixo para a equivalencia funcional."
+          },
+          {
+            "role": "user",
+            "content": "analysis: RESPOSTA-DETERMINISTICA-5bc3dfa3ddc7aa96"
+          }
+        ],
+        "reply": "RESPOSTA-DETERMINISTICA-1afe429d6603205a"
+      },
+      {
+        "model": "z-ai/glm-5.3",
+        "stream": false,
+        "messages": [
+          {
+            "role": "system",
+            "content": "PROMPT_VERSION: seq_consolidator_v1\nSYSTEM: Voce e o consolidador. Recebera ENTRADA, ANALISE e REVISAO. Produza a consolidacao final em 1 paragrafo.\nRULES: Responda apenas a consolidacao. Nao invente fatos alem do recebido.\n"
+          },
+          {
+            "role": "user",
+            "content": "ENTRADA: Texto de entrada fixo para a equivalencia funcional."
+          },
+          {
+            "role": "user",
+            "content": "analysis: RESPOSTA-DETERMINISTICA-5bc3dfa3ddc7aa96"
+          },
+          {
+            "role": "user",
+            "content": "review: RESPOSTA-DETERMINISTICA-1afe429d6603205a"
+          }
+        ],
+        "reply": "RESPOSTA-DETERMINISTICA-4ad0cc932eb1abb7"
+      }
+    ],
+    "maf": [
+      {
+        "model": "z-ai/glm-5.3",
+        "stream": false,
+        "messages": [
+          {
+            "role": "system",
+            "content": "PROMPT_VERSION: seq_analyst_v1\nSYSTEM: Voce e o analista. Produza analise estruturada da ENTRADA em 3 bullets.\nRULES: Responda apenas a analise. Nao invente fatos alem da entrada.\n"
+          },
+          {
+            "role": "user",
+            "content": "ENTRADA: Texto de entrada fixo para a equivalencia funcional."
+          }
+        ],
+        "reply": "RESPOSTA-DETERMINISTICA-5bc3dfa3ddc7aa96"
+      },
+      {
+        "model": "z-ai/glm-5.3",
+        "stream": false,
+        "messages": [
+          {
+            "role": "system",
+            "content": "PROMPT_VERSION: seq_reviewer_v1\nSYSTEM: Voce e o revisor. Recebera ENTRADA e ANALISE. Produza revisao estruturada da analise em 3 bullets.\nRULES: Responda apenas a revisao. Nao invente fatos alem do recebido.\n"
+          },
+          {
+            "role": "user",
+            "content": "ENTRADA: Texto de entrada fixo para a equivalencia funcional."
+          },
+          {
+            "role": "user",
+            "content": "analysis: RESPOSTA-DETERMINISTICA-5bc3dfa3ddc7aa96"
+          }
+        ],
+        "reply": "RESPOSTA-DETERMINISTICA-1afe429d6603205a"
+      },
+      {
+        "model": "z-ai/glm-5.3",
+        "stream": false,
+        "messages": [
+          {
+            "role": "system",
+            "content": "PROMPT_VERSION: seq_consolidator_v1\nSYSTEM: Voce e o consolidador. Recebera ENTRADA, ANALISE e REVISAO. Produza a consolidacao final em 1 paragrafo.\nRULES: Responda apenas a consolidacao. Nao invente fatos alem do recebido.\n"
+          },
+          {
+            "role": "user",
+            "content": "ENTRADA: Texto de entrada fixo para a equivalencia funcional."
+          },
+          {
+            "role": "user",
+            "content": "analysis: RESPOSTA-DETERMINISTICA-5bc3dfa3ddc7aa96"
+          },
+          {
+            "role": "user",
+            "content": "review: RESPOSTA-DETERMINISTICA-1afe429d6603205a"
+          }
+        ],
+        "reply": "RESPOSTA-DETERMINISTICA-4ad0cc932eb1abb7"
+      }
+    ]
+  },
+  "executed_on": "VM 192.168.1.62, venv /home/agent/tese-parity-venv (Python 3.12.3; langgraph 1.2.11, agent-framework 1.18.0, httpx 0.28.1)",
+  "dds_arm": "executar a parte contra o mesmo mock: luna-run --planner mock + agent --engine cloud --openrouter-base-url"
+}

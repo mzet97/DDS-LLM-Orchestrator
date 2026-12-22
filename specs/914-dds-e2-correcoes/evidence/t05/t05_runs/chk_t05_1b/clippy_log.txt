@@ -1,0 +1,25 @@
+    Checking h2 v0.4.16
+   Compiling dds-contract v0.1.0 (<R>/ws-dev/crates/dds-contract)
+    Checking tower v0.5.3
+    Checking openssl v0.10.81
+    Checking axum-core v0.4.5
+    Checking studio-core v0.1.0 (<R>/ws-dev/crates/studio-core)
+    Checking tower-http v0.6.11
+    Checking dds-dataspace v0.1.0 (<R>/ws-dev/crates/dds-dataspace)
+    Checking hyper v1.11.0
+    Checking native-tls v0.2.18
+    Checking tokio-native-tls v0.3.1
+    Checking hyper-util v0.1.20
+    Checking policy-engine v0.1.0 (<R>/ws-dev/crates/policy-engine)
+    Checking workflow-engine v0.1.0 (<R>/ws-dev/crates/workflow-engine)
+    Checking hyper-tls v0.6.0
+    Checking hyper-rustls v0.27.9
+    Checking axum v0.7.9
+    Checking reqwest v0.12.28
+    Checking openrouter v0.1.0 (<R>/ws-dev/crates/openrouter)
+    Checking client v0.1.0 (<R>/ws-dev/crates/client)
+    Checking llm-gateway v0.1.0 (<R>/ws-dev/crates/llm-gateway)
+    Checking agent v0.1.0 (<R>/ws-dev/crates/agent)
+    Checking orchestrator v0.1.0 (<R>/ws-dev/crates/orchestrator)
+    Checking studio-node v0.1.0 (<R>/ws-dev/crates/studio-node)
+    Finished `dev` profile [unoptimized] target(s) in 29.47s

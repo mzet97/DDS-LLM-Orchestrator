@@ -1,0 +1,11 @@
+   Compiling dds-contract v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/dds-contract)
+   Compiling dds-dataspace v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/dds-dataspace)
+    Finished `test` profile [unoptimized] target(s) in 9.90s
+     Running tests/cache_admission_dds.rs (<HOME>/dds-e2-2026-12-21/target/chk/debug/deps/cache_admission_dds-c01fbf9874eb8bda)
+
+running 2 tests
+test stream_entrega_fluxo_continuo_de_5000_ids_sem_recusa ... ok
+test tentativa_nova_de_terminal_sob_pressao_fica_ativa ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 22.02s
+

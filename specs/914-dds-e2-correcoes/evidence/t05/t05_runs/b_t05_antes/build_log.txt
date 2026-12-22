@@ -1,0 +1,24 @@
+   Compiling futures-channel v0.3.34
+   Compiling tokio v1.54.2
+   Compiling log v0.4.33
+   Compiling dds-contract v0.1.0 (<R>/ws-dev/crates/dds-contract)
+   Compiling sync_wrapper v1.0.2
+   Compiling serde_urlencoded v0.7.1
+   Compiling studio-core v0.1.0 (<R>/ws-dev/crates/studio-core)
+   Compiling tinytemplate v1.2.1
+   Compiling tracing v0.1.44
+   Compiling futures-util v0.3.34
+   Compiling criterion v0.5.1
+   Compiling orch-common v0.1.0 (<R>/ws-dev/crates/orch-common)
+   Compiling futures-executor v0.3.34
+   Compiling axum-core v0.4.5
+   Compiling futures v0.3.34
+   Compiling cyclonedds v3.1.2
+   Compiling hyper v1.11.0
+   Compiling tower v0.5.3
+   Compiling hyper-util v0.1.20
+   Compiling axum v0.7.9
+   Compiling dds-dataspace v0.1.0 (<R>/ws-dev/crates/dds-dataspace)
+   Compiling studio-node v0.1.0 (<R>/ws-dev/crates/studio-node)
+    Finished `dev` profile [unoptimized] target(s) in 23.18s
+BUILD debug rc=0 em 23 s

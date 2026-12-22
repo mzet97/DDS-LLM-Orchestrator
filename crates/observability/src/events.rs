@@ -37,6 +37,13 @@ pub enum EventType {
     /// `QoS.Discovery` emitida pelo coletor no sink (REQ/T-820-04).
     QosDiscovery = 42,
     Error = 50,
+    /// Extensões Cloud-Native / Intelligence Plane (Fase 4 — códigos ≥ 60).
+    PlannerProposed = 60,
+    PlannerRejected = 61,
+    LlmGatewayDispatched = 62,
+    LlmGatewayCompleted = 63,
+    LlmGatewayFailed = 64,
+    LlmFailoverTriggered = 65,
 }
 
 impl EventType {
@@ -60,6 +67,12 @@ impl EventType {
             Self::QosMetric => "QOS_METRIC",
             Self::QosDiscovery => "QOS_DISCOVERY",
             Self::Error => "ERROR",
+            Self::PlannerProposed => "PLANNER_PROPOSED",
+            Self::PlannerRejected => "PLANNER_REJECTED",
+            Self::LlmGatewayDispatched => "LLM_GATEWAY_DISPATCHED",
+            Self::LlmGatewayCompleted => "LLM_GATEWAY_COMPLETED",
+            Self::LlmGatewayFailed => "LLM_GATEWAY_FAILED",
+            Self::LlmFailoverTriggered => "LLM_FAILOVER_TRIGGERED",
         }
     }
 
@@ -83,6 +96,12 @@ impl EventType {
             "QOS_METRIC" => Self::QosMetric,
             "QOS_DISCOVERY" => Self::QosDiscovery,
             "ERROR" => Self::Error,
+            "PLANNER_PROPOSED" => Self::PlannerProposed,
+            "PLANNER_REJECTED" => Self::PlannerRejected,
+            "LLM_GATEWAY_DISPATCHED" => Self::LlmGatewayDispatched,
+            "LLM_GATEWAY_COMPLETED" => Self::LlmGatewayCompleted,
+            "LLM_GATEWAY_FAILED" => Self::LlmGatewayFailed,
+            "LLM_FAILOVER_TRIGGERED" => Self::LlmFailoverTriggered,
             _ => return None,
         })
     }

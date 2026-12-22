@@ -1,0 +1,84 @@
+HEAD f3893fb; rustc rustc 1.95.0 (59807616e 2026-04-14); nproc 8;                               Intel(R) Xeon(R) CPU E5-2680 v4 @ 2.40GHz
+BUILD debug (dds-bench e agent, features dds) RC=0/0 (104 s) alvo=746M
+== P1-13: modos do stream de status (dominio 96)
+RUN p1_13_w64_perworker_r1: dds-bench RC=0 em 41 s; CPU do dds-bench=29.47 s
+    bench: submetidas=2112 ok=2075 erros=0 timeouts=37 amostras_status=1183981 em 40.2s concurrency=[64] → /home/agent/tese-review-2026-12-20/logs/exp/p1_13_w64_perworker_r1/e2_nfcm_s7_68dad03f.jsonl
+
+RUN p1_13_w64_shared_r1: dds-bench RC=0 em 40 s; CPU do dds-bench=4.44 s
+    bench: submetidas=2112 ok=2048 erros=0 timeouts=64 amostras_status=26624 em 40.0s concurrency=[64] → /home/agent/tese-review-2026-12-20/logs/exp/p1_13_w64_shared_r1/e2_nfcm_s7_17205cc4.jsonl
+
+RUN p1_13_w16_perworker_r1: dds-bench RC=0 em 15 s; CPU do dds-bench=4.19 s
+    bench: submetidas=752 ok=752 erros=0 timeouts=0 amostras_status=82787 em 14.6s concurrency=[16] → /home/agent/tese-review-2026-12-20/logs/exp/p1_13_w16_perworker_r1/e2_nfcm_s7_b4425910.jsonl
+
+RUN p1_13_w16_shared_r1: dds-bench RC=0 em 15 s; CPU do dds-bench=1.76 s
+    bench: submetidas=752 ok=752 erros=0 timeouts=0 amostras_status=8192 em 14.6s concurrency=[16] → /home/agent/tese-review-2026-12-20/logs/exp/p1_13_w16_shared_r1/e2_nfcm_s7_8a967baf.jsonl
+
+RUN p1_13_w64_perworker_r2: dds-bench RC=0 em 40 s; CPU do dds-bench=26.72 s
+    bench: submetidas=2112 ok=2048 erros=0 timeouts=64 amostras_status=1179621 em 40.2s concurrency=[64] → /home/agent/tese-review-2026-12-20/logs/exp/p1_13_w64_perworker_r2/e2_nfcm_s7_b61030fd.jsonl
+
+RUN p1_13_w64_shared_r2: dds-bench RC=0 em 41 s; CPU do dds-bench=4.66 s
+    bench: submetidas=2112 ok=2048 erros=0 timeouts=64 amostras_status=26626 em 40.0s concurrency=[64] → /home/agent/tese-review-2026-12-20/logs/exp/p1_13_w64_shared_r2/e2_nfcm_s7_bf01b76a.jsonl
+
+RUN p1_13_w16_perworker_r2: dds-bench RC=0 em 14 s; CPU do dds-bench=4.04 s
+    bench: submetidas=752 ok=752 erros=0 timeouts=0 amostras_status=82727 em 14.6s concurrency=[16] → /home/agent/tese-review-2026-12-20/logs/exp/p1_13_w16_perworker_r2/e2_nfcm_s7_3d0a1c5e.jsonl
+
+RUN p1_13_w16_shared_r2: dds-bench RC=0 em 15 s; CPU do dds-bench=1.92 s
+    bench: submetidas=752 ok=752 erros=0 timeouts=0 amostras_status=8192 em 14.6s concurrency=[16] → /home/agent/tese-review-2026-12-20/logs/exp/p1_13_w16_shared_r2/e2_nfcm_s7_21dc2a23.jsonl
+
+== P1-10: ack do final em 1 ms, 128 workers (dominio 97)
+RUN p1_10_pulo_on_r1: dds-bench RC=0 em 36 s; CPU do dds-bench=3.99 s
+    bench: submetidas=2176 ok=2046 erros=2 timeouts=128 amostras_status=26624 em 35.1s concurrency=[128] → /home/agent/tese-review-2026-12-20/logs/exp/p1_10_pulo_on_r1/e2_nfcm_s7_15763d37.jsonl
+
+RUN p1_10_pulo_off_r1: dds-bench RC=0 em 35 s; CPU do dds-bench=4.01 s
+    bench: submetidas=2176 ok=2048 erros=0 timeouts=128 amostras_status=26624 em 35.0s concurrency=[128] → /home/agent/tese-review-2026-12-20/logs/exp/p1_10_pulo_off_r1/e2_nfcm_s7_96ccf434.jsonl
+
+RUN p1_10_pulo_on_r2: dds-bench RC=0 em 35 s; CPU do dds-bench=4.03 s
+    bench: submetidas=2176 ok=2045 erros=3 timeouts=128 amostras_status=26624 em 35.0s concurrency=[128] → /home/agent/tese-review-2026-12-20/logs/exp/p1_10_pulo_on_r2/e2_nfcm_s7_3895b9a2.jsonl
+
+RUN p1_10_pulo_off_r2: dds-bench RC=0 em 35 s; CPU do dds-bench=4.00 s
+    bench: submetidas=2176 ok=2048 erros=0 timeouts=128 amostras_status=26624 em 35.0s concurrency=[128] → /home/agent/tese-review-2026-12-20/logs/exp/p1_10_pulo_off_r2/e2_nfcm_s7_d59ecfbf.jsonl
+
+== P1-3: duracao de DataWriter::write por cenario (perfil profiling, dominio 114)
+BUILD profiling (exemplo write_backpressure_profile) RC=0 (122 s) alvo=1.4G
+P1-3 writer (dominio 114, n=20000) RC=0 (7 s)
+P1-3 topic=TaskOutput cenario=sem-reader bytes=100 n=20000 p50_us=9.3 p99_us=24.4 p999_us=43.5 max_us=2037.0 erros=0 primeiro_erro="-"
+P1-3 topic=LLM.InferenceRequest cenario=sem-reader bytes=100 n=20000 p50_us=2.8 p99_us=3.0 p999_us=10.9 max_us=26.9 erros=0 primeiro_erro="-"
+P1-3 topic=TaskOutput cenario=sem-reader bytes=4096 n=5000 p50_us=12.8 p99_us=28.9 p999_us=39.0 max_us=51.9 erros=0 primeiro_erro="-"
+P1-3 topic=LLM.InferenceRequest cenario=sem-reader bytes=4096 n=5000 p50_us=2.7 p99_us=4.7 p999_us=17.5 max_us=30.5 erros=0 primeiro_erro="-"
+P1-3 topic=TaskOutput cenario=reader-parado bytes=100 n=20000 p50_us=11.5 p99_us=27.2 p999_us=40.4 max_us=268.1 erros=0 primeiro_erro="-"
+P1-3 topic=LLM.InferenceRequest cenario=reader-parado bytes=100 n=20000 p50_us=1.7 p99_us=3.1 p999_us=10.6 max_us=42.5 erros=0 primeiro_erro="-"
+P1-3 topic=TaskOutput cenario=reader-parado bytes=4096 n=5000 p50_us=22.8 p99_us=63.8 p999_us=226.1 max_us=309.0 erros=0 primeiro_erro="-"
+P1-3 topic=LLM.InferenceRequest cenario=reader-parado bytes=4096 n=5000 p50_us=3.1 p99_us=12.7 p999_us=22.0 max_us=44.0 erros=0 primeiro_erro="-"
+P1-3 topic=TaskOutput cenario=reader-cai bytes=100 n=20000 p50_us=5.2 p99_us=17.7 p999_us=25.0 max_us=94.9 erros=0 primeiro_erro="-"
+P1-3 topic=LLM.InferenceRequest cenario=reader-cai bytes=100 n=20000 p50_us=1.5 p99_us=1.8 p999_us=15.8 max_us=20.9 erros=0 primeiro_erro="-"
+P1-3 topic=TaskOutput cenario=reader-cai bytes=4096 n=5000 p50_us=8.2 p99_us=24.2 p999_us=31.3 max_us=80.3 erros=0 primeiro_erro="-"
+P1-3 topic=LLM.InferenceRequest cenario=reader-cai bytes=4096 n=5000 p50_us=3.3 p99_us=5.1 p999_us=13.5 max_us=20.7 erros=0 primeiro_erro="-"
+EXPERIMENTS_DONE
+RUN p1_13_w64_perworker_r3 (extra, sem sobreposicao): dds-bench RC=0 em 41 s; CPU do dds-bench=27.31 s
+    bench: submetidas=2112 ok=2048 erros=0 timeouts=64 amostras_status=1179592 em 40.3s concurrency=[64] → /home/agent/tese-review-2026-12-20/logs/exp/p1_13_w64_perworker_r3/e2_nfcm_s7_7ad85539.jsonl
+EXTRA_DONE
+== P1-10 complemento: ligado x desligado, alternado (dominio 97)
+RUN p1_10_pulo_off_r3: dds-bench RC=0 em 35 s; estouros_do_prazo=1 finais_pulados=0
+    bench: submetidas=2176 ok=2047 erros=1 timeouts=128 amostras_status=26624 em 35.0s concurrency=[128] → /home/agent/tese-review-2026-12-20/logs/exp/p1_10_pulo_off_r3/e2_nfcm_s7_3e1c7a99.jsonl
+RUN p1_10_pulo_on_r3: dds-bench RC=0 em 36 s; estouros_do_prazo=3 finais_pulados=2
+    bench: submetidas=2176 ok=2045 erros=3 timeouts=128 amostras_status=26624 em 35.1s concurrency=[128] → /home/agent/tese-review-2026-12-20/logs/exp/p1_10_pulo_on_r3/e2_nfcm_s7_1c46a5e3.jsonl
+RUN p1_10_pulo_off_r4: dds-bench RC=0 em 35 s; estouros_do_prazo=2 finais_pulados=0
+    bench: submetidas=2176 ok=2046 erros=2 timeouts=128 amostras_status=26624 em 35.0s concurrency=[128] → /home/agent/tese-review-2026-12-20/logs/exp/p1_10_pulo_off_r4/e2_nfcm_s7_4010d43f.jsonl
+RUN p1_10_pulo_on_r4: dds-bench RC=0 em 35 s; estouros_do_prazo=0 finais_pulados=0
+    bench: submetidas=2176 ok=2048 erros=0 timeouts=128 amostras_status=26624 em 35.0s concurrency=[128] → /home/agent/tese-review-2026-12-20/logs/exp/p1_10_pulo_on_r4/e2_nfcm_s7_573be8d1.jsonl
+EXTRA2_DONE
+== P1-3, cenario reader-suspenso (dominio 114, n=20000): reader pid 236593 estado=T
+P1-3 writer (reader-suspenso) RC=0 (3 s)
+P1-3 topic=TaskOutput cenario=reader-suspenso bytes=100 n=20000 p50_us=9.6 p99_us=35.1 p999_us=137.3 max_us=2398.6 erros=0 primeiro_erro="-"
+P1-3 topic=LLM.InferenceRequest cenario=reader-suspenso bytes=100 n=20000 p50_us=1.4 p99_us=2.6 p999_us=18.5 max_us=61.2 erros=0 primeiro_erro="-"
+P1-3 topic=TaskOutput cenario=reader-suspenso bytes=4096 n=5000 p50_us=18.6 p99_us=50.0 p999_us=131.8 max_us=259.8 erros=0 primeiro_erro="-"
+P1-3 topic=LLM.InferenceRequest cenario=reader-suspenso bytes=4096 n=5000 p50_us=2.5 p99_us=7.9 p999_us=22.5 max_us=56.0 erros=0 primeiro_erro="-"
+SUSPENSO_DONE
+== P1-10, confirmacao do achado 25 (pulo ligado, DEBUG do pool, dominio 231)
+RUN p1_10_ghost_r1: dds-bench RC=0 em 36 s; estouros_do_prazo=0 finais_pulados=0 escritas_com_erro_definitivo=0 linhas_debug_do_pool=0
+    bench: submetidas=2176 ok=2048 erros=0 timeouts=128 amostras_status=26624 em 35.0s concurrency=[128] → /home/agent/tese-review-2026-12-20/logs/exp/p1_10_ghost_r1/e2_nfcm_s7_83256e46.jsonl
+RUN p1_10_ghost_r2: dds-bench RC=0 em 35 s; estouros_do_prazo=0 finais_pulados=0 escritas_com_erro_definitivo=0 linhas_debug_do_pool=0
+    bench: submetidas=2176 ok=2048 erros=0 timeouts=128 amostras_status=26624 em 35.0s concurrency=[128] → /home/agent/tese-review-2026-12-20/logs/exp/p1_10_ghost_r2/e2_nfcm_s7_3356d006.jsonl
+RUN p1_10_ghost_r3: dds-bench RC=0 em 35 s; estouros_do_prazo=1 finais_pulados=0 escritas_com_erro_definitivo=0 linhas_debug_do_pool=0
+    bench: submetidas=2176 ok=2047 erros=1 timeouts=128 amostras_status=26624 em 35.0s concurrency=[128] → /home/agent/tese-review-2026-12-20/logs/exp/p1_10_ghost_r3/e2_nfcm_s7_bf3edfb0.jsonl
+GHOST_DONE

@@ -3,6 +3,17 @@
 //! responde na hora — o tempo medido é overhead puro do fan-out de entidades.
 //!
 //! Rode com: `cargo test -p agent --features dds --test engine_overhead -- --test-threads=1 --nocapture`
+//!
+//! Limite conhecido do SISTEMA (não do engine), achado do review de
+//! 2026-12-18: o tópico `LLM.InferenceRequest` tem `KeepLast(10)`
+//! (`LLM_HISTORY_DEPTH` em `dds-dataspace/src/qos.rs`) e a rajada de C
+//! requests chega inteira antes do primeiro `take` do responder. Até a
+//! profundidade do histórico a entrega é completa; acima dela o RHC
+//! sobrescreve e o request perdido vira timeout de 15 s no consumidor —
+//! reproduzido também com o driver anterior ao P1-5 (flaky nas duas
+//! versões; evidência em
+//! `specs/913-code-review-2026-12-18/evidence/llm-request-burst-keeplast10.log`).
+//! Por isso a concorrência 16 é MEDIDA (perda reportada), não exigida.
 #![cfg(feature = "dds")]
 
 use agent::engine::{Engine, InferRequest};
@@ -57,23 +68,35 @@ fn make_infer(id: &str) -> InferRequest {
     }
 }
 
-async fn one_call<E: Engine>(engine: &E, id: &str) -> Duration {
+/// Uma chamada: duração, ou o motivo de não ter concluído (request perdido no
+/// RHC do responder — ver o limite descrito no cabeçalho).
+async fn one_call<E: Engine>(engine: &E, id: &str) -> Result<Duration, String> {
     let t0 = Instant::now();
     let mut stream = Box::pin(engine.infer_stream(make_infer(id)));
     let mut chunks = 0usize;
     while let Some(chunk) = stream.next().await {
-        let chunk = chunk.expect("chunk ok");
-        chunks += 1;
-        if chunk.is_final {
-            break;
+        match chunk {
+            Ok(c) => {
+                chunks += 1;
+                if c.is_final {
+                    break;
+                }
+            }
+            Err(e) => return Err(format!("{id}: {e} após {chunks} chunks")),
         }
     }
-    assert_eq!(chunks, 5, "5 chunks esperados do mock");
-    t0.elapsed()
+    if chunks != 5 {
+        return Err(format!("{id}: {chunks} chunks em vez de 5"));
+    }
+    Ok(t0.elapsed())
 }
 
-/// C concorrências de chamadas simultâneas; retorna tempos por chamada.
-async fn measure_concurrency(engine: &DdsEngine, c: usize, tag: &str) -> Vec<Duration> {
+/// C concorrências de chamadas simultâneas; retorna o resultado por chamada.
+async fn measure_concurrency(
+    engine: &DdsEngine,
+    c: usize,
+    tag: &str,
+) -> Vec<Result<Duration, String>> {
     let mut handles = Vec::new();
     for i in 0..c {
         let id = format!("{tag}-{i}");
@@ -92,22 +115,54 @@ async fn dds_engine_overhead_por_invocacao() {
     tokio::time::sleep(Duration::from_secs(2)).await; // settle/discovery
 
     // warm-up (primeira request do processo paga discovery extra)
-    let warm = one_call(&engine, "warmup").await;
+    let warm = one_call(&engine, "warmup").await.expect("warm-up conclui");
 
+    // Profundidade KeepLast do tópico de request (`LLM_HISTORY_DEPTH`).
+    const REQUEST_HISTORY_DEPTH: usize = 10;
+
+    let mut lost_total = 0usize;
     for c in [1usize, 4, 16] {
-        let times = measure_concurrency(&engine, c, &format!("c{c}")).await;
-        let mut ms: Vec<f64> = times.iter().map(|d| d.as_secs_f64() * 1000.0).collect();
+        let outcomes = measure_concurrency(&engine, c, &format!("c{c}")).await;
+        let lost: Vec<String> = outcomes
+            .iter()
+            .filter_map(|o| o.as_ref().err().cloned())
+            .collect();
+        let mut ms: Vec<f64> = outcomes
+            .iter()
+            .filter_map(|o| o.as_ref().ok())
+            .map(|d| d.as_secs_f64() * 1000.0)
+            .collect();
         ms.sort_by(|a, b| a.partial_cmp(b).unwrap());
         let mean = ms.iter().sum::<f64>() / ms.len() as f64;
         let p95 = ms[((ms.len() as f64) * 0.95).ceil() as usize - 1];
         println!(
-            "[9.3] concorrência={c}: warm-up={:.0}ms mean={:.0}ms min={:.0}ms p95={:.0}ms max={:.0}ms",
+            "[9.3] concorrência={c}: warm-up={:.0}ms mean={:.0}ms min={:.0}ms p95={:.0}ms max={:.0}ms perdidos={}",
             warm.as_millis(),
             mean,
             ms[0],
             p95,
-            ms[ms.len() - 1]
+            ms[ms.len() - 1],
+            lost.len()
+        );
+        for l in &lost {
+            println!("[9.3]   perdido: {l}");
+        }
+        // Dentro da profundidade do histórico a entrega é completa; acima
+        // dela a perda é medida e reportada (cabeçalho do arquivo).
+        if c <= REQUEST_HISTORY_DEPTH {
+            assert!(
+                lost.is_empty(),
+                "concorrência {c} ≤ KeepLast(10) perdeu requests: {lost:?}"
+            );
+        } else {
+            lost_total += lost.len();
+        }
+    }
+    if lost_total > 0 {
+        println!(
+            "[9.3] AVISO: {lost_total} requests perdidos no RHC do responder — KeepLast({REQUEST_HISTORY_DEPTH})              do tópico de request é menor que a rajada"
         );
     }
-    // Não asserta thresholds: é MEDIÇÃO (baseline para o dispatcher da Fase 10).
+    // Não asserta thresholds de tempo: é MEDIÇÃO (baseline para o dispatcher
+    // da Fase 10).
 }

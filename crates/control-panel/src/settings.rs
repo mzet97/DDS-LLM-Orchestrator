@@ -52,9 +52,10 @@ pub fn settings_view(cfg: &PanelConfig) -> Value {
             "ansible_inventory": cfg.ansible_inventory.display().to_string(),
             "log_dir": cfg.log_dir.display().to_string(),
         },
-        "model": {
-            "llama_model_path": std::env::var("LLAMA_MODEL_PATH").unwrap_or_else(|_| cfg.project_root.join("models/Qwen3.5-0.8B-Q4_K_M.gguf").display().to_string()),
-            "llama_server_bin": std::env::var("LLAMA_SERVER_BIN").unwrap_or_else(|_| cfg.project_root.join("src/llama_cpp/build/bin/llama-server").display().to_string()),
+        "cloud_inference": {
+            "catalog_path": std::env::var("CP_MODEL_CATALOG").unwrap_or_else(|_| cfg.project_root.join("src/rust/config/models.openrouter.toml").display().to_string()),
+            "llm_gateway_bin": std::env::var("CP_LLM_GATEWAY_BIN").unwrap_or_else(|_| "llm-gateway".into()),
+            "default_agent_engine": std::env::var("CP_AGENT_ENGINE").unwrap_or_else(|_| "dds-gateway".into()),
         },
         "user_config": load_user_config(cfg),
     })

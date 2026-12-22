@@ -1,0 +1,39 @@
+Diff in <R>/ws-dev/crates/dds-dataspace/src/cache.rs:2575:
+             // A tarefa ativa nova entra direto no mapa de tasks: pelo teto de
+             // tasks (o mesmo 3) ela tiraria a "velha" inteira, e a vaga no
+             // cache de outputs nasceria sem a política dele.
+-            caches
+-                .tasks
+-                .insert("nova".into(), std::sync::Arc::new(task("nova", RUNNING, 0, 0)));
++            caches.tasks.insert(
++                "nova".into(),
++                std::sync::Arc::new(task("nova", RUNNING, 0, 0)),
++            );
+             assert!(
+                 aceito(&caches, "nova"),
+                 "bloco de tarefa ativa recusado com terminal para sair"
+Diff in <R>/ws-dev/crates/dds-dataspace/src/cache.rs:2702:
+             assert!(caches
+                 .upsert_task(task("orfa", RUNNING, 0, 0))
+                 .is_accepted());
+-            assert!(!remove_output_victim_in(&caches.outputs, &caches.tasks, &victim.unwrap()));
++            assert!(!remove_output_victim_in(
++                &caches.outputs,
++                &caches.tasks,
++                &victim.unwrap()
++            ));
+             assert_eq!(caches.outputs_of("orfa").len(), 1);
+ 
+             let victim = next_output_victim_in(&caches.outputs, &caches.tasks);
+Diff in <R>/ws-dev/crates/dds-dataspace/src/in_memory.rs:1183:
+             assert!(real.upsert_task(done.clone()).is_accepted());
+             mock.write_task(done).await.unwrap();
+             assert!(real.push_output(chunk(&id, 0, i, "x")).1);
+-            mock.write_task_output(chunk(&id, 0, i, "x"))
+-                .await
+-                .unwrap();
++            mock.write_task_output(chunk(&id, 0, i, "x")).await.unwrap();
+         }
+         // A quarta tarefa tira a mais antiga (t1) do mapa de tasks — e a saída dela.
+         let mut done = task_with_status("t4", 3);
+FMT rc=1; CLIPPY rc=0; 15 s

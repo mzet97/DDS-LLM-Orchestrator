@@ -1,0 +1,42 @@
+{
+  "generated_at_utc": "2026-12-09T10:05:01.607427+00:00",
+  "mode": "B",
+  "paid_inference": true,
+  "arms": [
+    "dds",
+    "maf",
+    "langgraph"
+  ],
+  "conditions": [
+    "medium"
+  ],
+  "runs_per_condition": 8,
+  "warmup_per_condition": 2,
+  "calls_per_workflow": 3,
+  "reserve_microusd_per_call": 50000,
+  "catalog": {
+    "path": "src/rust/config/models.openrouter.toml",
+    "limits": {
+      "max_parallel_nodes": 3,
+      "require_budget": true,
+      "max_attempts": 2,
+      "max_input_tokens": 8192,
+      "max_output_tokens": 2048
+    }
+  },
+  "per_condition": {
+    "medium": {
+      "workflows": 30,
+      "calls": 90,
+      "tokens_ceiling": 921600,
+      "budget_ceiling_microusd": 4500000,
+      "model_requested": "z-ai/glm-5.3"
+    }
+  },
+  "total_calls": 90,
+  "total_budget_ceiling_microusd": 4500000,
+  "real_cost": "DESCONHECIDO antes da campanha (usage.cost por chamada; precos por modelo nao estao no catalogo)",
+  "authorized_microusd": 4500000,
+  "verdict": "OK",
+  "reason": "teto dentro do autorizado (ou nenhum teto autorizado)"
+}

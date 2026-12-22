@@ -1,0 +1,20 @@
+// Variante 2 do controle positivo: mesma fuga, sem chamar o LSan a mao — so a
+// checagem no fim do processo (a que roda nos passos `leakw_*` do gate).
+#[inline(never)]
+fn leak_it() {
+    let b: &'static mut [u8] = Box::leak(vec![7u8; 1 << 20].into_boxed_slice());
+    std::hint::black_box(b.as_ptr());
+}
+
+#[inline(never)]
+fn clobber() {
+    let x = [0u64; 8192];
+    std::hint::black_box(&x);
+}
+
+fn main() {
+    leak_it();
+    clobber();
+    clobber();
+    eprintln!("fim; a checagem de vazamento do fim do processo vem a seguir");
+}

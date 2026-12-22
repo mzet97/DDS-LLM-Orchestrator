@@ -1,0 +1,19 @@
+__lsan_do_recoverable_leak_check -> 0
+
+=================================================================
+==138007==ERROR: LeakSanitizer: detected memory leaks
+
+Direct leak of 1048576 byte(s) in 1 object(s) allocated from:
+    #0 0x5f1a9711fd34  (/tmp/lsan_probe_v2+0xdcd34) (BuildId: 793f97b71d56d42d6d45333990ac2cc0dfb69478)
+    #1 0x5f1a9717bcbe  (/tmp/lsan_probe_v2+0x138cbe) (BuildId: 793f97b71d56d42d6d45333990ac2cc0dfb69478)
+    #2 0x5f1a9714f68a  (/tmp/lsan_probe_v2+0x10c68a) (BuildId: 793f97b71d56d42d6d45333990ac2cc0dfb69478)
+    #3 0x5f1a9714e4e4  (/tmp/lsan_probe_v2+0x10b4e4) (BuildId: 793f97b71d56d42d6d45333990ac2cc0dfb69478)
+    #4 0x5f1a9714e372  (/tmp/lsan_probe_v2+0x10b372) (BuildId: 793f97b71d56d42d6d45333990ac2cc0dfb69478)
+    #5 0x5f1a9714e8f9  (/tmp/lsan_probe_v2+0x10b8f9) (BuildId: 793f97b71d56d42d6d45333990ac2cc0dfb69478)
+    #6 0x5f1a9714fe7a  (/tmp/lsan_probe_v2+0x10ce7a) (BuildId: 793f97b71d56d42d6d45333990ac2cc0dfb69478)
+    #7 0x5f1a9714e2fd  (/tmp/lsan_probe_v2+0x10b2fd) (BuildId: 793f97b71d56d42d6d45333990ac2cc0dfb69478)
+    #8 0x5f1a9714feb4  (/tmp/lsan_probe_v2+0x10ceb4) (BuildId: 793f97b71d56d42d6d45333990ac2cc0dfb69478)
+    #9 0x7c142f42a28a  (/lib/x86_64-linux-gnu/libc.so.6+0x2a28a) (BuildId: 36332baa6d9a6dea0fc8a69c4fabb902da2741ed)
+    #10 0x5f1a9708a964  (/tmp/lsan_probe_v2+0x47964) (BuildId: 793f97b71d56d42d6d45333990ac2cc0dfb69478)
+
+SUMMARY: AddressSanitizer: 1048576 byte(s) leaked in 1 allocation(s).

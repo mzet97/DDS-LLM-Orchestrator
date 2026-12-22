@@ -1,0 +1,8 @@
+HEAD: 428c759 fix(deps): owned_ttf_parser 0.25.1 no lock; a 0.25.2 e a 0.25.3 quebram ; rustc: binary: rustc; carga: 1.53 2.78 4.32
+run 1: RC=0 (94 s) ok=1 falhas=0 latencia: baseline: recebido=False completado=False recovered-v2: recebido=False completado=False  carga=4.47
+run 2: RC=0 (10 s) ok=1 falhas=0 latencia: baseline: recebido=False completado=False recovered-v2: recebido=False completado=False  carga=4.42
+run 3: RC=0 (12 s) ok=1 falhas=0 latencia: baseline: recebido=False completado=False recovered-v2: recebido=False completado=False  carga=4.13
+run 4: RC=0 (17 s) ok=1 falhas=0 latencia: baseline: recebido=False completado=False recovered-v2: recebido=False completado=False  carga=3.23
+run 5: RC=0 (11 s) ok=1 falhas=0 latencia: baseline: recebido=False completado=False recovered-v2: recebido=False completado=False  carga=2.81
+run 6: RC=0 (12 s) ok=1 falhas=0 latencia: baseline: recebido=False completado=False recovered-v2: recebido=False completado=False  carga=3.17
+MCP_RECOVERY_DONE

@@ -1,0 +1,19 @@
+   Compiling dds-contract v0.1.0 (<R>/ws-dev/crates/dds-contract)
+   Compiling dds-dataspace v0.1.0 (<R>/ws-dev/crates/dds-dataspace)
+    Finished `test` profile [unoptimized] target(s) in 9.21s
+     Running tests/shared_waitset.rs (<R>/target/chk/debug/deps/shared_waitset-3db0c7c4d5189a52)
+
+running 9 tests
+test backlog_nao_drenado_nao_faz_o_driver_girar ... ok
+test driver_sobrevive_a_registro_e_liberacao_concorrentes ... ok
+test drop_do_dataspace_encerra_streams_graciosamente ... ok
+test n_concurrent_streams_share_one_waitset_and_still_see_everything ... ok
+test rajada_acima_de_64_registros_entrega_a_todos ... ok
+test registro_apos_ociosidade_entrega_e_remocao_volta_a_ociosidade ... ok
+test sem_nenhum_stream_o_driver_nao_gira ... ok
+test stream_ativa_recebe_enquanto_outra_tem_backlog ... ok
+test stream_ociosa_nao_faz_o_driver_girar ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.40s
+
+TEST rc=0 em 16 s

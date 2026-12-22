@@ -1,0 +1,15 @@
+workspace: f3893fb + p1_7_loan_last.patch; lib: edf3751 via [patch.crates-io]; rustc rustc 1.95.0 (59807616e 2026-04-14)
+checking file crates/dds-dataspace/src/lib.rs
+Hunk #1 succeeded at 693 (offset 15 lines).
+Hunk #2 succeeded at 713 (offset 15 lines).
+Hunk #3 succeeded at 796 (offset 15 lines).
+checking file crates/dds-dataspace/tests/mesh_last.rs
+dry-run ok
+patching file crates/dds-dataspace/src/lib.rs
+Hunk #1 succeeded at 693 (offset 15 lines).
+Hunk #2 succeeded at 713 (offset 15 lines).
+Hunk #3 succeeded at 796 (offset 15 lines).
+patching file crates/dds-dataspace/tests/mesh_last.rs
+apply RC=0
+mesh_last (dominio 88) RC=0 (13 s) lib_compilada=0
+clippy dds-contract (dds, --all-targets, -D warnings) SEM o allow manual, contra a lib corrigida: RC=0 (18 s) avisos=2 erros=0

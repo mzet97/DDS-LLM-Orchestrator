@@ -1,0 +1,48 @@
+STEP ctrl_hotpath: rc=0 em 54s
+                        time:   [34.501 µs 34.824 µs 35.131 µs]
+                        time:   [310.24 µs 314.05 µs 317.84 µs]
+                        time:   [1.2541 ms 1.2671 ms 1.2811 ms]
+                        time:   [258.56 ns 262.18 ns 265.95 ns]
+STEP ctrl_hasher: rc=0 em 53s
+                        time:   [2.3255 ms 2.3408 ms 2.3559 ms]
+                        time:   [1.9326 ms 1.9611 ms 1.9930 ms]
+                        time:   [660.98 µs 666.57 µs 671.89 µs]
+                        time:   [417.01 µs 420.11 µs 423.26 µs]
+STEP ctrl_loan: rc=0 em 59s
+task_output_write_copy  time:   [4.0201 µs 4.2607 µs 4.4797 µs]
+                        time:   [5.1766 µs 5.2290 µs 5.2772 µs]
+STEP ctrl_dhat: rc=0 em 32s
+     Running `<R>/target/bench/release/examples/dhat_cache_profile`
+dhat_cache_profile concluido: chunks=2048 output_bytes=232362
+dhat: Total:     727,961 bytes in 9,233 blocks
+dhat: At t-gmax: 721,124 bytes in 9,193 blocks
+dhat: At t-end:  1,112 bytes in 4 blocks
+STEP dev_hotpath: rc=0 em 59s
+                        time:   [31.951 µs 32.392 µs 32.861 µs]
+                        change: [-9.2552% -7.8759% -6.6694%] (p = 0.00 < 0.05)
+                        time:   [271.10 µs 272.89 µs 274.70 µs]
+                        change: [-14.888% -13.597% -12.422%] (p = 0.00 < 0.05)
+                        time:   [1.1160 ms 1.1219 ms 1.1279 ms]
+                        change: [-12.912% -11.849% -10.768%] (p = 0.00 < 0.05)
+                        time:   [238.35 ns 240.54 ns 242.83 ns]
+                        change: [-11.480% -8.6911% -6.3293%] (p = 0.00 < 0.05)
+STEP dev_hasher: rc=0 em 56s
+                        time:   [2.3124 ms 2.3243 ms 2.3362 ms]
+                        change: [-1.5133% -0.7039% +0.1246%] (p = 0.10 > 0.05)
+                        time:   [1.9174 ms 1.9273 ms 1.9372 ms]
+                        change: [-3.3511% -1.7228% -0.1812%] (p = 0.04 < 0.05)
+                        time:   [650.02 µs 655.00 µs 660.19 µs]
+                        change: [-2.1892% -1.3284% -0.5106%] (p = 0.00 < 0.05)
+                        time:   [425.54 µs 428.63 µs 431.99 µs]
+                        change: [+2.4784% +3.6059% +4.7544%] (p = 0.00 < 0.05)
+STEP dev_loan: rc=0 em 56s
+task_output_write_copy  time:   [4.6741 µs 4.8422 µs 4.9845 µs]
+                        change: [+25.441% +30.858% +36.511%] (p = 0.00 < 0.05)
+                        time:   [4.9134 µs 4.9442 µs 4.9752 µs]
+                        change: [-7.1837% -4.9348% -1.9612%] (p = 0.00 < 0.05)
+STEP dev_dhat: rc=0 em 20s
+     Running `<R>/target/bench/release/examples/dhat_cache_profile`
+dhat_cache_profile concluido: chunks=2048 output_bytes=232362
+dhat: Total:     727,153 bytes in 9,232 blocks
+dhat: At t-gmax: 720,728 bytes in 9,193 blocks
+dhat: At t-end:  1,112 bytes in 4 blocks

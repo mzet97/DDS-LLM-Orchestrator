@@ -1,0 +1,15 @@
+
+=================================================================
+==138981==ERROR: LeakSanitizer: detected memory leaks
+
+Direct leak of 1048576 byte(s) in 1 object(s) allocated from:
+    #0 0x55859f65ad64  (/tmp/lsan_probe3_v2+0xe2d64) (BuildId: f6e09fac9bd0dd50bf220c6739282362a8df1066)
+    #1 0x55859f6c008e  (/tmp/lsan_probe3_v2+0x14808e) (BuildId: f6e09fac9bd0dd50bf220c6739282362a8df1066)
+    #2 0x55859f68e34a  (/tmp/lsan_probe3_v2+0x11634a) (BuildId: f6e09fac9bd0dd50bf220c6739282362a8df1066)
+    #3 0x55859f68c154  (/tmp/lsan_probe3_v2+0x114154) (BuildId: f6e09fac9bd0dd50bf220c6739282362a8df1066)
+    #4 0x55859f68a0f2  (/tmp/lsan_probe3_v2+0x1120f2) (BuildId: f6e09fac9bd0dd50bf220c6739282362a8df1066)
+    #5 0x55859f68ab7d  (/tmp/lsan_probe3_v2+0x112b7d) (BuildId: f6e09fac9bd0dd50bf220c6739282362a8df1066)
+    #6 0x55859f68d1bd  (/tmp/lsan_probe3_v2+0x1151bd) (BuildId: f6e09fac9bd0dd50bf220c6739282362a8df1066)
+    #7 0x55859f6584b6  (/tmp/lsan_probe3_v2+0xe04b6) (BuildId: f6e09fac9bd0dd50bf220c6739282362a8df1066)
+
+SUMMARY: AddressSanitizer: 1048576 byte(s) leaked in 1 allocation(s).

@@ -1,0 +1,14 @@
+{
+  "case": "seq/A",
+  "prompt_file": "seq_A_analyst_v1.txt",
+  "entry": "texto de entrada canonico",
+  "expected_model": "z-ai/glm-5.3",
+  "expected_max_tokens": 512,
+  "expected_temperature": 0,
+  "expected_roles": [
+    "system",
+    "user"
+  ],
+  "expected_user_prefix": "ENTRADA: ",
+  "note": "Fixture compartilhada: os testes Rust (engine) e Python (baselines) verificam que a requisicao serializada tem o mesmo formato."
+}

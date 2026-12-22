@@ -1,0 +1,202 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "enum": [
+        "plan-proposal.v2"
+      ]
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "ready",
+        "needs_clarification",
+        "rejected"
+      ]
+    },
+    "summary": {
+      "type": "string"
+    },
+    "questions": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "nodes": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/node"
+      }
+    },
+    "final_node_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "schema_version",
+    "status",
+    "summary",
+    "questions",
+    "nodes",
+    "final_node_id"
+  ],
+  "$defs": {
+    "node": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "node_id": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "instruction": {
+          "type": "string"
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "llm",
+            "tool",
+            "join"
+          ]
+        },
+        "capability": {
+          "type": "string",
+          "enum": [
+            "analysis",
+            "research",
+            "rust_refactor",
+            "python_refactor",
+            "unit_testing",
+            "security_audit",
+            "code_review",
+            "summarization",
+            "translation",
+            "general"
+          ]
+        },
+        "tool_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "depends_on": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "input_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/input_ref"
+          }
+        },
+        "outputs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/output"
+          }
+        },
+        "difficulty_tier": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "low",
+            "medium",
+            "advanced",
+            "ultra",
+            null
+          ]
+        },
+        "tier_rationale": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 240
+        }
+      },
+      "required": [
+        "node_id",
+        "title",
+        "instruction",
+        "action",
+        "capability",
+        "tool_id",
+        "depends_on",
+        "input_refs",
+        "outputs",
+        "difficulty_tier",
+        "tier_rationale"
+      ]
+    },
+    "input_ref": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "source": {
+          "type": "string",
+          "enum": [
+            "user",
+            "node"
+          ]
+        },
+        "node_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "output_key": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "source",
+        "node_id",
+        "output_key"
+      ]
+    },
+    "output": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "enum": [
+            "text",
+            "json",
+            "artifact_ref"
+          ]
+        }
+      },
+      "required": [
+        "key",
+        "type"
+      ]
+    }
+  },
+  "title": "DDS PlanProposal v2 (saida do Luna via OpenRouter, com tier por no)"
+}

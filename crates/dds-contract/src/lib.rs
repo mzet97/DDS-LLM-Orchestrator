@@ -19,6 +19,35 @@
 //!
 //! Compile com `--features dds` para gerar e usar os tipos reais.
 
+/// Convenção de numeração de `TaskOutput` **por tentativa** (FIX09).
+///
+/// `TaskOutput` é chaveado por `(task_id, seq_num)` e **não** carrega
+/// `retry_count`: duas tentativas do mesmo agente no mesmo `task_id`
+/// colidiam na chave e o artefato podia misturar execuções. A numeração
+/// publicada passa a ser por tentativa —
+/// `seq_num = attempt::seq_base(retry_count) + i` — e o engine deriva a base
+/// de `retry_count`, exigindo contiguidade a partir dela.
+///
+/// Não é mudança de IDL: é uma convenção sobre a chave existente.
+pub mod attempt {
+    /// Passo entre tentativas: `1 << 20` (1 048 576).
+    ///
+    /// Maior que o teto de chunks por task (`MAX_CHUNKS_PER_KEY = 8192`) e que
+    /// um stream sem coalescência (~16 384 chunks); com poucos retries, cabe em
+    /// `unsigned long` (u32) com folga.
+    pub const ATTEMPT_SEQ_STRIDE: u32 = 1 << 20;
+
+    /// Base de `seq_num` da tentativa `retry_count`.
+    pub fn seq_base(retry_count: u32) -> u32 {
+        retry_count.saturating_mul(ATTEMPT_SEQ_STRIDE)
+    }
+
+    /// `true` quando `seq` pertence à tentativa de base `base`.
+    pub fn belongs_to_attempt(seq: u32, base: u32) -> bool {
+        seq >= base && seq < base.saturating_add(ATTEMPT_SEQ_STRIDE)
+    }
+}
+
 /// Nomes canônicos dos tópicos (iguais aos do Python/C++). REQ-007.
 pub mod topics {
     /// Complete canonical topic inventory (REQ-708) — 19 entradas desde
@@ -99,6 +128,55 @@ pub mod workflow_topics {
     pub const WORKFLOW_STATE: &str = "Workflow.State";
 }
 
+/// Tópicos do planejador de fronteira (FD-F1; módulo `dds_llm_workflow_v2`).
+/// Tópicos NOVOS: não substituem nem alteram os 5 da fase 900 nem os 19
+/// canônicos (`topics::ALL` e `workflow_topics::ALL` seguem congelados).
+pub mod workflow_v2_topics {
+    pub const ALL: [&str; 4] = [
+        WORKFLOW_REQUEST,
+        WORKFLOW_PLAN_META,
+        WORKFLOW_APPROVAL,
+        WORKFLOW_RESULT,
+    ];
+    pub const WORKFLOW_REQUEST: &str = "Workflow.Request";
+    pub const WORKFLOW_PLAN_META: &str = "Workflow.PlanMeta";
+    pub const WORKFLOW_APPROVAL: &str = "Workflow.Approval";
+    pub const WORKFLOW_RESULT: &str = "Workflow.Result";
+}
+
+/// Tópicos do overlay de tier/modelo (W4; módulo `dds_llm_workflow_v3`).
+/// Tópicos NOVOS: não substituem nem alteram os 19 canônicos, os 5 da fase
+/// 900 nem os 4 do planejador de fronteira.
+pub mod workflow_v3_topics {
+    pub const ALL: [&str; 2] = [TIER_DIRECTIVE, NODE_TIERS];
+    pub const TIER_DIRECTIVE: &str = "Workflow.TierDirective";
+    pub const NODE_TIERS: &str = "Workflow.NodeTiers";
+}
+
+/// Tópicos do overlay Cloud Inference Plane (Fase 1 — módulo `dds_llm_cloud_v2`).
+/// Overlay aditivo: NÃO altera os 19 tópicos canônicos (`topics::ALL`).
+pub mod cloud_inference_topics {
+    pub const ALL: [&str; 4] = [
+        CLOUD_REQUEST,
+        CLOUD_RESULT,
+        CLOUD_ERROR,
+        CLOUD_PROVIDER_STATUS,
+    ];
+    pub const CLOUD_REQUEST: &str = "LLM.CloudRequest";
+    pub const CLOUD_RESULT: &str = "LLM.CloudResult";
+    pub const CLOUD_ERROR: &str = "LLM.CloudError";
+    pub const CLOUD_PROVIDER_STATUS: &str = "LLM.ProviderStatus";
+}
+
+/// Códigos de `finish_reason` do overlay `CloudInferenceV2`.
+pub mod cloud_finish_reason {
+    pub const NONE: i32 = 0;
+    pub const STOP: i32 = 1;
+    pub const LENGTH: i32 = 2;
+    pub const TOOL_CALLS: i32 = 3;
+    pub const ERROR: i32 = 4;
+}
+
 pub use qos::{
     all_profiles, qos_profile, DurabilityKind, HistoryKind, LivelinessKind, OnlineKnobs,
     OwnershipKind, ReliabilityKind, StructuralQos, UnknownProfile,
@@ -156,6 +234,64 @@ pub mod workflow {
     #[allow(non_camel_case_types, non_snake_case, dead_code)]
     pub mod dds_llm_workflow_v1 {
         include!("workflow_mock.rs");
+    }
+}
+
+/// Tipos do `WorkflowPlanningV2.idl` (Frontier DAG, FD-F1). Com `dds`: gerados
+/// do IDL pelo `cyclonedds-build`. Sem `dds`: mocks campo-a-campo gerados por
+/// `m1_02_mock_gen.py` a partir de `idl/WorkflowPlanningV2.schema.json` (gate
+/// de paridade em `tests/workflow_planning_v2_fixture.rs`).
+#[cfg(feature = "dds")]
+pub mod workflow_v2 {
+    #![allow(unused_imports, dead_code, non_camel_case_types, non_snake_case)]
+    #![allow(clippy::empty_line_after_outer_attr)]
+
+    include!(concat!(env!("OUT_DIR"), "/WorkflowPlanningV2.rs"));
+}
+
+/// Mock do `WorkflowPlanningV2.idl` para build sem `dds` (FD-F1).
+#[cfg(not(feature = "dds"))]
+pub mod workflow_v2 {
+    #[allow(non_camel_case_types, non_snake_case, dead_code)]
+    pub mod dds_llm_workflow_v2 {
+        include!("workflow_mock_v2.rs");
+    }
+}
+
+/// Tipos do `WorkflowPlanningV3.idl` (W4): overlay de tier/modelo. Com `dds`:
+/// gerados do IDL pelo `cyclonedds-build`; sem `dds`: mock campo-a-campo.
+#[cfg(feature = "dds")]
+pub mod workflow_v3 {
+    #![allow(unused_imports, dead_code, non_camel_case_types, non_snake_case)]
+    #![allow(clippy::empty_line_after_outer_attr)]
+
+    include!(concat!(env!("OUT_DIR"), "/WorkflowPlanningV3.rs"));
+}
+
+/// Mock do `WorkflowPlanningV3.idl` para build sem `dds` (W4).
+#[cfg(not(feature = "dds"))]
+pub mod workflow_v3 {
+    #[allow(non_camel_case_types, non_snake_case, dead_code)]
+    pub mod dds_llm_workflow_v3 {
+        include!("workflow_mock_v3.rs");
+    }
+}
+
+/// Tipos do `CloudInferenceV2.idl` (Fase 1 — Cloud Inference Plane DDS-First).
+#[cfg(feature = "dds")]
+pub mod cloud_inference {
+    #![allow(unused_imports, dead_code, non_camel_case_types, non_snake_case)]
+    #![allow(clippy::empty_line_after_outer_attr)]
+
+    include!(concat!(env!("OUT_DIR"), "/CloudInferenceV2.rs"));
+}
+
+/// Mock do `CloudInferenceV2.idl` para build sem `dds`.
+#[cfg(not(feature = "dds"))]
+pub mod cloud_inference {
+    #[allow(non_camel_case_types, non_snake_case, dead_code)]
+    pub mod dds_llm_cloud_v2 {
+        include!("cloud_inference_mock.rs");
     }
 }
 
@@ -473,6 +609,14 @@ pub mod typenames {
     pub const AGENT_CAPABILITIES: &str = "dds_llm_workflow_v1::AgentCapabilities";
     pub const WORKFLOW_PLAN: &str = "dds_llm_workflow_v1::WorkflowPlan";
     pub const WORKFLOW_STATE: &str = "dds_llm_workflow_v1::WorkflowState";
+    // Frontier DAG (FD-F1): typenames do WorkflowPlanningV2.idl.
+    pub const WORKFLOW_REQUEST: &str = "dds_llm_workflow_v2::WorkflowRequest";
+    pub const WORKFLOW_PLAN_META: &str = "dds_llm_workflow_v2::WorkflowPlanMeta";
+    pub const WORKFLOW_APPROVAL: &str = "dds_llm_workflow_v2::WorkflowApproval";
+    pub const WORKFLOW_RESULT: &str = "dds_llm_workflow_v2::WorkflowResult";
+    // Overlay de tier/modelo (W4): typenames do WorkflowPlanningV3.idl.
+    pub const TIER_DIRECTIVE: &str = "dds_llm_workflow_v3::TierDirective";
+    pub const NODE_TIERS: &str = "dds_llm_workflow_v3::WorkflowNodeTiers";
 }
 
 #[cfg(test)]

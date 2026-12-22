@@ -1,0 +1,32 @@
+{
+  "created_utc": "2026-12-18T11:46:33.409524+00:00",
+  "scenario": "seq",
+  "systems": [
+    "dds"
+  ],
+  "runs": 30,
+  "warmup": 10,
+  "case": "caso-04",
+  "model": "gemma-4-12b",
+  "llama_url": "http://127.0.0.1:18080",
+  "temperature": 0.0,
+  "max_tokens": 512,
+  "seed_base": 1000,
+  "concurrency": 4,
+  "dds_domain": 79,
+  "python": "3.12.3",
+  "prompts_dir": "/home/agent/frontier-verify/src/rust/baselines/py/baselines/prompts",
+  "cases_file": "/home/agent/frontier-verify/src/rust/baselines/py/baselines/fixtures/cases.jsonl",
+  "provider": "llama",
+  "dds_mode": "active",
+  "luna_run_bin": "/home/agent/.cache/tese-rust-target/release/luna-run",
+  "dds_planner": "mock",
+  "dds_qos_profile": "balanced",
+  "dds_max_parallelism": 1,
+  "dds_journal_root": "/home/agent/.cache/tese-offline-opt-2026-12-18/seq-active-mock/dds-journals",
+  "dds_env": [],
+  "dds_prompt_assembly": "engine (template do no + secoes de artefato resolvido); NAO e build_messages — ver BASELINE_CLOUD_PARITY.md",
+  "dds_tokens_source": "telemetria do agente (o journal nao carrega tokens/custo)",
+  "dds_agent_telemetry": null,
+  "dds_output_bytes_peak": 0
+}

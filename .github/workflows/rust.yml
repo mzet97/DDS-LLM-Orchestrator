@@ -1,0 +1,72 @@
+name: Rust (caminho cloud-only)
+
+on:
+  push:
+    branches: ["candidate/**"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+  CYCLONEDDS_STATIC: "1"
+  # Sem debug info: o build do workspace cabe no runner e o gate por crate
+  # termina dentro do timeout (com debug, o passo de testes DDS passou de 60 min).
+  CARGO_PROFILE_TEST_DEBUG: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+
+jobs:
+  rust:
+    name: "fmt, clippy por crate e testes (por crate)"
+    runs-on: ubuntu-latest
+    # O gate por crate (clippy + testes em 46 configuracoes) leva ~110 min so no
+    # clippy em runner frio; 300 min dao folga para o run completo.
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+
+      # Cache de registry e target (o gate por crate recompila o workspace em
+      # tres configuracoes; sem cache, o passo de clippy sozinho passou de
+      # 50 min no runner). Action fixada por SHA, como exige a politica.
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6
+        with:
+          key: stable-rust-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+
+      # Sem action de toolchain: o runner ubuntu-latest ja traz Rust stable
+      # com rustfmt e clippy, e a politica do repositorio exige actions
+      # fixadas por SHA (o `dtolnay/rust-toolchain@stable` falhou no 1o run).
+      - name: "Toolchain do runner (rustc, cargo, rustfmt e clippy)"
+        run: |
+          rustc --version
+          cargo --version
+          cargo fmt --version
+          cargo clippy --version
+
+      - name: "Dependencias de build (CycloneDDS estatico, sem GPU)"
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake g++ libssl-dev
+
+      - name: fmt (workspace)
+        run: cargo fmt --all -- --check
+
+      - name: "clippy do workspace (por crate: default, dds e research-openai)"
+        run: bash tools/ws_clippy.sh
+
+      - name: testes (sem DDS)
+        run: cargo test -p openrouter -p luna-planner -p workflow-engine
+
+      - name: "testes (caminho research-only: luna-planner/research-openai)"
+        run: cargo test -p luna-planner --features research-openai
+
+      # A regressao da task travada (o4b_observer) sobe o orquestrador REAL em
+      # processo separado; `cargo test -p agent` nao constroi esse binario.
+      - name: testes (DDS real, serializado, dominio isolado)
+        run: |
+          cargo build -p orchestrator --features dds
+          cargo test -p agent -p frontier-runtime -p dds-dataspace --features dds -- --test-threads=1
+
+      # G24: TODAS as crates, por crate (default/dds/research-openai). Sem
+      # `--workspace`, que unifica features e quebra os testes do space v2.
+      - name: testes do workspace (por crate, tres configuracoes)
+        run: bash tools/ws_test.sh

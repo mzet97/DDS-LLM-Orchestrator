@@ -16,6 +16,16 @@
 //!   que retornam `ToolError::NotConfigured` documentando o que falta — as
 //!   chamadas de API (httpx/psycopg/bs4) são follow-up, não foram inventadas.
 //!
+//! ## Modo CLIENTE MCP (`--mcp-server`)
+//!
+//! Com `--mcp-server PROGRAMA`, o gateway deixa de executar as tools nativas
+//! e passa a ser **cliente de um servidor MCP real** (ver `crate::mcp`):
+//! o registro passa a ser composto APENAS pelas tools anunciadas por
+//! `tools/list`, e cada `ToolCall.Request` aceito vira um `tools/call`
+//! (JSON-RPC 2.0 por stdio, timeout por chamada). Sem a flag, o comportamento
+//! acima fica intacto. O nome no barramento (`filesystem.read_file`) mapeia no
+//! nome MCP (`filesystem_read_file`) trocando `.` por `_`.
+//!
 //! ## Ciclo request→result (paridade com `main.py` Python)
 //! 1. Assina `ToolCall.Request`; ignora tudo que não for `status == PENDING`.
 //! 2. Política: se negada → `DENIED` + `"Negado pela politica de seguranca local"`.
@@ -29,6 +39,7 @@
 pub mod claim;
 pub mod error;
 pub mod handler;
+pub mod mcp;
 pub mod policy;
 pub mod service;
 pub mod tools;
@@ -39,6 +50,10 @@ pub mod dds;
 pub use claim::{ClaimDecision, ClaimError, ClaimStore, FileClaimStore, MemoryClaimStore, OwnerId};
 pub use error::ToolError;
 pub use handler::{ToolHandler, ToolRegistry};
+pub use mcp::{
+    dds_to_mcp_name, mcp_to_dds_name, McpClient, McpError, McpServerConfig, McpToolHandler,
+    McpTransport, StdioTransport,
+};
 pub use policy::{DenialReason, DistributedPolicy, PolicyDecision, PolicyIngestError};
 pub use service::{ServiceError, ToolCallService};
 pub use tools::{ExternalTool, FilesystemTool};

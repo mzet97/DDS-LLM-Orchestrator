@@ -1,0 +1,42 @@
+HEAD f3893fb; rustc rustc 1.103.0-nightly (1e69bab43 2026-12-19); CYCLONEDDS_STATIC=1
+GATE asanw_build_orchestrator RC=0 (54 s) ok=0 falhos=0 passaram=0 relatorios=0 alvo=4.2G livre_mb=7810
+GATE asanw_dds-dataspace RC=0 (114 s) ok=18 falhos=0 passaram=77 relatorios=0 alvo=4.8G livre_mb=7167
+GATE asanw_client RC=0 (24 s) ok=5 falhos=0 passaram=14 relatorios=0 alvo=4.9G livre_mb=7048
+GATE asanw_mcp-gateway RC=101 (85 s) ok=5 falhos=1 passaram=4 relatorios=0 alvo=5.6G livre_mb=6395
+GATE asanw_agent RC=0 (342 s) ok=15 falhos=0 passaram=97 relatorios=0 alvo=6.8G livre_mb=5146
+GATE asanw_dds-contract RC=0 (29 s) ok=10 falhos=0 passaram=55 relatorios=0 alvo=7.3G livre_mb=4663
+GATE asanw_orchestrator RC=0 (55 s) ok=8 falhos=0 passaram=52 relatorios=0 alvo=8.0G livre_mb=3924
+GATE asanw_llm-gateway RC=0 (19 s) ok=4 falhos=0 passaram=26 relatorios=0 alvo=8.3G livre_mb=3567
+GATE asanw_workflow-engine RC=0 (55 s) ok=9 falhos=0 passaram=78 relatorios=0 alvo=8.8G livre_mb=3058
+GATE asanw_policy-engine RC=0 (20 s) ok=7 falhos=0 passaram=43 relatorios=0 alvo=9.1G livre_mb=2768
+GATE asanw_studio-node RC=0 (28 s) ok=4 falhos=0 passaram=55 relatorios=0 alvo=9.5G livre_mb=2387
+GATE asanw_context-store RC=0 (17 s) ok=4 falhos=0 passaram=18 relatorios=0 alvo=9.7G livre_mb=2202
+GATE asanw_observability RC=0 (39 s) ok=2 falhos=0 passaram=21 relatorios=0 alvo=9.7G livre_mb=2138
+GATE asanw_luna-planner RC=0 (17 s) ok=5 falhos=0 passaram=115 relatorios=0 alvo=10G livre_mb=1826
+GATE asanw_decision-router RC=0 (17 s) ok=4 falhos=0 passaram=37 relatorios=0 alvo=11G livre_mb=1531
+PARADO por disco (livre_mb=1531) antes de frontier-runtime
+GATE leakw_client RC=0 (88 s) ok=1 falhos=0 passaram=3 relatorios=0 alvo=11G livre_mb=1531
+GATE leakw_ddsdataspace RC=0 (27 s) ok=1 falhos=0 passaram=2 relatorios=0 alvo=11G livre_mb=1531
+LOCK_UNCHANGED
+LINK nao verificado (binario de teste nao achado no log)
+LSAN_FLAGS 
+LSAN_CONTROLE_POSITIVO rc=0 relatorios=0
+SAN_DDS_WIDE_DONE
+GATE asanw_mcp-policy-isolado_1 RC=0 (16 s) teste=finished in 2.25s relatorios=0 await_sda_ms=0.19
+GATE asanw_mcp-policy-isolado_2 RC=0 (27 s) teste=finished in 2.23s relatorios=0 await_sda_ms=0.41
+GATE asanw_mcp-policy-isolado_3 RC=0 (17 s) teste=finished in 2.34s relatorios=0 await_sda_ms=0.64
+GATE asanw_mcp-gateway (repetido, --no-fail-fast, sem compilacao em curso) RC=101 (101 s) ok=17 falhos=1 passaram=62 relatorios=0
+MCP_RERUN_DONE
+GATE lsan_controle_positivo (bloco de 1 MB vazado numa thread ja terminada; nightly 1.103.0, -Zsanitizer=address, rustc puro): com detect_leaks=1 -> 5 relatorios em 5 corridas (SUMMARY: 1048576 byte(s) leaked in 1 allocation(s)); com detect_leaks=0 -> 0. Flags do runtime no binario de teste client-92b52d0eea26a1fb: detect_leaks e leak_check_at_exit presentes. ALCANCE: o LSan so acusa memoria inalcançavel — um ponteiro deixado em registrador morto esconde o bloco (sonda 2: 0 relatorio). Logs em logs/lsan_probe/.
+GATE asanw_mcp-gateway (suite pelo cargo, sob strace, 3x; logs em logs/mcp_stall/suite_r*.log) RC=0/0/0 ok=18 falhos=0; o dds_policy fez 2,56 / 2,44 / 2,40 s; unico passo sincrono de disco do teste: 1 fsync por escrita (22 a 51 ms com o disco em repouso); sar da janela das falhas: espera de 128 a 334 ms por pedido
+== cauda do ASan largo (libddsc estatica), depois de liberar disco: livre_mb=6185
+GATE asanw_frontier-runtime RC=0 (44 s) ok=6 falhos=0 passaram=28 relatorios=0 alvo=6.2G livre_mb=5731
+GATE asanw_spike-interop RC=0 (16 s) ok=11 falhos=0 passaram=0 relatorios=0 alvo=6.4G livre_mb=5462
+GATE asanw_benchmarks RC=0 (50 s) ok=3 falhos=0 passaram=30 relatorios=0 alvo=6.7G livre_mb=5183
+LOCK_UNCHANGED (cauda)
+SAN_DDS_WIDE_TAIL_DONE
+GATE lsan_flags_do_runtime (ASAN_OPTIONS=help=1 no binario client-92b52d0eea26a1fb, antes de apagar os executaveis): detect_leaks e leak_check_at_exit presentes ("Invoke leak checking in an atexit handler…"); NEEDED ddsc=0
+GATE link_estatico benchmarks-449d4a82d7b1f5ae: NEEDED ddsc=0 (0 = estatico); ldd: 0
+GATE link_estatico dds_bench-0b5ae279fe5d2446: NEEDED ddsc=0 (0 = estatico); ldd: 0
+GATE link_estatico dds_loopback-dc35687f9f9eaa8f: NEEDED ddsc=0 (0 = estatico); ldd: 0
+GATE link_estatico llm_client-543aa8d5a870b708: NEEDED ddsc=0 (0 = estatico); ldd: 0

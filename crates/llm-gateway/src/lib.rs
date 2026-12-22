@@ -1,12 +1,18 @@
-//! # LLM Gateway — Roteamento a provedores (Fase 3)
+//! # LLM Gateway — Cloud Inference Plane sobre DDS
 //!
-//! Substitui `src/orchestrator/llm_gateway/` (~1,0k LOC Python):
+//! Media requisições LLM do barramento DDS para provedores em nuvem
+//! (OpenRouter, etc.) com:
 //! - Multi-worker real (Semaphore N, sem GIL)
-//! - Roteamento de provedor: local (llama-server C++) vs cloud
-//! - Cache + rate-limit + 429
+//! - Governança distribuída fail-closed (`policy_engine::DistributedPolicy`)
+//! - Cache determinístico + rate-limit + 429
 //! - Failover cascading com circuit breaker (T-424)
+//! - Streaming SSE e function calling via overlay `CloudInferenceV2`
 
+pub mod cloud_service;
+#[cfg(feature = "dds")]
+pub mod dds;
 pub mod failover;
+pub mod providers;
 
 // NB: `FailoverTarget` NÃO é reexportado daqui — é definido localmente
 // abaixo (composto com `LlmProvider`/`priority`, que pertencem a este
@@ -161,6 +167,10 @@ impl RateLimiter {
         }
     }
 
+    // `fetch_update` foi renomeado para `try_update` no nightly; o stable do
+    // projeto ainda nao expoe o novo nome. O allow mantem os jobs de Miri e
+    // ASan (nightly, `-D warnings`) compilando sem mudar o comportamento.
+    #[allow(deprecated)]
     pub fn try_acquire(&self) -> bool {
         self.refill();
         self.tokens
@@ -170,6 +180,7 @@ impl RateLimiter {
             .is_ok()
     }
 
+    #[allow(deprecated)]
     fn refill(&self) {
         let now = std::time::Instant::now();
         let mut last = match self.last_refill.lock() {

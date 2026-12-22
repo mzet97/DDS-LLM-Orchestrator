@@ -1,0 +1,20 @@
+label=bench_b8373_now
+inicio_utc=2026-12-21T20:38:28.410Z
+descricao=cargo bench cache_hotpath (release) em ws-8373a12: --baseline ctrl_ba35eba
+dominio_dds=-
+vm_kernel=Linux 6.8.0-155-generic
+vm_cpu=Intel(R) Xeon(R) CPU E5-2680 v4 @ 2.40GHz nproc=8
+vm_mem_mb=15991 disco_livre=5.4G
+rustc_vm_default=rustc 1.97.1 (8bab26f4f 2026-07-14)
+cargo_vm_default=cargo 1.97.1 (c980f4866 2026-06-30)
+cmake=cmake version 3.28.3
+cc=cc (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0
+src=<R>/ws-8373a12
+git_head=
+git_branch=
+diff_sha256=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+diff_linhas=0
+lockfile_sha256=
+fim_utc=2026-12-21T20:38:28.509Z
+rc=3
+resultado=arvore ws-8373a12 ausente

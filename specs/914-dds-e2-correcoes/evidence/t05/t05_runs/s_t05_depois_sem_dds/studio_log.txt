@@ -1,0 +1,1 @@
+studio-noded: info: presenca DDS desativada (STUDIO_NODE_DDS_DOMAIN ausente) — descoberta apenas pelo catalogo local

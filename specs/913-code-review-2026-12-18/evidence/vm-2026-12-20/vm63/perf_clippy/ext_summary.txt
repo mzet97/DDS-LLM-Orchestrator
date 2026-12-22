@@ -1,0 +1,5 @@
+control-panel      RC=0   avisos_de_lint=0   erros=0
+orchestrator-studio RC=0   avisos_de_lint=0   erros=0
+== por lint
+lints desconhecidos nesta toolchain:
+PERF_CLIPPY_EXT_DONE (27 s)

@@ -1,0 +1,32 @@
+STEP 01_ws_tsan: rc=0 em 1129s
+=== agent: RC=0 relatorios=0 ===
+=== benchmarks: RC=0 relatorios=0 ===
+=== client: RC=0 relatorios=0 ===
+=== context-store: RC=0 relatorios=0 ===
+=== control-panel: RC=0 relatorios=0 ===
+=== dds-contract: RC=0 relatorios=0 ===
+=== dds-dataspace: RC=0 relatorios=0 ===
+=== decision-router: RC=0 relatorios=0 ===
+=== det-responder: RC=0 relatorios=0 ===
+=== frontier-runtime: RC=0 relatorios=0 ===
+=== llm-gateway: RC=0 relatorios=0 ===
+=== luna-planner: RC=0 relatorios=0 ===
+=== mcp-gateway: RC=0 relatorios=0 ===
+=== observability: RC=0 relatorios=0 ===
+=== openrouter: RC=0 relatorios=0 ===
+=== orch-common: RC=0 relatorios=0 ===
+=== orchestrator: RC=0 relatorios=0 ===
+=== policy-engine: RC=0 relatorios=0 ===
+=== qos-nfcm: RC=0 relatorios=0 ===
+=== spike-interop: RC=0 relatorios=0 ===
+=== studio-core: RC=0 relatorios=0 ===
+=== studio-node: RC=0 relatorios=0 ===
+=== workflow-engine: RC=0 relatorios=0 ===
+WS_TSAN_OK=23
+WS_TSAN_RACE=0
+WS_TSAN_FAIL=0
+WS_TSAN_RELATORIOS=0
+STEP 02_miri_instr_t06: rc=0 em 196s
+STEP 03_miri_state_machine: rc=0 em 17s
+STEP 04_miri_claim: rc=0 em 15s
+STEP 05_miri_output_budget: rc=1 em 143s

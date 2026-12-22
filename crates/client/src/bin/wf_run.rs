@@ -98,6 +98,7 @@ fn client_config(client_id: String, cfg: &Cfg) -> ClientConfig {
         client_id,
         dds_domain: cfg.domain,
         timeout_ms: cfg.timeout_ms,
+        event_channel_capacity: client::DEFAULT_EVENT_CHANNEL_CAPACITY,
     }
 }
 

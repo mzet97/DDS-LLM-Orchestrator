@@ -1,0 +1,21 @@
+   Compiling syn v2.0.119
+    Checking futures-util v0.3.34
+   Compiling cyclonedds-rust-sys v1.2.2
+   Compiling thiserror-impl v2.0.20
+   Compiling dds-contract v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/dds-contract)
+    Checking tokio v1.54.2
+   Compiling cyclonedds-derive v3.1.2
+    Checking aho-corasick v1.1.5
+    Checking regex-syntax v0.8.11
+    Checking serde v1.0.230
+    Checking thiserror v2.0.20
+    Checking regex-automata v0.4.18
+    Checking futures-executor v0.3.34
+    Checking futures v0.3.34
+   Compiling async-stream-impl v0.3.6
+   Compiling thiserror-impl v1.0.69
+    Checking async-stream v0.3.6
+    Checking thiserror v1.0.69
+    Checking regex v1.13.1
+    Checking cyclonedds v3.1.2
+    Finished `dev` profile [unoptimized] target(s) in 1m 24s

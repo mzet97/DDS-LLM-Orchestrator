@@ -1,0 +1,5 @@
+old-sem-dds: CPU 0% de um nucleo em 10 s; threads=9; sockets UDP=0; mudancas de contexto voluntarias/s=0
+old-dds0: CPU 63% de um nucleo em 10 s; threads=17; sockets UDP=4; mudancas de contexto voluntarias/s=0
+head-sem-dds: CPU 0% de um nucleo em 10 s; threads=9; sockets UDP=0; mudancas de contexto voluntarias/s=0
+head-dds0: CPU 9% de um nucleo em 10 s; threads=16; sockets UDP=4; mudancas de contexto voluntarias/s=0
+SPIN_TEST_DONE

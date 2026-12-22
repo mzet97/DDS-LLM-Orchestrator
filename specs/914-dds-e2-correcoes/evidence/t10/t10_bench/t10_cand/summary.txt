@@ -1,0 +1,15 @@
+STEP cand_hotpath: rc=101 em 57s
+                        time:   [31.073 µs 31.410 µs 31.740 µs]
+                        change: [-10.735% -9.6513% -8.5003%] (p = 0.00 < 0.05)
+                        time:   [263.95 µs 266.88 µs 270.12 µs]
+                        change: [-17.837% -16.602% -15.432%] (p = 0.00 < 0.05)
+                        time:   [1.0805 ms 1.0901 ms 1.1008 ms]
+                        change: [-15.089% -13.838% -12.512%] (p = 0.00 < 0.05)
+                        time:   [241.65 ns 243.63 ns 245.84 ns]
+                        change: [-9.6059% -6.8956% -4.8143%] (p = 0.00 < 0.05)
+STEP cand_dhat: rc=0 em 20s
+     Running `<R>/target/bench/release/examples/dhat_cache_profile`
+dhat_cache_profile concluido: chunks=2048 output_bytes=232362
+dhat: Total:     727,681 bytes in 9,232 blocks
+dhat: At t-gmax: 720,992 bytes in 9,193 blocks
+dhat: At t-end:  1,112 bytes in 4 blocks

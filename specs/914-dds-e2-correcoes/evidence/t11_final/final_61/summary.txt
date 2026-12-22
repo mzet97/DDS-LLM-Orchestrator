@@ -1,0 +1,13 @@
+STEP 01_fmt: rc=0 em 2s
+STEP 02_t809: rc=0 em 12s
+STEP 03_wpool: rc=0 em 100s
+STEP 04_waitset: rc=0 em 15s
+STEP 05_ghost: rc=0 em 36s
+STEP 06_ws_clippy: rc=0 em 450s
+STEP 07_ws_test: rc=0 em 1538s
+--- WS_CLIPPY ---
+WS_CLIPPY_FAIL=0
+WS_CLIPPY_ENV_BLOCKED=0
+--- WS_TEST ---
+WS_TEST_FAIL=0
+WS_TEST_ENV_BLOCKED=0

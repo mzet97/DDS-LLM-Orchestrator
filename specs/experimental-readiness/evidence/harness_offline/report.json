@@ -1,0 +1,10 @@
+{
+  "campaign_dir": "/tmp/harness-offline-2026-12-12",
+  "runs": 6,
+  "completed": 6,
+  "systems": [
+    "langgraph",
+    "maf"
+  ],
+  "paid_calls": false
+}

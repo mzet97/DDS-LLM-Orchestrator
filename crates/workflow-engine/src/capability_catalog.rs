@@ -36,6 +36,35 @@ pub const fn catalog_v1() -> Catalog {
     V1
 }
 
+/// Revisão 2 (Frontier DAG, ADR-03): os 8 rótulos de V1 **mais** `analysis` e
+/// `general`, na ordem do `plan_proposal_v1` do pacote. V1 permanece intacto
+/// (caminho Q12/A1); a revisão é pinada por intenção/anúncio.
+pub const V2: Catalog = Catalog {
+    revision: 2,
+    labels: &[
+        "analysis",
+        "research",
+        "rust_refactor",
+        "python_refactor",
+        "unit_testing",
+        "security_audit",
+        "code_review",
+        "summarization",
+        "translation",
+        "general",
+    ],
+};
+
+/// Catálogo por revisão pinada (`None` = revisão desconhecida — o chamador
+/// rejeita com causa tipada, nunca cai para "a mais recente").
+pub const fn catalog_for(revision: u32) -> Option<Catalog> {
+    match revision {
+        1 => Some(V1),
+        2 => Some(V2),
+        _ => None,
+    }
+}
+
 impl Catalog {
     pub fn contains(&self, label: &str) -> bool {
         self.labels.contains(&label)
@@ -62,6 +91,28 @@ impl Catalog {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn v2_has_ten_labels_and_extends_v1() {
+        assert_eq!(V2.revision, 2);
+        assert_eq!(V2.labels.len(), 10);
+        assert!(Catalog::duplicates(V2.labels.iter().copied()).is_empty());
+        for label in V1.labels {
+            assert!(V2.contains(label), "V2 precisa conter {label} de V1");
+        }
+        assert!(V2.contains("analysis"));
+        assert!(V2.contains("general"));
+        assert!(!V1.contains("analysis"));
+        assert!(!V1.contains("general"));
+    }
+
+    #[test]
+    fn catalog_for_is_pinned_by_revision() {
+        assert_eq!(catalog_for(1).map(|c| c.revision), Some(1));
+        assert_eq!(catalog_for(2).map(|c| c.revision), Some(2));
+        assert!(catalog_for(3).is_none());
+        assert!(catalog_for(0).is_none());
+    }
 
     #[test]
     fn v1_has_eight_labels_no_duplicates() {

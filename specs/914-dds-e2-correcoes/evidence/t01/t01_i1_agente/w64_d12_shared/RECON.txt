@@ -1,0 +1,18 @@
+== w64_d12_shared: 2112 registros = 2048 ok + 64 com falha
+   IDs distintos: 2112; amostras_status (contador do bench): veja summary.txt; IDs com falha distintos: 64
+   primeiros IDs com falha (tempos desde a 1ª linha do log do bench):
+     id=713401133288 retry_count=n/d no JSONL envio=+9.894s fim=+39.895s status=timeout latency_ms=30000.946563999998
+       agente: 2 linha(s) com o ID; claim=False; concluída=True
+         2026-12-21T17:48:13.696936Z  INFO agent::dds: task concluída task_id="713401133288" latency_ms=255
+         2026-12-21T17:48:25.706711Z  INFO agent::dds: terminal republicado dentro da janela do lease task_id="713401133288" attempts=5
+       cliente: 0 linha(s) com o ID; campos de tempo ausentes no registro: ['t_agent_queue_ns', 't_inference_ns']
+     id=0c0555314448 retry_count=n/d no JSONL envio=+9.903s fim=+39.905s status=timeout latency_ms=30001.669447
+       agente: 2 linha(s) com o ID; claim=False; concluída=True
+         2026-12-21T17:48:13.708848Z  INFO agent::dds: task concluída task_id="0c0555314448" latency_ms=256
+         2026-12-21T17:48:25.718322Z  INFO agent::dds: terminal republicado dentro da janela do lease task_id="0c0555314448" attempts=5
+       cliente: 0 linha(s) com o ID; campos de tempo ausentes no registro: ['t_agent_queue_ns', 't_inference_ns']
+     id=eb1572629e12 retry_count=n/d no JSONL envio=+9.903s fim=+39.905s status=timeout latency_ms=30001.553
+       agente: 2 linha(s) com o ID; claim=False; concluída=True
+         2026-12-21T17:48:13.708934Z  INFO agent::dds: task concluída task_id="eb1572629e12" latency_ms=256
+         2026-12-21T17:48:25.718370Z  INFO agent::dds: terminal republicado dentro da janela do lease task_id="eb1572629e12" attempts=5
+       cliente: 0 linha(s) com o ID; campos de tempo ausentes no registro: ['t_agent_queue_ns', 't_inference_ns']

@@ -1,0 +1,61 @@
+   Compiling hyper v1.11.0
+   Compiling tower v0.5.3
+   Compiling dds-contract v0.1.0 (<R>/ws-dev/crates/dds-contract)
+   Compiling axum-core v0.4.5
+   Compiling tower-http v0.6.11
+   Compiling hyper-util v0.1.20
+   Compiling dds-dataspace v0.1.0 (<R>/ws-dev/crates/dds-dataspace)
+   Compiling hyper-rustls v0.27.9
+   Compiling axum v0.7.9
+   Compiling reqwest v0.12.28
+   Compiling policy-engine v0.1.0 (<R>/ws-dev/crates/policy-engine)
+   Compiling openrouter v0.1.0 (<R>/ws-dev/crates/openrouter)
+   Compiling llm-gateway v0.1.0 (<R>/ws-dev/crates/llm-gateway)
+   Compiling orchestrator v0.1.0 (<R>/ws-dev/crates/orchestrator)
+    Finished `test` profile [unoptimized] target(s) in 33.37s
+     Running unittests src/lib.rs (<R>/target/chk/debug/deps/orchestrator-5aa444288cdc2357)
+
+running 18 tests
+test state_machine::tests::reassign_is_visible_when_mesh_matches_the_pending_requeue ... ok
+test state_machine::tests::reassign_expires_after_the_ttl_and_requires_a_terminal_outcome ... ok
+test state_machine::tests::reassign_stays_pending_while_the_previous_owner_holds_the_instance ... ok
+test state_machine::tests::test_complete_emits_canonical_finish_reason ... ok
+test state_machine::tests::test_invalid_transition_rejected ... ok
+test state_machine::tests::reassign_tomada_nao_vira_terminal ... FAILED
+test state_machine::tests::test_live_other_owner_blocks_requeue ... ok
+test state_machine::tests::test_dead_other_owner_requeues_from_fresh ... ok
+test state_machine::tests::test_mesh_terminal_blocks_requeue ... ok
+test state_machine::tests::test_no_fresh_falls_back_to_stale ... ok
+test state_machine::tests::test_reassign_increments_retry ... ok
+test state_machine::tests::test_reassign_limpa_target_agent ... ok
+test state_machine::tests::test_reassign_max_retries_fails ... ok
+test state_machine::tests::test_reassign_renova_created_at_ns ... ok
+test state_machine::tests::test_reclaim_after_reassign_full_cycle ... ok
+test state_machine::tests::test_unknown_wire_status_rejected ... ok
+test state_machine::tests::test_valid_transitions ... ok
+test state_machine::tests::transicao_de_expiracao_pending_para_failed ... FAILED
+
+failures:
+
+---- state_machine::tests::reassign_tomada_nao_vira_terminal stdout ----
+
+thread 'state_machine::tests::reassign_tomada_nao_vira_terminal' (127060) panicked at crates/orchestrator/src/state_machine.rs:332:9:
+assertion `left != right` failed: tentativa tomada não pode virar terminal
+  left: Expired
+ right: Expired
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- state_machine::tests::transicao_de_expiracao_pending_para_failed stdout ----
+
+thread 'state_machine::tests::transicao_de_expiracao_pending_para_failed' (127074) panicked at crates/orchestrator/src/state_machine.rs:315:9:
+PENDING com prazo vencido tem que poder expirar
+
+
+failures:
+    state_machine::tests::reassign_tomada_nao_vira_terminal
+    state_machine::tests::transicao_de_expiracao_pending_para_failed
+
+test result: FAILED. 16 passed; 2 failed; 0 ignored; 0 measured; 14 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p orchestrator --lib`
+TEST rc=101 em 34 s

@@ -327,6 +327,35 @@ impl LocalContextStore {
         Ok(())
     }
 
+    /// Grava VÁRIOS registros no journal numa única escrita (write-ahead) e faz
+    /// flush.
+    ///
+    /// P1-15 (review 2026-12-18): `expire_ttl` fazia um `write_all` + `flush`
+    /// por contexto expirado, com o `write_lock` retido durante todo o laço —
+    /// com K expirados, o lock ficava preso por K× a latência de I/O e todo
+    /// `put_snapshot`/`apply_update` fazia fila atrás dele.
+    async fn journal_append_many(&self, records: &[JournalRecord]) -> Result<(), StoreError> {
+        if records.is_empty() {
+            return Ok(());
+        }
+        if let Some(journal) = &self.journal {
+            let mut buffer = String::new();
+            for record in records {
+                let line = serde_json::to_string(record).map_err(StoreError::Json)?;
+                buffer.push_str(&line);
+                buffer.push('\n');
+            }
+            let mut file = journal.lock().await;
+            file.write_all(buffer.as_bytes())
+                .await
+                .map_err(StoreError::Io)?;
+            file.flush().await.map_err(StoreError::Io)?;
+            self.journaled_ops
+                .fetch_add(records.len() as u64, Ordering::Relaxed);
+        }
+        Ok(())
+    }
+
     /// Quantidade de contextos armazenados (inclui expirados ainda não varridos).
     pub fn len(&self) -> usize {
         self.entries.len()
@@ -419,9 +448,11 @@ impl ContextStore for LocalContextStore {
 
     async fn expire_ttl(&self) -> Result<u64, StoreError> {
         let now = now_ns();
-        // Mesma ordem do WAL das escritas: o tombstone entra no journal
-        // ANTES da remoção em memória, sob o write lock (REQ/T-820-15) —
-        // assim o replay pós-crash nunca ressuscita o expirado.
+        // Mesma ordem do WAL das escritas: os tombstones entram no journal
+        // ANTES das remoções em memória, sob o write lock (REQ/T-820-15) —
+        // assim o replay pós-crash nunca ressuscita o expirado. P1-15: os
+        // tombstones vão numa ÚNICA escrita, para que o lock não fique preso
+        // por K× a latência de I/O.
         let _write = self.write_lock.lock().await;
         let expired: Vec<String> = self
             .entries
@@ -429,18 +460,22 @@ impl ContextStore for LocalContextStore {
             .filter(|entry| entry.value().expires_at_ns <= now)
             .map(|entry| entry.key().clone())
             .collect();
-        let mut removed = 0u64;
-        for context_id in expired {
-            self.journal_append(&JournalRecord::Expire {
+        if expired.is_empty() {
+            return Ok(0);
+        }
+        let records: Vec<JournalRecord> = expired
+            .iter()
+            .map(|context_id| JournalRecord::Expire {
                 context_id: context_id.clone(),
             })
-            .await?;
-            self.entries.remove(&context_id);
+            .collect();
+        self.journal_append_many(&records).await?;
+        let mut removed = 0u64;
+        for context_id in &expired {
+            self.entries.remove(context_id);
             removed += 1;
         }
-        if removed > 0 {
-            tracing::info!(removed, "contextos expirados removidos");
-        }
+        tracing::info!(removed, "contextos expirados removidos");
         Ok(removed)
     }
 }

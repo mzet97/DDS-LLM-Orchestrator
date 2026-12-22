@@ -1,0 +1,22 @@
+label=chk_t08bp2
+inicio_utc=2026-12-21T20:20:43.985Z
+descricao=fmt e clippy do wip.patch em ws-dev
+dominio_dds=-
+vm_kernel=Linux 6.8.0-155-generic
+vm_cpu=QEMU Virtual CPU version 2.5+ nproc=8
+vm_mem_mb=15991 disco_livre=17G
+rustc_vm_default=rustc 1.96.0 (ac68faa20 2026-05-25)
+cargo_vm_default=cargo 1.96.0 (30a34c682 2026-05-25)
+cmake=cmake version 3.28.3
+cc=cc (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0
+src=<R>/ws-dev
+git_head=c199b38571de5a457e27e3335036be9747505770
+git_branch=HEAD
+diff_sha256=4590ac9b9505899fb7b69c900c7a3d90a2bd83b8ac022ef9bdf4b8e416c520a6
+diff_linhas=629
+lockfile_sha256=c3b085676edd6c3a94b3067f5ca11e0cd57bbf044a807c44bab8af207768102a
+rustc_na_arvore=rustc 1.95.0 (59807616e 2026-04-14)
+diff_sha256=e861ca88a2ba8cf628c130f6fff5ebd862ed9f9c34092b4236fa89f1227fa367 diff_linhas=626
+fim_utc=2026-12-21T20:20:59.082Z
+rc=1
+resultado=fmt_rc=1 clippy_rc=0

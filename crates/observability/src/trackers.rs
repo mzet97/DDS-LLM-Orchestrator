@@ -166,10 +166,13 @@ impl ErrorTracker {
     }
 }
 
-/// Tracker de custo (USD).
+/// Tracker de custo (USD) com distinção explícita entre custo reportado,
+/// estimado e desconhecido (Fase 4 — nunca trata custo ausente como zero).
 #[derive(Debug)]
 pub struct CostTracker {
-    total_micro_usd: AtomicU64, // micro-dollars para precisão
+    total_micro_usd: AtomicU64, // micro-dollars para precisão (reportado + legado)
+    estimated_micro_usd: AtomicU64,
+    unknown_calls: AtomicU64,
     count: AtomicU64,
 }
 
@@ -183,18 +186,54 @@ impl CostTracker {
     pub fn new() -> Self {
         Self {
             total_micro_usd: AtomicU64::new(0),
+            estimated_micro_usd: AtomicU64::new(0),
+            unknown_calls: AtomicU64::new(0),
             count: AtomicU64::new(0),
         }
     }
 
-    /// Registra custo em USD.
+    /// Registra custo em USD (compatibilidade).
     pub fn record(&self, cost_usd: f64) {
         let micro = (cost_usd * 1_000_000.0) as u64;
-        self.total_micro_usd.fetch_add(micro, Ordering::Relaxed);
+        self.record_reported_microusd(micro);
+    }
+
+    /// Registra custo reportado pelo provedor em micro-USD.
+    pub fn record_reported_microusd(&self, micro_usd: u64) {
+        self.total_micro_usd.fetch_add(micro_usd, Ordering::Relaxed);
         self.count.fetch_add(1, Ordering::Relaxed);
     }
 
-    /// Retorna custo total em USD.
+    /// Registra custo estimado (fallback de tabela de preços) em micro-USD.
+    pub fn record_estimated_microusd(&self, micro_usd: u64) {
+        self.estimated_micro_usd
+            .fetch_add(micro_usd, Ordering::Relaxed);
+        self.count.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// Registra uma chamada cujo custo não foi reportado nem estimado.
+    pub fn record_unknown(&self) {
+        self.unknown_calls.fetch_add(1, Ordering::Relaxed);
+        self.count.fetch_add(1, Ordering::Relaxed);
+    }
+
+    pub fn reported_microusd(&self) -> u64 {
+        self.total_micro_usd.load(Ordering::Relaxed)
+    }
+
+    pub fn estimated_microusd(&self) -> u64 {
+        self.estimated_micro_usd.load(Ordering::Relaxed)
+    }
+
+    pub fn unknown_calls(&self) -> u64 {
+        self.unknown_calls.load(Ordering::Relaxed)
+    }
+
+    pub fn has_unknown_costs(&self) -> bool {
+        self.unknown_calls() > 0
+    }
+
+    /// Retorna custo reportado total em USD.
     pub fn total_usd(&self) -> f64 {
         self.total_micro_usd.load(Ordering::Relaxed) as f64 / 1_000_000.0
     }
@@ -215,6 +254,8 @@ impl CostTracker {
 
     pub fn reset(&self) {
         self.total_micro_usd.store(0, Ordering::Relaxed);
+        self.estimated_micro_usd.store(0, Ordering::Relaxed);
+        self.unknown_calls.store(0, Ordering::Relaxed);
         self.count.store(0, Ordering::Relaxed);
     }
 }
@@ -271,5 +312,14 @@ mod tests {
         assert!((ct.total_usd() - 0.003).abs() < 1e-9);
         assert!((ct.mean_usd() - 0.0015).abs() < 1e-9);
         assert_eq!(ct.count(), 2);
+        assert!(!ct.has_unknown_costs());
+
+        ct.record_estimated_microusd(750);
+        ct.record_unknown();
+        assert_eq!(ct.reported_microusd(), 3000);
+        assert_eq!(ct.estimated_microusd(), 750);
+        assert_eq!(ct.unknown_calls(), 1);
+        assert!(ct.has_unknown_costs());
+        assert_eq!(ct.count(), 4);
     }
 }

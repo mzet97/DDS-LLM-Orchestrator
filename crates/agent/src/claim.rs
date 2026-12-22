@@ -52,12 +52,21 @@ where
         return false;
     }
 
-    // Ignorar tarefas antigas (> 10 segundos)
+    // Elegibilidade por deadline (P0-3 do review de 2026-12-18).
+    //
+    // Antes havia uma regra de IDADE FIXA (10 s): uma task que envelhecia na
+    // fila sem ser clamada ficava permanentemente in-claimável, e nada a
+    // republicava (`check_task_deadlines` do orquestrador é só observabilidade)
+    // — sob backlog as tasks eram perdidas em silêncio, nunca clamadas e nunca
+    // terminais. Agora vale o `deadline_ns` do produtor, que é o mesmo critério
+    // que o dispatcher já usa para descartar o claim ("task venceu aguardando
+    // capacidade"). `deadline_ns == 0` significa "ausente" (tarefas legadas e
+    // de teste) e não restringe.
     let now_ns = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
         .as_nanos() as u64;
-    if task.created_at_ns > 0 && now_ns.saturating_sub(task.created_at_ns) > 10_000_000_000 {
+    if task.deadline_ns > 0 && now_ns >= task.deadline_ns {
         return false;
     }
 
@@ -93,4 +102,143 @@ pub fn claim_task(task: &Task, agent_id: &str) -> Task {
 /// Retorna true se este agente ainda detém a task.
 pub fn confirm_ownership(task: &Task, agent_id: &str) -> bool {
     task.assigned_agent == agent_id && task.status == 1 // ASSIGNED
+}
+
+/// Fases monotônicas separadas do caminho de claim e execução (T-914-17).
+///
+/// Todas as durações são em nanossegundos medidos com `std::time::Instant` no
+/// mesmo processo (nunca subtração de relógios entre máquinas nem subtração de
+/// medianas). Separa explicitamente:
+/// 1. `slot_wait_ns`: fila interna até obter o permit de slot;
+/// 2. `write_assigned_ns`: `dds_write` de `ASSIGNED`;
+/// 3. `confirm_delay_ns`: espera deliberada (`AGENT_CONFIRM_DELAY_MS`);
+/// 4. `readback_ns`: releitura de ownership no RHC (`read_task_mesh`);
+/// 5. `exec_start_ns`: confirmação de ownership até `RUNNING` publicado;
+/// 6. `inference_ns`: duração da inferência no engine.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ClaimPhaseTimings {
+    pub slot_wait_ns: u64,
+    pub write_assigned_ns: u64,
+    pub confirm_delay_ns: u64,
+    pub readback_ns: u64,
+    pub readback_polls: u32,
+    pub exec_start_ns: u64,
+    pub inference_ns: u64,
+}
+
+impl ClaimPhaseTimings {
+    /// Soma das fases que compõem `t_agent_queue_ns` (do write de `ASSIGNED` ao
+    /// início efetivo da execução em `RUNNING`), destacando o peso de
+    /// `confirm_delay_ns` frente ao custo DDS/local real.
+    pub const fn claim_to_running_ns(&self) -> u64 {
+        self.write_assigned_ns
+            .saturating_add(self.confirm_delay_ns)
+            .saturating_add(self.readback_ns)
+            .saturating_add(self.exec_start_ns)
+    }
+
+    /// Parte de `claim_to_running_ns` que NÃO é a espera deliberada configurada.
+    pub const fn non_delay_overhead_ns(&self) -> u64 {
+        self.write_assigned_ns
+            .saturating_add(self.readback_ns)
+            .saturating_add(self.exec_start_ns)
+    }
+}
+
+/// Atraso controlado determinístico (ms) para o ensaio T07 com atraso variável
+/// na aplicação (`AGENT_CLAIM_JITTER_MS`). `0` quando `max_ms == 0`.
+pub fn controlled_claim_jitter_ms(
+    agent_id: &str,
+    task_id: &str,
+    retry_count: u32,
+    max_ms: u64,
+) -> u64 {
+    if max_ms == 0 {
+        return 0;
+    }
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in agent_id
+        .as_bytes()
+        .iter()
+        .chain(b":")
+        .chain(task_id.as_bytes())
+        .chain(&retry_count.to_le_bytes())
+    {
+        h ^= u64::from(*b);
+        h = h.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    h % (max_ms + 1)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn config() -> ClaimConfig {
+        ClaimConfig {
+            agent_id: "a1".to_string(),
+            specialization: Specialization::Text,
+            target_agent_prefix: String::new(),
+        }
+    }
+
+    fn task(status: i32, created_at_ns: u64, deadline_ns: u64) -> Task {
+        Task {
+            task_id: "t1".to_string(),
+            status,
+            created_at_ns,
+            deadline_ns,
+            model_required: Specialization::Text as i32,
+            ..Default::default()
+        }
+    }
+
+    fn now_ns() -> u64 {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos() as u64
+    }
+
+    /// P0-3 (review 2026-12-18): a regra de idade fixa (10 s) tornava a task
+    /// permanentemente in-claimável quando ela envelhecia na fila. Com
+    /// deadline no futuro, a idade não pode mais barrar o claim.
+    #[test]
+    fn task_antiga_com_deadline_no_futuro_continua_elegivel() {
+        let t = task(
+            0,
+            now_ns().saturating_sub(600_000_000_000), // criada há 10 min
+            now_ns() + 60_000_000_000,                // deadline em 1 min
+        );
+        assert!(is_eligible_with(&t, &config(), |_| false));
+    }
+
+    #[test]
+    fn task_com_deadline_vencido_nao_e_elegivel() {
+        let t = task(0, now_ns(), now_ns().saturating_sub(1));
+        assert!(!is_eligible_with(&t, &config(), |_| false));
+    }
+
+    /// `deadline_ns == 0` significa "ausente" (tarefas legadas/testes): não
+    /// restringe — antes a idade fixa as descartava depois de 10 s.
+    #[test]
+    fn task_sem_deadline_nao_e_restringida_por_idade() {
+        let t = task(0, now_ns().saturating_sub(600_000_000_000), 0);
+        assert!(is_eligible_with(&t, &config(), |_| false));
+    }
+
+    #[test]
+    fn task_nao_pendente_ou_ja_claimed_continua_inelegivel() {
+        let futuro = now_ns() + 60_000_000_000;
+        assert!(!is_eligible_with(
+            &task(1, now_ns(), futuro),
+            &config(),
+            |_| false
+        ));
+        assert!(!is_eligible_with(
+            &task(0, now_ns(), futuro),
+            &config(),
+            |_| true
+        ));
+    }
 }

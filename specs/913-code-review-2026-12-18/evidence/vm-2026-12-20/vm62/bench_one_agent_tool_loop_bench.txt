@@ -1,0 +1,12 @@
+carga no inicio: 0.03 0.34 0.99; rustc: binary: rustc
+REP=1 tree=ws-before RC=101 (125 s) carga=4.63
+REP=1 tree=ws-fix RC=101 (18 s) carga=3.94
+REP=1 tree=ws RC=0 (116 s) carga=1.99
+REP=2 tree=ws-before RC=101 (24 s) carga=2.30
+REP=2 tree=ws-fix RC=101 (21 s) carga=2.29
+REP=2 tree=ws RC=0 (152 s) carga=1.54
+REP=3 tree=ws-before RC=101 (23 s) carga=2.02
+REP=3 tree=ws-fix RC=101 (18 s) carga=2.01
+REP=3 tree=ws RC=0 (100 s) carga=1.50
+BENCH_ONE_DONE
+TOOL_LOOP_BENCH_DONE

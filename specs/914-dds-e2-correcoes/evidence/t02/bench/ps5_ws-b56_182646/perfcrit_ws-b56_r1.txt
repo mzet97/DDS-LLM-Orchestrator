@@ -1,0 +1,12 @@
+Gnuplot not found, using plotters backend
+Benchmarking topic_caches_upsert_and_read_task
+Benchmarking topic_caches_upsert_and_read_task: Warming up for 3.0000 s
+Benchmarking topic_caches_upsert_and_read_task: Collecting 20 samples in estimated 8.0000 s (29M iterations)
+Benchmarking topic_caches_upsert_and_read_task: Analyzing
+topic_caches_upsert_and_read_task
+                        time:   [268.02 ns 272.55 ns 277.71 ns]
+                        change: [-1.7671% -0.5895% +0.6707%] (p = 0.36 > 0.05)
+                        No change in performance detected.
+Found 1 outliers among 20 measurements (5.00%)
+  1 (5.00%) high mild
+

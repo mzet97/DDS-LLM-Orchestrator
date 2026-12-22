@@ -1,0 +1,154 @@
+   Compiling smallvec v1.15.2
+   Compiling stable_deref_trait v1.2.1
+   Compiling serde v1.0.230
+   Compiling zerofrom v0.1.8
+   Compiling futures-sink v0.3.34
+   Compiling tracing-core v0.1.36
+   Compiling writeable v0.6.4
+   Compiling litemap v0.8.3
+   Compiling utf8_iter v1.0.4
+   Compiling futures-channel v0.3.34
+   Compiling yoke v0.8.3
+   Compiling parking_lot_core v0.9.12
+   Compiling zerocopy v0.8.56
+   Compiling http v1.5.0
+   Compiling percent-encoding v2.3.2
+   Compiling zerovec v0.11.7
+   Compiling futures-util v0.3.34
+   Compiling parking_lot v0.12.5
+   Compiling zerotrie v0.2.5
+   Compiling tokio v1.54.2
+   Compiling tracing v0.1.44
+   Compiling foldhash v0.2.0
+   Compiling zeroize v1.9.0
+   Compiling hashbrown v0.17.1
+   Compiling tinystr v0.8.4
+   Compiling potential_utf v0.1.6
+   Compiling rustls-pki-types v1.15.1
+   Compiling icu_collections v2.3.0
+   Compiling icu_locale_core v2.3.0
+   Compiling http-body v1.1.0
+   Compiling icu_properties_data v2.3.0
+   Compiling icu_normalizer_data v2.3.0
+   Compiling getrandom v0.2.17
+   Compiling typenum v1.20.1
+   Compiling untrusted v0.9.0
+   Compiling try-lock v0.2.5
+   Compiling tower-service v0.3.3
+   Compiling ring v0.17.14
+   Compiling want v0.3.1
+   Compiling thiserror v1.0.69
+   Compiling httparse v1.10.1
+   Compiling form_urlencoded v1.2.3
+   Compiling atomic-waker v1.1.2
+   Compiling subtle v2.6.1
+   Compiling icu_provider v2.3.0
+   Compiling bitflags v2.13.1
+   Compiling generic-array v0.14.7
+   Compiling icu_normalizer v2.3.0
+   Compiling icu_properties v2.3.0
+   Compiling utf8parse v0.2.2
+   Compiling anstyle-parse v1.0.0
+   Compiling regex-automata v0.4.18
+   Compiling dds-contract v0.1.0 (<R>/ws-dev/crates/dds-contract)
+   Compiling crypto-common v0.1.7
+   Compiling block-buffer v0.10.4
+   Compiling sync_wrapper v1.0.2
+   Compiling ipnet v2.12.1
+   Compiling rustls-webpki v0.103.16
+   Compiling log v0.4.33
+   Compiling idna_adapter v1.2.2
+   Compiling idna v1.1.0
+   Compiling equivalent v1.0.2
+   Compiling base64 v0.22.1
+   Compiling tower-layer v0.3.3
+   Compiling rustls v0.23.46
+   Compiling colorchoice v1.0.5
+   Compiling is_terminal_polyfill v1.70.2
+   Compiling anstyle-query v1.1.5
+   Compiling url v2.5.9
+   Compiling anstream v1.0.0
+   Compiling indexmap v2.14.0
+   Compiling futures-executor v0.3.34
+   Compiling libsqlite3-sys v0.39.1
+   Compiling digest v0.10.7
+   Compiling hashlink v0.12.3
+   Compiling webpki-roots v1.0.12
+   Compiling ahash v0.8.12
+   Compiling half v2.7.1
+   Compiling serde_spanned v0.6.9
+   Compiling toml_datetime v0.6.11
+   Compiling winnow v0.7.15
+   Compiling toml_write v0.1.2
+   Compiling strsim v0.11.1
+   Compiling cpufeatures v0.2.17
+   Compiling fallible-streaming-iterator v0.1.9
+   Compiling fallible-iterator v0.3.0
+   Compiling ryu v1.0.23
+   Compiling clap_builder v4.6.6
+   Compiling dashmap v6.2.1
+   Compiling serde_urlencoded v0.7.1
+   Compiling rusqlite v0.41.1
+   Compiling hyper v1.11.0
+   Compiling tower v0.5.3
+   Compiling tower-http v0.6.11
+   Compiling hyper-util v0.1.20
+   Compiling tokio-util v0.7.19
+   Compiling toml_edit v0.22.27
+   Compiling ciborium-ll v0.2.2
+   Compiling sha2 v0.10.9
+   Compiling orch-common v0.1.0 (<R>/ws-dev/crates/orch-common)
+   Compiling async-stream v0.3.6
+   Compiling futures v0.3.34
+   Compiling http-body-util v0.1.5
+   Compiling lazy_static v1.5.0
+   Compiling sharded-slab v0.1.7
+   Compiling ciborium v0.2.2
+   Compiling regex v1.13.1
+   Compiling tokio-rustls v0.26.4
+   Compiling clap v4.6.6
+   Compiling matchers v0.2.0
+   Compiling tracing-log v0.2.0
+   Compiling tinytemplate v1.2.1
+   Compiling tracing-serde v0.2.0
+   Compiling hyper-rustls v0.27.9
+   Compiling thread_local v1.1.10
+   Compiling nu-ansi-term v0.50.3
+   Compiling reqwest v0.12.28
+   Compiling criterion v0.5.1
+   Compiling tracing-subscriber v0.3.23
+   Compiling hostname v0.4.2
+   Compiling toml v0.8.23
+   Compiling dds-dataspace v0.1.0 (<R>/ws-dev/crates/dds-dataspace)
+   Compiling openrouter v0.1.0 (<R>/ws-dev/crates/openrouter)
+   Compiling workflow-engine v0.1.0 (<R>/ws-dev/crates/workflow-engine)
+   Compiling agent v0.1.0 (<R>/ws-dev/crates/agent)
+    Finished `test` profile [unoptimized] target(s) in 16.67s
+     Running unittests src/lib.rs (<R>/target/chk/debug/deps/agent-f8148516b399acf0)
+
+running 2 tests
+test engine_cloud::tests::take_telemetry_removes_the_whole_family_and_keeps_the_neighbors ... FAILED
+test engine_cloud::tests::telemetry_map_has_a_ceiling ... FAILED
+
+failures:
+
+---- engine_cloud::tests::take_telemetry_removes_the_whole_family_and_keeps_the_neighbors stdout ----
+
+thread 'engine_cloud::tests::take_telemetry_removes_the_whole_family_and_keeps_the_neighbors' (70421) panicked at crates/agent/src/engine_cloud.rs:954:13:
+task-1#0#t0 deveria ter saído com a família
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- engine_cloud::tests::telemetry_map_has_a_ceiling stdout ----
+
+thread 'engine_cloud::tests::telemetry_map_has_a_ceiling' (70422) panicked at crates/agent/src/engine_cloud.rs:981:9:
+o mapa de telemetria não tem teto: guardou as 5 000 entradas
+
+
+failures:
+    engine_cloud::tests::take_telemetry_removes_the_whole_family_and_keeps_the_neighbors
+    engine_cloud::tests::telemetry_map_has_a_ceiling
+
+test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured; 75 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p agent --lib`
+TEST rc=101 em 17 s

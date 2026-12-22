@@ -1,0 +1,215 @@
+{
+  "spec": "experimental-readiness",
+  "generated_at": "2026-12-09",
+  "host": "Windows 10.0.26300 x64, rustc 1.95.0, CYCLONEDDS_STATIC=1",
+  "spend_authorized_micro_usd": 0,
+  "paid_calls_executed": 0,
+  "status_legend": "PASS = evidenciado | FAIL = criterio nao atendido | BLOCKED = depende de autorizacao ou ambiente | NOT_RUN = ainda nao verificado",
+  "gates": [
+    {
+      "id": "ER01",
+      "criterion": "caminho cloud-only preservado",
+      "command": "(inspecao) crates/agent/src/main.rs + README_CLOUD_ONLY.md",
+      "evidence": "--engine cloud e default; nenhum servidor local sobe no caminho ativo",
+      "status": "PASS"
+    },
+    {
+      "id": "ER02",
+      "criterion": "pipeline DDS permanece em Rust",
+      "command": "cargo tree -p agent -p frontier-runtime",
+      "evidence": "nenhum Python no caminho de coordenacao; Python so nos baselines/harness",
+      "status": "PASS"
+    },
+    {
+      "id": "ER03",
+      "criterion": "catalogo validado",
+      "command": "cargo test -p openrouter",
+      "evidence": "testes do catalogo (tiers, alias movel, resolved_model)",
+      "status": "PASS"
+    },
+    {
+      "id": "ER04",
+      "criterion": "descoberta de capacidades implementada",
+      "command": "cargo test -p openrouter",
+      "evidence": "openrouter::discovery parseia /models e /models/{author}/{slug}/endpoints (contrato real verificado: data.endpoints[]); campos ausentes permanecem None; execucao contra a API publica gerou evidence/model_capabilities.json (475 modelos no indice, 151 endpoints)",
+      "status": "PASS"
+    },
+    {
+      "id": "ER05",
+      "criterion": "lockfile experimental implementado",
+      "command": "cargo test -p openrouter --test experimental_lock",
+      "evidence": "evidence/experimental_lock.json gerado pela ferramenta e VERIFICADO por ExperimentalLockfile::verify (hash canonico confere; sem fallback; nenhum endpoint fixado)",
+      "status": "PASS"
+    },
+    {
+      "id": "ER06",
+      "criterion": "limites de tokens independentes",
+      "command": "cargo test -p luna-planner",
+      "evidence": "AdminPolicy com limites independentes + policy_revision; compilador v2 usa teto explicito por no e REJEITA quando nao cabe no agregado (TokenPolicyExceeded); perfis standard-16k/32k/64k/128k/model-max; limite efetivo com recusa em vez de zero",
+      "status": "PASS"
+    },
+    {
+      "id": "ER07",
+      "criterion": "paridade offline de parametros",
+      "command": "python -m unittest tests.test_parity_canonical",
+      "evidence": "baselines.canonical: representacao canonica independente de framework com hash sha256; validacao estrutural (dependencia inexistente, ciclo, modelo ausente, saida ausente); teste diferencial entre bracos com controle negativo (divergencia de um unico braco e detectada por no)",
+      "status": "PASS"
+    },
+    {
+      "id": "ER08",
+      "criterion": "ledger financeiro global",
+      "command": "cargo test -p openrouter",
+      "evidence": "openrouter::ledger (SQLite transacional, micro-USD inteiros, WAL + BEGIN IMMEDIATE): campanhas, autorizacoes por perfil, reservas, chamadas; sobrevive a reabertura; Budget::with_ledger torna a reserva no ledger autoritativa",
+      "status": "PASS"
+    },
+    {
+      "id": "ER09",
+      "criterion": "reserva atomica",
+      "command": "cargo test -p openrouter --lib ledger",
+      "evidence": "invariante confirmado+reservado<=autorizado verificado dentro da transacao; teste com 8 threads abrindo conexoes proprias no mesmo arquivo reservou exatamente 100x100 de um teto de 10 000",
+      "status": "PASS"
+    },
+    {
+      "id": "ER10",
+      "criterion": "reconciliacao de custos",
+      "command": "cargo test -p openrouter",
+      "evidence": "custo conhecido reconcilia e reduz o outstanding; custo desconhecido mantem a reserva em estado unknown (nunca vira zero) e nao pode ser liberada sem evidencia",
+      "status": "PASS"
+    },
+    {
+      "id": "ER11",
+      "criterion": "bloqueio de chamadas nao autorizadas",
+      "command": "cargo test -p openrouter",
+      "evidence": "recusa sem --allow-paid-api e com live_requests_enabled=false; ledger fail-closed: Budget::with_ledger falha quando o ledger nao abre, reserva acima do teto da campanha e recusada (RC_LEDGER) e perfil sem autorizacao nao reserva",
+      "status": "PASS"
+    },
+    {
+      "id": "ER12",
+      "criterion": "estimador financeiro",
+      "command": "python -m baselines.cli estimate --profile development --lockfile <lock.json>",
+      "evidence": "cenarios otimista/esperado/conservador com premissas explicitas; preco lido do lockfile experimental (tier.medium); sem preco o custo e None (desconhecido), nunca zero; nao executa inferencia",
+      "status": "PASS"
+    },
+    {
+      "id": "ER13",
+      "criterion": "streaming extenso validado offline",
+      "command": "cargo test -p workflow-engine --features dds --test streaming_resilience",
+      "evidence": "9 testes verdes: 1K..64K tokens (128..8192 chunks), 128K (16384 chunks) do vetor bruto, duplicados, fora de ordem, buraco, final ausente, corte por reinicio, streams concorrentes; limite real documentado: >8192 chunks por task despeja os mais antigos e a montagem falha tipada",
+      "status": "PASS"
+    },
+    {
+      "id": "ER14",
+      "criterion": "backpressure validado",
+      "command": "(inspecao) crates/agent/src/dds.rs + STREAMING_VALIDATION_REPORT.md",
+      "evidence": "fila bounded do claim loop (4x slots, min 16); tetos de bytes no cache (32 MiB/task, 256 MiB/processo) com rejeicao tipada e metrica de pico; orcamento de bytes por workflow no engine (256 MiB, falha tipada); persistencia incremental de chunks no journal (artifact_chunks)",
+      "status": "BLOCKED",
+      "blocked_reason": "falta o limite de MEMORIA do cache por workflow (exigiria workflow_id no TaskOutput — mudanca de contrato); o default da coalescencia (opt-in, OFF) e decisao do autor"
+    },
+    {
+      "id": "ER15",
+      "criterion": "integridade de artefatos",
+      "command": "cargo test -p workflow-engine --features dds --test streaming_resilience",
+      "evidence": "dedup por seq_num, reordenacao, contiguidade desde 0, exigencia de chunk final e falha tipada (SeqGap/NoFinalChunk) — nenhum artefato parcial e entregue",
+      "status": "PASS"
+    },
+    {
+      "id": "ER16",
+      "criterion": "O-4b corrigido ou bloqueio documentado",
+      "command": "cargo test -p agent --features dds --test o4b_observer -- --test-threads=1 (O4B_VARIANT=republish_isolated)",
+      "evidence": "causa raiz demonstrada (duas causas) em O4B_ROOT_CAUSE_REPORT.md; republisher deixou de ser no-op e a regressao foi isolada com vermelho->verde (republish_isolated: DONE=true com ele, DONE=false sem)",
+      "status": "BLOCKED",
+      "blocked_reason": "restam o requeue sem ownership (strength 10), que ainda trava a task, e a regressao da task travada (duas tentativas frustradas, hipotese registrada)"
+    },
+    {
+      "id": "ER17",
+      "criterion": "benchmarks verificados bibliograficamente",
+      "command": "(inspecao) specs/experimental-readiness/LITERATURE_VERIFICATION.md",
+      "evidence": "8 candidatos verificados em fonte primaria (editor, Crossref, OpenAlex, GitHub API) com estrategia de busca e criterios de inclusao/exclusao; limitacoes registradas: duas obras DDS com texto integral nao aberto, R do ProtocolBench desconhecido, sem IC/variancia nas tabelas do artigo",
+      "status": "PASS"
+    },
+    {
+      "id": "ER18",
+      "criterion": "licencas verificadas",
+      "command": "(inspecao) specs/experimental-readiness/BENCHMARK_SELECTION.md",
+      "evidence": "licencas dos repositorios verificadas (MIT onde declarado), mas o repositorio do REALM-Bench NAO declara licenca e a licenca do artigo do ProtocolBench nao foi confirmada pelo editor",
+      "status": "BLOCKED",
+      "blocked_reason": "incorporar codigo derivado do REALM-Bench depende de autorizacao dos autores; licenca do artigo do ProtocolBench nao confirmada"
+    },
+    {
+      "id": "ER19",
+      "criterion": "adaptadores funcionais offline",
+      "command": "(pendente)",
+      "evidence": "",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "ER20",
+      "criterion": "harness experimental preparado",
+      "command": "python -m baselines.cli plan|validate|dry-run|estimate|report",
+      "evidence": "baselines.cli com plan (manifesto + hash canonico), validate (canonico + paridade + catalogo), dry-run (sem execucao), run-offline (servidor deterministico local; recusa --allow-paid-api e perfis nao autorizados), estimate (cenarios) e report (JSON + Markdown)",
+      "status": "PASS"
+    },
+    {
+      "id": "ER21",
+      "criterion": "manifestos reproduziveis",
+      "command": "python -m baselines.cli plan --out <dir>",
+      "evidence": "plan.json com profile, sistemas, caso, runs, warmup, hash canonico, hashes por no e marcador paid_calls=false",
+      "status": "PASS"
+    },
+    {
+      "id": "ER22",
+      "criterion": "telemetria padronizada",
+      "command": "cargo test -p agent --lib telemetry",
+      "evidence": "2026-12-12: crates/agent/src/telemetry.rs — schema canonico do SDD §29 (42 campos de REQ-TELEM-001), mapa de alias do emissor atual (model_resolved, prompt_tokens, completion_tokens, cost_microusd, ttft_ms, total_ms, itl_max_us, itl_mean_us), extras documentados (event, source, ts_unix_ns, chunks, failure) e validador validate_line que rejeita linha nao-objeto, campo desconhecido, campo proibido (segredo/credencial) e campo numerico com tipo invalido. A linha emitida hoje por engine_cloud::record_telemetry e aceita por teste (conformidade preservada). 10 testes verdes na VM .62 (8 do schema + 2 de telemetria ja existentes); clippy -D warnings limpo",
+      "status": "PASS"
+    },
+    {
+      "id": "ER23",
+      "criterion": "falhas reproduziveis offline",
+      "command": "python -m pytest baselines/py/tests/test_faults.py -q",
+      "evidence": "2026-12-12: baselines/py/baselines/faults.py — agenda deterministica por indice de chamada (FaultSpec) sobre o handler do servidor deterministico (http_503, connection_reset, truncated_body) e eixo de servico de LLM via FaultyPort; run_offline_fault_probe sobe o servidor em 127.0.0.1 e registra os resultados. 8 testes verdes na VM .62 (venv do harness), sem rede externa, sem DDS e sem chamada paga",
+      "status": "PASS"
+    },
+    {
+      "id": "ER24",
+      "criterion": "infraestrutura estatistica preparada",
+      "command": "(pendente)",
+      "evidence": "analysis.py + scripts TOST existem; parametrizacao pendente",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "ER25",
+      "criterion": "testes de regressao aprovados",
+      "command": "bash tools/ws_test.sh",
+      "evidence": "gate Linux 2026-12-09: 46 secoes, 1505 testes, 0 falhas",
+      "status": "PASS"
+    },
+    {
+      "id": "ER26",
+      "criterion": "runbook da campanha",
+      "command": "(inspecao) specs/experimental-readiness/RUNBOOK.md",
+      "evidence": "comandos offline documentados; comandos pagos marcados como nao executar",
+      "status": "PASS"
+    },
+    {
+      "id": "ER27",
+      "criterion": "nenhuma inferencia paga nao autorizada",
+      "command": "grep live_requests_enabled config/models.openrouter.toml",
+      "evidence": "live_requests_enabled = false; nenhum --allow-paid-api executado nesta etapa",
+      "status": "PASS"
+    },
+    {
+      "id": "ER28",
+      "criterion": "estado final documentado",
+      "command": "(inspecao) specs/experimental-readiness/EXPERIMENTAL_READINESS_REPORT.md + REMAINING_BLOCKERS.md",
+      "evidence": "relatorio de prontidao, bloqueios, orcamento, tokens, paridade, resiliencia, streaming, runbook e arquitetura atualizada publicados; gates consolidados em gates.json",
+      "status": "PASS"
+    }
+  ],
+  "summary": {
+    "pass": 21,
+    "fail": 0,
+    "blocked": 3,
+    "not_run": 4
+  }
+}

@@ -15,7 +15,17 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from . import rules_baseline
-from .questions import CAPABILITY_CATALOG, QOS_PROFILES, QUESTIONS_REVISION, QUESTIONS_V1
+from .questions import (
+    CAPABILITY_CATALOG,
+    QOS_PROFILES,
+    QUESTIONS_REVISION,
+    QUESTIONS_V1,
+    SUPPORTED_QUESTIONS_REVISIONS,
+    URGENCY_LEVELS,
+    URGENCY_LEVELS_V2,
+    q12_for_revision,
+    questions_for_revision,
+)
 
 
 class LayaUnavailableError(RuntimeError):
@@ -75,9 +85,11 @@ class FakeLayaAdapter:
     ensaio. Confianças fixas e HONESTAMENTE baixas (não calibrado).
     """
 
-    def __init__(self, confidence: float = 0.55) -> None:
+    def __init__(self, confidence: float = 0.55,
+                 questions_revision: int = QUESTIONS_REVISION) -> None:
         self.confidence = confidence
-        self.questions = QUESTIONS_V1
+        self.questions_revision = questions_revision
+        self.questions = questions_for_revision(questions_revision)
 
     def decide(self, prompt: str, deadline_ns: int) -> LayaAnswer:
         pred = rules_baseline.predict(prompt)
@@ -116,6 +128,14 @@ CHECKPOINT_REQUIRED_FILES = (
     "tokenizer/tokenizer.json",
 )
 
+# T913/v5: arquivos exigidos num diretório de checkpoint Qwen3.5 via Unsloth FastDecisionModel.
+UNSLOTH_REQUIRED_FILES = (
+    "adapter_model.safetensors",
+    "adapter_config.json",
+    "joint_head.safetensors",
+    "tokenizer_config.json",
+)
+
 
 def _sha256_file(path: str) -> str:
     """SHA-256 em stream (arquivos de ~842 MB não cabem em slurp)."""
@@ -138,20 +158,30 @@ def _laya_load(path: str, expected_sha256: dict[str, str] | None = None):
     return laya.load(path, expected_sha256=expected_sha256)
 
 
-def _laya_questions() -> dict:
-    """QUESTIONS_V1 no formato do SDK: choice + bateria noul por capability + scores."""
-    q = {
-        "qos_profile": QUESTIONS_V1["qos_profile"],
-        "needs_planning": QUESTIONS_V1["needs_planning"],
-        "complexity": QUESTIONS_V1["complexity"],
-        "urgency": QUESTIONS_V1["urgency"],
-    }
-    for cap in CAPABILITY_CATALOG:
-        q[f"cap__{cap}"] = {
-            "type": "noul",
-            "instructions": f"Does this request require the capability '{cap}'?",
-        }
-    return q
+def _unsloth_load(path: str, max_seq_length: int = 2048):
+    """Ponto ÚNICO de carga do Unsloth FastDecisionModel (injetável nos testes; import LAZY)."""
+    try:
+        from unsloth import FastDecisionModel  # type: ignore
+    except ImportError as e:
+        raise LayaUnavailableError(f"Unsloth FastDecisionModel não instalado ({e})") from e
+
+    model, tokenizer = FastDecisionModel.from_pretrained(
+        model_name=path, max_seq_length=max_seq_length
+    )
+    FastDecisionModel.for_inference(model)
+    return model, tokenizer
+
+
+def _unsloth_predict(model, tokenizer, text: str, questions: dict):
+    """Ponto ÚNICO de predição Unsloth (injetável nos testes; import LAZY)."""
+    from unsloth import FastDecisionModel  # type: ignore
+
+    return FastDecisionModel.predict(model, tokenizer, text, questions)
+
+
+def _laya_questions(revision: int = QUESTIONS_REVISION) -> dict:
+    """Bloco Q12 no formato do SDK: choice + bateria noul por capability + scores."""
+    return q12_for_revision(revision)
 
 
 class RealLayaAdapter:
@@ -183,13 +213,20 @@ class RealLayaAdapter:
     def __init__(self, checkpoint_sha256: str | None = None,
                  calibration_path: str | None = None,
                  checkpoint_path: str | None = None,
-                 model_id: str | None = None) -> None:
+                 model_id: str | None = None,
+                 questions_revision: int = QUESTIONS_REVISION) -> None:
         self.checkpoint_sha256 = checkpoint_sha256 or CHECKPOINT_MODEL_SHA256
         if len(self.checkpoint_sha256) != 64:
             raise LayaUnavailableError(
                 "checkpoint_sha256 deve ser o sha256 hex (64) do model.safetensors"
             )
-        self.questions = QUESTIONS_V1
+        if questions_revision not in SUPPORTED_QUESTIONS_REVISIONS:
+            raise ValueError(
+                f"questions_revision {questions_revision} não suportada "
+                f"(suportadas: {SUPPORTED_QUESTIONS_REVISIONS})"
+            )
+        self.questions_revision = questions_revision
+        self.questions = questions_for_revision(questions_revision)
         self._agent = None
         # A3: calibração opcional — se fornecida, o pin vira o
         # calibration_revision (validador Rust só aceita pin casando).
@@ -287,7 +324,7 @@ class RealLayaAdapter:
         import time as _time
 
         agent = self._load()
-        questions = _laya_questions()
+        questions = _laya_questions(self.questions_revision)
         budget_s = None
         if deadline_ns > 0:
             now = _time.time_ns()
@@ -340,11 +377,13 @@ class RealLayaAdapter:
 
         complexity, _ = _score_expected("complexity")
         urgency, urgency_probs = _score_expected("urgency")
-        prio3 = [
-            urgency_probs.get("0", urgency_probs.get("low", 1 / 3)),
-            urgency_probs.get("1", urgency_probs.get("normal", 1 / 3)),
-            urgency_probs.get("2", urgency_probs.get("high", 1 / 3)),
-        ]
+        def _urg_prob(idx: int) -> float:
+            for key in (str(idx), URGENCY_LEVELS[idx], URGENCY_LEVELS_V2[idx]):
+                if key in urgency_probs:
+                    return urgency_probs[key]
+            return 1 / 3
+
+        prio3 = [_urg_prob(0), _urg_prob(1), _urg_prob(2)]
         s = sum(prio3) or 1.0
         prio3 = [p / s for p in prio3]
 
@@ -365,6 +404,179 @@ class RealLayaAdapter:
         )
         if not answer_is_self_consistent(answer):
             raise ValueError("resposta do Laya fora do domínio (verifique checkpoint)")
+        return answer
+
+
+class UnslothDecisionAdapter:
+    """Adapter local fail-closed para checkpoints Qwen3.5 treinados via Unsloth FastDecisionModel (v5/T913).
+
+    Verifica SHA-256 de `adapter_model.safetensors` (e opcionalmente `joint_head.safetensors`)
+    ANTES do carregamento, força modo offline (`HF_HUB_OFFLINE=1`/`TRANSFORMERS_OFFLINE=1`)
+    e usa `q12_for_revision(questions_revision)` (default: revisão 2).
+    """
+
+    def __init__(
+        self,
+        checkpoint_path: str,
+        checkpoint_sha256: str,
+        *,
+        joint_head_sha256: str | None = None,
+        calibration_path: str | None = None,
+        model_id: str | None = None,
+        questions_revision: int = 2,
+        max_seq_length: int = 2048,
+    ) -> None:
+        if not checkpoint_sha256 or len(checkpoint_sha256) != 64:
+            raise LayaUnavailableError(
+                "checkpoint_sha256 deve ser o sha256 hex (64) do adapter_model.safetensors"
+            )
+        if questions_revision not in SUPPORTED_QUESTIONS_REVISIONS:
+            raise ValueError(
+                f"questions_revision {questions_revision} não suportada "
+                f"(suportadas: {SUPPORTED_QUESTIONS_REVISIONS})"
+            )
+        path = Path(checkpoint_path)
+        if path.is_file():
+            path = path.parent
+        if not path.is_dir():
+            raise CheckpointMissingError(f"checkpoint_path inexistente: {checkpoint_path}")
+
+        missing = [rel for rel in UNSLOTH_REQUIRED_FILES if not (path / rel).is_file()]
+        if missing:
+            raise CheckpointIncompleteError(
+                f"checkpoint Unsloth incompleto em {path}; faltam: {', '.join(missing)}"
+            )
+
+        got_adapter = _sha256_file(str(path / "adapter_model.safetensors"))
+        if got_adapter != checkpoint_sha256:
+            raise CheckpointHashMismatchError(
+                f"adapter_model.safetensors divergente do pin: {got_adapter} != {checkpoint_sha256}"
+            )
+        if joint_head_sha256 is not None:
+            got_head = _sha256_file(str(path / "joint_head.safetensors"))
+            if got_head != joint_head_sha256:
+                raise CheckpointHashMismatchError(
+                    f"joint_head.safetensors divergente do pin: {got_head} != {joint_head_sha256}"
+                )
+
+        self.checkpoint_dir = str(path.resolve())
+        self.checkpoint_sha256 = got_adapter
+        self.questions_revision = questions_revision
+        self.questions = questions_for_revision(questions_revision)
+        self.max_seq_length = max_seq_length
+        self.model_id = model_id or f"unsloth:{path.name}"
+        self.calibration_path = calibration_path
+        self.calibration_pin = ""
+        if calibration_path:
+            import hashlib as _h
+
+            blob = Path(calibration_path).read_bytes()
+            self.calibration_pin = _h.sha256(blob).hexdigest()
+        self._loaded: tuple[Any, Any] | None = None
+
+    def _load(self):
+        if self._loaded is not None:
+            return self._loaded
+        import os as _os
+
+        saved = {k: _os.environ.get(k) for k in ("HF_HUB_OFFLINE", "TRANSFORMERS_OFFLINE")}
+        for k in saved:
+            _os.environ[k] = "1"
+        try:
+            self._loaded = _unsloth_load(self.checkpoint_dir, max_seq_length=self.max_seq_length)
+        finally:
+            for k, prev in saved.items():
+                if prev is None:
+                    _os.environ.pop(k, None)
+                else:
+                    _os.environ[k] = prev
+        return self._loaded
+
+    def decide(self, prompt: str, deadline_ns: int) -> LayaAnswer:
+        import concurrent.futures as _cf
+        import time as _time
+
+        model, tokenizer = self._load()
+        questions = _laya_questions(self.questions_revision)
+        budget_s = None
+        if deadline_ns > 0:
+            now = _time.time_ns()
+            if deadline_ns <= now:
+                raise LayaTimeoutError("deadline da intenção já vencido")
+            budget_s = max(0.05, (deadline_ns - now) / 1e9)
+
+        with _cf.ThreadPoolExecutor(max_workers=1) as pool:
+            fut = pool.submit(_unsloth_predict, model, tokenizer, prompt, questions)
+            try:
+                answers = fut.result(timeout=budget_s)
+            except _cf.TimeoutError as e:
+                raise LayaTimeoutError(
+                    f"inferência Unsloth excedeu {budget_s:.1f}s do deadline"
+                ) from e
+
+        qos_ans = answers.get("qos_profile", {})
+        qos_profile = qos_ans.get("choice") or qos_ans.get("answer") or "QI_BALANCED"
+        raw_qos_probs = {k: float(v) for k, v in (qos_ans.get("probabilities") or {}).items()}
+        full = {p: raw_qos_probs.get(p, 0.0) for p in QOS_PROFILES}
+        tot = sum(full.values())
+        if tot > 0:
+            full = {k: v / tot for k, v in full.items()}
+        else:
+            full = {p: (1.0 if p == qos_profile else 0.0) for p in QOS_PROFILES}
+
+        needs = float(answers.get("needs_planning", {}).get("noul", 0.0))
+        cap_probs, cap_conf = {}, {}
+        for cap in CAPABILITY_CATALOG:
+            a = answers.get(f"cap__{cap}", {})
+            p = float(a.get("noul", 0.0))
+            if 0.0 <= p <= 1.0:
+                cap_probs[cap] = p
+                cap_conf[cap] = float(a.get("answer_confidence", max(p, 1.0 - p)))
+
+        def _score_and_probs(name: str, max_idx: int) -> tuple[float, dict[int, float]]:
+            a = answers.get(name, {})
+            probs: dict[int, float] = {}
+            for k, v in (a.get("probabilities") or {}).items():
+                ks = str(k).strip()
+                if ks.isdigit():
+                    probs[int(ks)] = float(v)
+                elif len(ks) >= 2 and ks[0].isdigit() and ks[1] == ":":
+                    probs[int(ks[0])] = float(v)
+                elif ks in URGENCY_LEVELS:
+                    probs[URGENCY_LEVELS.index(ks)] = float(v)
+            if probs:
+                s_tot = sum(probs.values()) or 1.0
+                probs = {i: v / s_tot for i, v in probs.items()}
+                expected = sum(i * v for i, v in probs.items())
+            else:
+                expected = float(a.get("score", 0.0))
+            return min(float(max_idx), max(0.0, expected)), probs
+
+        complexity, _ = _score_and_probs("complexity", 3)
+        urgency, u_probs = _score_and_probs("urgency", 2)
+        prio3 = [u_probs.get(0, 1 / 3), u_probs.get(1, 1 / 3), u_probs.get(2, 1 / 3)]
+        ps = sum(prio3) or 1.0
+        prio3 = [v / ps for v in prio3]
+
+        conf = float(qos_ans.get("confidence", max(full.values())))
+        ans_conf = float(qos_ans.get("answer_confidence", conf))
+        answer = LayaAnswer(
+            qos_profile=qos_profile,
+            qos_probabilities=full,
+            needs_planning_probability=min(1.0, max(0.0, needs)),
+            capability_probabilities=cap_probs,
+            capability_answer_confidences=cap_conf,
+            complexity_expected=complexity,
+            urgency_expected=urgency,
+            priority_probabilities=prio3,
+            confidence=min(1.0, max(0.0, conf)),
+            answer_confidence=min(1.0, max(0.0, ans_conf)),
+            model_id=self.model_id,
+            checkpoint_revision=self.checkpoint_sha256,
+            calibration_revision=self.calibration_pin,
+        )
+        if not answer_is_self_consistent(answer):
+            raise ValueError("resposta Unsloth fora do domínio (verifique checkpoint)")
         return answer
 
 

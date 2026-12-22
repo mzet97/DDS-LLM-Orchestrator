@@ -1,0 +1,37 @@
+   Compiling dds-contract v0.1.0 (/home/agent/tese-review-2026-12-20/ws-sec/crates/dds-contract)
+   Compiling dds-dataspace v0.1.0 (/home/agent/tese-review-2026-12-20/ws-sec/crates/dds-dataspace)
+   Compiling policy-engine v0.1.0 (/home/agent/tese-review-2026-12-20/ws-sec/crates/policy-engine)
+   Compiling llm-gateway v0.1.0 (/home/agent/tese-review-2026-12-20/ws-sec/crates/llm-gateway)
+    Finished `release` profile [optimized] target(s) in 40.89s
+    Analyzing /home/agent/tese-review-2026-12-20/target-bloat/release/llm-gateway
+
+ File  .text     Size Crate
+10.9%  34.4%   1.9MiB [Unknown]
+ 4.7%  14.9% 849.7KiB std
+ 1.8%   5.7% 325.3KiB rustls
+ 1.7%   5.2% 297.3KiB cyclonedds_rust_sys
+ 1.5%   4.8% 276.3KiB ring
+ 1.2%   3.8% 219.1KiB clap_builder
+ 0.8%   2.6% 149.5KiB llm_gateway
+ 0.8%   2.5% 145.0KiB regex_syntax
+ 0.7%   2.1% 117.6KiB reqwest
+ 0.6%   2.0% 111.7KiB regex_automata
+ 0.6%   1.8% 103.6KiB tokio
+ 0.6%   1.7%  99.0KiB libsqlite3_sys
+ 0.5%   1.6%  88.9KiB openrouter
+ 0.5%   1.4%  81.8KiB serde_json
+ 0.5%   1.4%  81.2KiB hyper_util
+ 0.4%   1.2%  69.8KiB tracing_subscriber
+ 0.4%   1.1%  64.3KiB hyper
+ 0.4%   1.1%  64.0KiB webpki
+ 0.4%   1.1%  64.0KiB toml_edit
+ 0.3%   0.9%  49.4KiB http
+ 0.3%   0.8%  48.1KiB url
+ 0.2%   0.6%  37.0KiB futures_util
+ 0.2%   0.5%  29.1KiB idna
+ 0.1%   0.4%  24.4KiB winnow
+ 0.1%   0.3%  17.1KiB serde_core
+ 1.4%   4.4% 252.8KiB And 54 more crates. Use -n N to show more.
+31.7% 100.0%   5.6MiB .text section size, the file size is 17.6MiB
+
+Note: numbers above are a result of guesswork. They are not 100% correct and never will be.

@@ -6,14 +6,18 @@ use dashmap::DashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-/// Evento de trace processado.
+/// Evento de trace processado (preserva cadeia de correlação completa:
+/// `trace_id` → `task_id` → `request_id` → `agent_id` → `component_id`).
 #[derive(Debug, Clone)]
 pub struct TraceEvent {
     pub trace_id: String,
     pub seq_num: u32,
     pub event_type: i32,
     pub task_id: String,
+    pub request_id: String,
     pub agent_id: String,
+    pub component_id: String,
+    pub component_type: i32,
     pub payload_json: String,
     pub timestamp_ns: u64,
 }
@@ -46,7 +50,10 @@ impl TraceCollector {
             seq_num: event.seq_num,
             event_type: event.event_type,
             task_id: event.task_id.clone(),
+            request_id: event.request_id.clone(),
             agent_id: event.agent_id.clone(),
+            component_id: event.component_id.clone(),
+            component_type: event.component_type,
             payload_json: event.payload_json.clone(),
             timestamp_ns: event.timestamp_ns,
         };
@@ -104,10 +111,14 @@ impl TraceCollector {
 
         let write_result = (|| -> anyhow::Result<()> {
             let file_path = self.output_dir.join("traces.jsonl");
-            let mut file = std::fs::OpenOptions::new()
+            let file = std::fs::OpenOptions::new()
                 .create(true)
                 .append(true)
                 .open(&file_path)?;
+            // P2 (review de 2026-12-18): sem `BufWriter`, cada `writeln!` era
+            // um syscall — em FS de rede (o workspace está em SMB), um
+            // round-trip por evento. O handle continua aberto a cada flush.
+            let mut file = std::io::BufWriter::new(file);
 
             use std::io::Write;
             for event in &drained {
@@ -116,12 +127,17 @@ impl TraceCollector {
                     "seq_num": event.seq_num,
                     "event_type": event.event_type,
                     "task_id": event.task_id,
+                    "request_id": event.request_id,
                     "agent_id": event.agent_id,
+                    "component_id": event.component_id,
+                    "component_type": event.component_type,
                     "payload_json": event.payload_json,
                     "timestamp_ns": event.timestamp_ns,
                 });
                 writeln!(file, "{}", json)?;
             }
+            // O `BufWriter` descartado ignora erros: flush explícito.
+            file.flush()?;
             Ok(())
         })();
 
@@ -146,6 +162,21 @@ impl TraceCollector {
     pub fn clear(&self) {
         self.events.clear();
         self.total_count.store(0, Ordering::Relaxed);
+    }
+}
+
+/// O [`Drop`] faz o flush do que ainda não foi gravado (P2 do review de
+/// 2026-12-18): os eventos ingeridos desde o último flush periódico eram
+/// perdidos em silêncio quando o coletor saía. Erro de escrita aqui só é
+/// logado — não há para quem devolver.
+impl Drop for TraceCollector {
+    fn drop(&mut self) {
+        if let Err(e) = self.flush() {
+            tracing::warn!(
+                error = %e,
+                "TraceCollector descartado com eventos nao gravados"
+            );
+        }
     }
 }
 
@@ -206,6 +237,8 @@ mod tests {
         let first: serde_json::Value = serde_json::from_str(lines[0]).unwrap();
         assert_eq!(first["trace_id"], "t1");
         assert_eq!(first["seq_num"], 0);
+        assert!(first.get("request_id").is_some());
+        assert!(first.get("component_id").is_some());
     }
 
     /// REQ/T-820-04: dois flushes não duplicam linhas — o arquivo contém
@@ -271,5 +304,25 @@ mod tests {
         assert_eq!(tc.trace_count(), 1);
         assert_eq!(tc.get_trace("t1").len(), 2);
         assert_eq!(tc.event_count(), 2);
+    }
+
+    /// P2 (review de 2026-12-18): eventos ingeridos após o último flush não se
+    /// perdem quando o coletor sai de escopo — o `Drop` grava o resto.
+    #[test]
+    fn drop_grava_os_eventos_ainda_em_memoria() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("traces.jsonl");
+        {
+            let tc = TraceCollector::new(dir.path().to_str().unwrap()).unwrap();
+            tc.ingest(&make_event("trace-1", 0));
+            tc.flush().unwrap();
+            // INGERIDOS DEPOIS do flush: sem o Drop, perdidos.
+            tc.ingest(&make_event("trace-1", 1));
+            tc.ingest(&make_event("trace-2", 0));
+            assert_eq!(tc.event_count(), 3);
+        }
+        let lines = std::fs::read_to_string(&path).expect("o Drop gravou o arquivo");
+        assert_eq!(lines.lines().count(), 3, "{lines}");
+        assert!(lines.contains("\"trace_id\":\"trace-2\""));
     }
 }

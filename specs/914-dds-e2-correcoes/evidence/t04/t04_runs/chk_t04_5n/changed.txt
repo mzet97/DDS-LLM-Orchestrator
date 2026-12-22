@@ -1,0 +1,6 @@
+crates/agent/src/dds.rs
+crates/agent/src/output_terminal.rs
+crates/agent/tests/output_ghost_final.rs
+crates/dds-dataspace/src/writer_pool.rs
+crates/dds-dataspace/tests/writer_pool.rs
+specs/914-dds-e2-correcoes/tasks.md

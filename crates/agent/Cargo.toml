@@ -4,13 +4,14 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
-description = "Agente/proxy: assume tasks via DDS e faz ponte com o llama-server C++. 1º alvo da migração."
+description = "Agente Rust do Execution Plane: reivindica tasks via DDS, delega inferência cloud ao llm-gateway (DDS-first) e ferramentas ao mcp-gateway."
 
 [dependencies]
-dds-dataspace = { version = "=0.1.0", path = "../dds-dataspace" }
-dds-contract = { version = "=0.1.0", path = "../dds-contract" }
-orch-common = { version = "=0.1.0", path = "../orch-common" }
-workflow-engine = { version = "=0.1.0", path = "../workflow-engine" }
+dds-dataspace = { version = "=0.2.0", path = "../dds-dataspace" }
+dds-contract = { version = "=0.2.0", path = "../dds-contract" }
+orch-common = { version = "=0.2.0", path = "../orch-common" }
+workflow-engine = { version = "=0.2.0", path = "../workflow-engine" }
+openrouter = { version = "=0.2.0", path = "../openrouter" }
 sha2 = "0.10"
 cyclonedds = { workspace = true, optional = true }
 tokio = { workspace = true }
@@ -23,9 +24,13 @@ futures-core = "0.3"
 futures-util = "0.3"
 clap = { version = "4", features = ["derive"] }
 hostname = "0.4"
-reqwest = { version = "0.12", features = ["json", "stream"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "rustls-tls"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
+dashmap = { workspace = true }
+
+[dev-dependencies]
+criterion = { version = "0.5", features = ["html_reports"] }
 
 [features]
 default = []
@@ -35,6 +40,10 @@ security = ["dds", "cyclonedds/security", "dds-dataspace/security", "dds-contrac
 [[bin]]
 name = "agent"
 path = "src/main.rs"
+
+[[bench]]
+name = "tool_loop_bench"
+harness = false
 
 [lints]
 workspace = true

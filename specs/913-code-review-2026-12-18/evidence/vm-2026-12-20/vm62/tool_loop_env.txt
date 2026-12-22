@@ -1,0 +1,3 @@
+ws-fix: bench nativo (efd9846)
+ws-before: bench nativo (c0de629)
+ws: bench nativo (593e9a4)

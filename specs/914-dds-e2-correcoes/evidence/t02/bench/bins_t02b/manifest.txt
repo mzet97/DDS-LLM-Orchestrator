@@ -1,0 +1,25 @@
+label=bins_t02b
+inicio_utc=2026-12-21T19:07:48.276Z
+descricao=build debug dos binarios em ws-dev
+dominio_dds=-
+vm_kernel=Linux 6.8.0-155-generic
+vm_cpu=Intel(R) Xeon(R) CPU E5-2680 v4 @ 2.40GHz nproc=8
+vm_mem_mb=15991 disco_livre=5.6G
+rustc_vm_default=rustc 1.97.1 (8bab26f4f 2026-07-14)
+cargo_vm_default=cargo 1.97.1 (c980f4866 2026-06-30)
+cmake=cmake version 3.28.3
+cc=cc (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0
+src=<R>/ws-dev
+git_head=de48ca523cbc401b734a12ad608dc0b04e4ee482
+git_branch=HEAD
+diff_sha256=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+diff_linhas=0
+lockfile_sha256=c3b085676edd6c3a94b3067f5ca11e0cd57bbf044a807c44bab8af207768102a
+rustc_na_arvore=rustc 1.95.0 (59807616e 2026-04-14) cargo_na_arvore=cargo 1.95.0 (f2d3ce0bd 2026-03-21)
+binario=<R>/target/dbg-t02/debug/agent sha256=d2cd76d0fa46e7b2e8bcfa02119c20028cfbfb0f04256b05bf5a7e0e895caa82 NEEDED_ddsc=0
+binario=<R>/target/dbg-t02/debug/dds-bench sha256=e41d346f3631b58e9cfec54681967db599fa2ad14a768c56b0f31d8e8f7aeab0 NEEDED_ddsc=0
+binario=<R>/target/dbg-t02/debug/orchestrator sha256=3a3527ec3cb9e756eda0097b5247c7d87e2fe326581096ad36e6ca09b566cced NEEDED_ddsc=0
+binario=<R>/target/dbg-t02/debug/studio-noded sha256=3a8615b86bc685cde2dd1e80ee97cfff9725bc9784c5757d66981ca0c95a501b NEEDED_ddsc=0
+fim_utc=2026-12-21T19:08:01.349Z
+rc=0
+resultado=BUILD debug rc=0

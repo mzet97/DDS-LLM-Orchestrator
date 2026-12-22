@@ -1,0 +1,102 @@
+2026-12-21T17:43:08.237849Z  INFO dds_bench::app: dds-bench iniciando scenario=E2 name=Vazão sob Concorrência domain=231 duration_s=12.0 arm=nfcm workers=64 tasks_reader="per-worker"
+2026-12-21T17:43:08.245915Z  INFO dds_dataspace: DataSpace iniciado com 19 tópicos domain_id=231 ownership_strength=10
+2026-12-21T17:43:08.247584Z  INFO benchmarks::driver: closed-loop: iniciando fase de concorrência level=64 phase=1 of=1 phase_s=12.0
+2026-12-21T17:43:08.447487Z  INFO cache_stats: cache_stats tasks_len=64 tasks_rejected=0 tasks_evicted=0 cache_rejections=0 output_bytes_rejected=0 output_bytes=10283 output_bytes_peak=10283 rss_kb=18924
+2026-12-21T17:43:09.248630Z  INFO bench_stats: bench_stats elapsed_s=1.001078109 submitted=256 ok=192 errors=0 timeouts=0 status_samples=58086
+2026-12-21T17:43:09.453129Z  INFO cache_stats: cache_stats tasks_len=256 tasks_rejected=0 tasks_evicted=0 cache_rejections=0 output_bytes_rejected=0 output_bytes=106106 output_bytes_peak=106106 rss_kb=25204
+2026-12-21T17:43:10.248359Z  INFO bench_stats: bench_stats elapsed_s=2.000801193 submitted=448 ok=384 errors=0 timeouts=0 status_samples=110515
+2026-12-21T17:43:10.459027Z  INFO cache_stats: cache_stats tasks_len=484 tasks_rejected=0 tasks_evicted=0 cache_rejections=0 output_bytes_rejected=0 output_bytes=201201 output_bytes_peak=201201 rss_kb=35456
+2026-12-21T17:43:11.248449Z  INFO bench_stats: bench_stats elapsed_s=3.000861127 submitted=640 ok=576 errors=0 timeouts=0 status_samples=171955
+2026-12-21T17:43:11.464923Z  INFO cache_stats: cache_stats tasks_len=704 tasks_rejected=0 tasks_evicted=0 cache_rejections=0 output_bytes_rejected=0 output_bytes=292110 output_bytes_peak=292110 rss_kb=42772
+2026-12-21T17:43:12.248494Z  INFO bench_stats: bench_stats elapsed_s=4.000933954 submitted=832 ok=768 errors=0 timeouts=0 status_samples=233395
+2026-12-21T17:43:12.469829Z  INFO cache_stats: cache_stats tasks_len=896 tasks_rejected=0 tasks_evicted=0 cache_rejections=0 output_bytes_rejected=0 output_bytes=387114 output_bytes_peak=387114 rss_kb=54824
+2026-12-21T17:43:13.248011Z  INFO bench_stats: bench_stats elapsed_s=5.000440096 submitted=1056 ok=992 errors=0 timeouts=0 status_samples=312587
+2026-12-21T17:43:13.478314Z  INFO cache_stats: cache_stats tasks_len=1088 tasks_rejected=0 tasks_evicted=0 cache_rejections=0 output_bytes_rejected=0 output_bytes=482846 output_bytes_peak=482846 rss_kb=60660
+2026-12-21T17:43:14.248790Z  INFO bench_stats: bench_stats elapsed_s=6.001217581 submitted=1280 ok=1216 errors=0 timeouts=0 status_samples=395649
+2026-12-21T17:43:14.485866Z  INFO cache_stats: cache_stats tasks_len=1305 tasks_rejected=0 tasks_evicted=0 cache_rejections=0 output_bytes_rejected=0 output_bytes=578851 output_bytes_peak=578851 rss_kb=67536
+2026-12-21T17:43:15.248408Z  INFO bench_stats: bench_stats elapsed_s=7.00085212 submitted=1472 ok=1408 errors=0 timeouts=0 status_samples=484851
+2026-12-21T17:43:15.490968Z  INFO cache_stats: cache_stats tasks_len=1536 tasks_rejected=0 tasks_evicted=0 cache_rejections=0 output_bytes_rejected=0 output_bytes=670488 output_bytes_peak=670488 rss_kb=77688
+2026-12-21T17:43:16.248792Z  INFO bench_stats: bench_stats elapsed_s=8.001220599 submitted=1664 ok=1600 errors=0 timeouts=0 status_samples=573363
+2026-12-21T17:43:16.497552Z  INFO cache_stats: cache_stats tasks_len=1728 tasks_rejected=0 tasks_evicted=0 cache_rejections=0 output_bytes_rejected=0 output_bytes=764127 output_bytes_peak=764127 rss_kb=91964
+2026-12-21T17:43:17.247859Z  INFO bench_stats: bench_stats elapsed_s=9.000304586 submitted=1861 ok=1797 errors=0 timeouts=0 status_samples=673775
+2026-12-21T17:43:17.501872Z  INFO cache_stats: cache_stats tasks_len=1920 tasks_rejected=0 tasks_evicted=0 cache_rejections=0 output_bytes_rejected=0 output_bytes=859040 output_bytes_peak=859040 rss_kb=98172
+2026-12-21T17:43:18.127062Z  WARN dds_dataspace::cache: task cache full, rejecting new task (NOT delivered downstream) cache_size=2048 rejected_total=1
+2026-12-21T17:43:18.181628Z  WARN dds_dataspace::cache: task cache full, rejecting new task (NOT delivered downstream) cache_size=2048 rejected_total=256
+2026-12-21T17:43:18.199895Z  WARN dds_dataspace::cache: task cache full, rejecting new task (NOT delivered downstream) cache_size=2048 rejected_total=512
+2026-12-21T17:43:18.218901Z  WARN dds_dataspace::cache: task cache full, rejecting new task (NOT delivered downstream) cache_size=2048 rejected_total=768
+2026-12-21T17:43:18.236315Z  WARN dds_dataspace::cache: task cache full, rejecting new task (NOT delivered downstream) cache_size=2048 rejected_total=1024
+2026-12-21T17:43:18.253205Z  WARN dds_dataspace::cache: task cache full, rejecting new task (NOT delivered downstream) cache_size=2048 rejected_total=1280
+2026-12-21T17:43:18.269547Z  WARN dds_dataspace::cache: task cache full, rejecting new task (NOT delivered downstream) cache_size=2048 rejected_total=1536
+2026-12-21T17:43:18.284226Z  WARN dds_dataspace::cache: task cache full, rejecting new task (NOT delivered downstream) cache_size=2048 rejected_total=1792
+2026-12-21T17:43:18.299079Z  WARN dds_dataspace::cache: task cache full, rejecting new task (NOT delivered downstream) cache_size=2048 rejected_total=2048
+2026-12-21T17:43:18.309795Z  INFO cache_stats: cache_stats tasks_len=2048 tasks_rejected=2246 tasks_evicted=0 cache_rejections=0 output_bytes_rejected=0 output_bytes=931749 output_bytes_peak=931749 rss_kb=104764
+2026-12-21T17:43:18.309886Z  INFO bench_stats: bench_stats elapsed_s=10.062348178 submitted=2100 ok=2036 errors=0 timeouts=0 status_samples=777452
+2026-12-21T17:43:18.312911Z  WARN dds_dataspace::cache: task cache full, rejecting new task (NOT delivered downstream) cache_size=2048 rejected_total=2304
+2026-12-21T17:43:18.327915Z  WARN dds_dataspace::cache: task cache full, rejecting new task (NOT delivered downstream) cache_size=2048 rejected_total=2560
+2026-12-21T17:43:18.343345Z  WARN dds_dataspace::cache: task cache full, rejecting new task (NOT delivered downstream) cache_size=2048 rejected_total=2816
+2026-12-21T17:43:18.358925Z  WARN dds_dataspace::cache: task cache full, rejecting new task (NOT delivered downstream) cache_size=2048 rejected_total=3072
+2026-12-21T17:43:18.373797Z  WARN dds_dataspace::cache: task cache full, rejecting new task (NOT delivered downstream) cache_size=2048 rejected_total=3328
+2026-12-21T17:43:18.389241Z  WARN dds_dataspace::cache: task cache full, rejecting new task (NOT delivered downstream) cache_size=2048 rejected_total=3584
+2026-12-21T17:43:18.405114Z  WARN dds_dataspace::cache: task cache full, rejecting new task (NOT delivered downstream) cache_size=2048 rejected_total=3840
+2026-12-21T17:43:18.421409Z  WARN dds_dataspace::cache: task cache full, rejecting new task (NOT delivered downstream) cache_size=2048 rejected_total=4096
+2026-12-21T17:43:18.511581Z  INFO cache_stats: cache_stats tasks_len=2048 tasks_rejected=4160 tasks_evicted=0 cache_rejections=0 output_bytes_rejected=0 output_bytes=931840 output_bytes_peak=931840 rss_kb=106108
+2026-12-21T17:43:19.248369Z  INFO bench_stats: bench_stats elapsed_s=11.000792721 submitted=2112 ok=2048 errors=0 timeouts=0 status_samples=841203
+2026-12-21T17:43:19.518660Z  INFO cache_stats: cache_stats tasks_len=2048 tasks_rejected=4160 tasks_evicted=0 cache_rejections=0 output_bytes_rejected=0 output_bytes=931840 output_bytes_peak=931840 rss_kb=107084
+2026-12-21T17:43:20.248068Z  INFO bench_stats: bench_stats elapsed_s=12.000511055 submitted=2112 ok=2048 errors=0 timeouts=0 status_samples=907891
+2026-12-21T17:43:20.524904Z  INFO cache_stats: cache_stats tasks_len=2048 tasks_rejected=4160 tasks_evicted=0 cache_rejections=0 output_bytes_rejected=0 output_bytes=931840 output_bytes_peak=931840 rss_kb=108128
+2026-12-21T17:43:21.248317Z  INFO bench_stats: bench_stats elapsed_s=13.000760412 submitted=2112 ok=2048 errors=0 timeouts=0 status_samples=960240
+2026-12-21T17:43:21.531222Z  INFO cache_stats: cache_stats tasks_len=2048 tasks_rejected=4160 tasks_evicted=0 cache_rejections=0 output_bytes_rejected=0 output_bytes=931840 output_bytes_peak=931840 rss_kb=108884
+2026-12-21T17:43:22.248411Z  INFO bench_stats: bench_stats elapsed_s=14.000854135 submitted=2112 ok=2048 errors=0 timeouts=0 status_samples=1014387
+2026-12-21T17:43:22.537341Z  INFO cache_stats: cache_stats tasks_len=2048 tasks_rejected=4160 tasks_evicted=0 cache_rejections=0 output_bytes_rejected=0 output_bytes=931840 output_bytes_peak=931840 rss_kb=109676
+2026-12-21T17:43:23.248194Z  INFO bench_stats: bench_stats elapsed_s=15.000637388 submitted=2112 ok=2048 errors=0 timeouts=0 status_samples=1054387
+2026-12-21T17:43:23.543781Z  INFO cache_stats: cache_stats tasks_len=2048 tasks_rejected=4160 tasks_evicted=0 cache_rejections=0 output_bytes_rejected=0 output_bytes=931840 output_bytes_peak=931840 rss_kb=110252
+2026-12-21T17:43:24.248729Z  INFO bench_stats: bench_stats elapsed_s=16.001171544 submitted=2112 ok=2048 errors=0 timeouts=0 status_samples=1096307
+2026-12-21T17:43:24.549726Z  INFO cache_stats: cache_stats tasks_len=2048 tasks_rejected=4160 tasks_evicted=0 cache_rejections=0 output_bytes_rejected=0 output_bytes=931840 output_bytes_peak=931840 rss_kb=110856
+2026-12-21T17:43:25.248165Z  INFO bench_stats: bench_stats elapsed_s=17.000607201 submitted=2112 ok=2048 errors=0 timeouts=0 status_samples=1122419
+2026-12-21T17:43:25.555557Z  INFO cache_stats: cache_stats tasks_len=2048 tasks_rejected=4160 tasks_evicted=0 cache_rejections=0 output_bytes_rejected=0 output_bytes=931840 output_bytes_peak=931840 rss_kb=111228
+2026-12-21T17:43:26.247905Z  INFO bench_stats: bench_stats elapsed_s=18.000347823 submitted=2112 ok=2048 errors=0 timeouts=0 status_samples=1149554
+2026-12-21T17:43:26.561759Z  INFO cache_stats: cache_stats tasks_len=2048 tasks_rejected=4160 tasks_evicted=0 cache_rejections=0 output_bytes_rejected=0 output_bytes=931840 output_bytes_peak=931840 rss_kb=111596
+2026-12-21T17:43:27.248181Z  INFO bench_stats: bench_stats elapsed_s=19.000623203 submitted=2112 ok=2048 errors=0 timeouts=0 status_samples=1163379
+2026-12-21T17:43:27.566972Z  INFO cache_stats: cache_stats tasks_len=2048 tasks_rejected=4160 tasks_evicted=0 cache_rejections=0 output_bytes_rejected=0 output_bytes=931840 output_bytes_peak=931840 rss_kb=111788
+2026-12-21T17:43:28.248257Z  INFO bench_stats: bench_stats elapsed_s=20.000700032 submitted=2112 ok=2048 errors=0 timeouts=0 status_samples=1178002
+2026-12-21T17:43:28.574076Z  INFO cache_stats: cache_stats tasks_len=2048 tasks_rejected=4160 tasks_evicted=0 cache_rejections=0 output_bytes_rejected=0 output_bytes=931840 output_bytes_peak=931840 rss_kb=111968
+2026-12-21T17:43:29.248015Z  INFO bench_stats: bench_stats elapsed_s=21.000456162 submitted=2112 ok=2048 errors=0 timeouts=0 status_samples=1179571
+2026-12-21T17:43:29.581206Z  INFO cache_stats: cache_stats tasks_len=2048 tasks_rejected=4160 tasks_evicted=0 cache_rejections=0 output_bytes_rejected=0 output_bytes=931840 output_bytes_peak=931840 rss_kb=111968
+2026-12-21T17:43:30.248103Z  INFO bench_stats: bench_stats elapsed_s=22.000542233 submitted=2112 ok=2048 errors=0 timeouts=0 status_samples=1179571
+2026-12-21T17:43:30.587127Z  INFO cache_stats: cache_stats tasks_len=2048 tasks_rejected=4160 tasks_evicted=0 cache_rejections=0 output_bytes_rejected=0 output_bytes=931840 output_bytes_peak=931840 rss_kb=111968
+2026-12-21T17:43:31.248316Z  INFO bench_stats: bench_stats elapsed_s=23.000743459 submitted=2112 ok=2048 errors=0 timeouts=0 status_samples=1179571
+2026-12-21T17:43:31.594368Z  INFO cache_stats: cache_stats tasks_len=2048 tasks_rejected=4160 tasks_evicted=0 cache_rejections=0 output_bytes_rejected=0 output_bytes=931840 output_bytes_peak=931840 rss_kb=111968
+2026-12-21T17:43:32.248402Z  INFO bench_stats: bench_stats elapsed_s=24.000827623 submitted=2112 ok=2048 errors=0 timeouts=0 status_samples=1179571
+2026-12-21T17:43:32.599397Z  INFO cache_stats: cache_stats tasks_len=2048 tasks_rejected=4160 tasks_evicted=0 cache_rejections=0 output_bytes_rejected=0 output_bytes=931840 output_bytes_peak=931840 rss_kb=111968
+2026-12-21T17:43:33.248331Z  INFO bench_stats: bench_stats elapsed_s=25.000770394 submitted=2112 ok=2048 errors=0 timeouts=0 status_samples=1179571
+2026-12-21T17:43:33.604454Z  INFO cache_stats: cache_stats tasks_len=2048 tasks_rejected=4160 tasks_evicted=0 cache_rejections=0 output_bytes_rejected=0 output_bytes=931840 output_bytes_peak=931840 rss_kb=111968
+2026-12-21T17:43:34.248414Z  INFO bench_stats: bench_stats elapsed_s=26.000854371 submitted=2112 ok=2048 errors=0 timeouts=0 status_samples=1179571
+2026-12-21T17:43:34.609548Z  INFO cache_stats: cache_stats tasks_len=2048 tasks_rejected=4160 tasks_evicted=0 cache_rejections=0 output_bytes_rejected=0 output_bytes=931840 output_bytes_peak=931840 rss_kb=111968
+2026-12-21T17:43:35.248333Z  INFO bench_stats: bench_stats elapsed_s=27.000773784 submitted=2112 ok=2048 errors=0 timeouts=0 status_samples=1179571
+2026-12-21T17:43:35.615511Z  INFO cache_stats: cache_stats tasks_len=2048 tasks_rejected=4160 tasks_evicted=0 cache_rejections=0 output_bytes_rejected=0 output_bytes=931840 output_bytes_peak=931840 rss_kb=111968
+2026-12-21T17:43:36.248362Z  INFO bench_stats: bench_stats elapsed_s=28.000803136 submitted=2112 ok=2048 errors=0 timeouts=0 status_samples=1179571
+2026-12-21T17:43:36.620670Z  INFO cache_stats: cache_stats tasks_len=2048 tasks_rejected=4160 tasks_evicted=0 cache_rejections=0 output_bytes_rejected=0 output_bytes=931840 output_bytes_peak=931840 rss_kb=111968
+2026-12-21T17:43:37.248654Z  INFO bench_stats: bench_stats elapsed_s=29.001093144 submitted=2112 ok=2048 errors=0 timeouts=0 status_samples=1179571
+2026-12-21T17:43:37.627133Z  INFO cache_stats: cache_stats tasks_len=2048 tasks_rejected=4160 tasks_evicted=0 cache_rejections=0 output_bytes_rejected=0 output_bytes=931840 output_bytes_peak=931840 rss_kb=111968
+2026-12-21T17:43:38.247935Z  INFO bench_stats: bench_stats elapsed_s=30.000375798 submitted=2112 ok=2048 errors=0 timeouts=0 status_samples=1179571
+2026-12-21T17:43:38.634048Z  INFO cache_stats: cache_stats tasks_len=2048 tasks_rejected=4160 tasks_evicted=0 cache_rejections=0 output_bytes_rejected=0 output_bytes=931840 output_bytes_peak=931840 rss_kb=112032
+2026-12-21T17:43:39.247924Z  INFO bench_stats: bench_stats elapsed_s=31.000363157 submitted=2112 ok=2048 errors=0 timeouts=0 status_samples=1179571
+2026-12-21T17:43:39.640159Z  INFO cache_stats: cache_stats tasks_len=2048 tasks_rejected=4160 tasks_evicted=0 cache_rejections=0 output_bytes_rejected=0 output_bytes=931840 output_bytes_peak=931840 rss_kb=112032
+2026-12-21T17:43:40.248000Z  INFO bench_stats: bench_stats elapsed_s=32.000430923 submitted=2112 ok=2048 errors=0 timeouts=0 status_samples=1179571
+2026-12-21T17:43:40.647265Z  INFO cache_stats: cache_stats tasks_len=2048 tasks_rejected=4160 tasks_evicted=0 cache_rejections=0 output_bytes_rejected=0 output_bytes=931840 output_bytes_peak=931840 rss_kb=112036
+2026-12-21T17:43:41.248051Z  INFO bench_stats: bench_stats elapsed_s=33.000491574 submitted=2112 ok=2048 errors=0 timeouts=0 status_samples=1179571
+2026-12-21T17:43:41.652448Z  INFO cache_stats: cache_stats tasks_len=2048 tasks_rejected=4160 tasks_evicted=0 cache_rejections=0 output_bytes_rejected=0 output_bytes=931840 output_bytes_peak=931840 rss_kb=112036
+2026-12-21T17:43:42.248125Z  INFO bench_stats: bench_stats elapsed_s=34.000564076 submitted=2112 ok=2048 errors=0 timeouts=0 status_samples=1179571
+2026-12-21T17:43:42.657449Z  INFO cache_stats: cache_stats tasks_len=2048 tasks_rejected=4160 tasks_evicted=0 cache_rejections=0 output_bytes_rejected=0 output_bytes=931840 output_bytes_peak=931840 rss_kb=112036
+2026-12-21T17:43:43.248139Z  INFO bench_stats: bench_stats elapsed_s=35.000578225 submitted=2112 ok=2048 errors=0 timeouts=0 status_samples=1179571
+2026-12-21T17:43:43.662736Z  INFO cache_stats: cache_stats tasks_len=2048 tasks_rejected=4160 tasks_evicted=0 cache_rejections=0 output_bytes_rejected=0 output_bytes=931840 output_bytes_peak=931840 rss_kb=112036
+2026-12-21T17:43:44.248371Z  INFO bench_stats: bench_stats elapsed_s=36.000811794 submitted=2112 ok=2048 errors=0 timeouts=0 status_samples=1179571
+2026-12-21T17:43:44.669944Z  INFO cache_stats: cache_stats tasks_len=2048 tasks_rejected=4160 tasks_evicted=0 cache_rejections=0 output_bytes_rejected=0 output_bytes=931840 output_bytes_peak=931840 rss_kb=112036
+2026-12-21T17:43:45.248721Z  INFO bench_stats: bench_stats elapsed_s=37.001161139 submitted=2112 ok=2048 errors=0 timeouts=0 status_samples=1179571
+2026-12-21T17:43:45.675232Z  INFO cache_stats: cache_stats tasks_len=2048 tasks_rejected=4160 tasks_evicted=0 cache_rejections=0 output_bytes_rejected=0 output_bytes=931840 output_bytes_peak=931840 rss_kb=112036
+2026-12-21T17:43:46.247944Z  INFO bench_stats: bench_stats elapsed_s=38.000384332 submitted=2112 ok=2048 errors=0 timeouts=0 status_samples=1179571
+2026-12-21T17:43:46.680529Z  INFO cache_stats: cache_stats tasks_len=2048 tasks_rejected=4160 tasks_evicted=0 cache_rejections=0 output_bytes_rejected=0 output_bytes=931840 output_bytes_peak=931840 rss_kb=112036
+2026-12-21T17:43:47.248202Z  INFO bench_stats: bench_stats elapsed_s=39.000635327 submitted=2112 ok=2048 errors=0 timeouts=0 status_samples=1179571
+2026-12-21T17:43:47.685861Z  INFO cache_stats: cache_stats tasks_len=2048 tasks_rejected=4160 tasks_evicted=0 cache_rejections=0 output_bytes_rejected=0 output_bytes=931840 output_bytes_peak=931840 rss_kb=112036
+2026-12-21T17:43:48.247859Z  INFO bench_stats: bench_stats elapsed_s=40.000295267 submitted=2112 ok=2048 errors=0 timeouts=31 status_samples=1179571
+submetidas=2112 ok=2048 erros=0 timeouts=64 amostras_status=1179571 em 40.2s concurrency=[64] → <HOME>/dds-e2-2026-12-21/runs/t01_instr/w64_d12_per-worker/e2_nfcm_s7_042040b1.jsonl

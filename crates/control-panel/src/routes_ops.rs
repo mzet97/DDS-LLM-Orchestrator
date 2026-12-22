@@ -9,7 +9,7 @@ use axum::Json;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use crate::server::{err, AppState};
+use crate::server::{err, AppState, HandlerError};
 
 #[derive(Deserialize)]
 pub(crate) struct ChatBody {
@@ -71,9 +71,12 @@ pub(crate) async fn chat_send(
     .await
 }
 
-pub(crate) async fn inventory_public(State(state): State<Arc<AppState>>) -> Json<Value> {
-    let inventory = crate::inventory::load_inventory(&state.supervisor.config().ansible_inventory);
-    Json(inventory.to_public())
+pub(crate) async fn inventory_public(State(state): State<Arc<AppState>>) -> Response {
+    let path = state.supervisor.config().ansible_inventory.clone();
+    match crate::server::blocking(move || crate::inventory::load_inventory(&path)).await {
+        Ok(inventory) => Json(inventory.to_public()).into_response(),
+        Err(status) => err(status, "falha ao carregar o inventory"),
+    }
 }
 
 pub(crate) async fn ansible_actions() -> Json<Value> {
@@ -90,21 +93,32 @@ pub(crate) async fn ansible_run(
     State(state): State<Arc<AppState>>,
     Json(body): Json<AnsibleRunBody>,
 ) -> Response {
-    let cfg = state.supervisor.config();
-    let inventory = crate::inventory::load_inventory(&cfg.ansible_inventory);
-    match state.ansible.start(
-        &body.action,
-        body.limit.as_deref(),
-        &inventory.secrets(),
-        &inventory.all_limit_values(),
-    ) {
-        Ok(run) => Json(json!(run)).into_response(),
-        Err(e) => err(StatusCode::BAD_REQUEST, &e.to_string()),
-    }
+    // Variante síncrona: roda o `ansible-playbook` até terminar (minutos).
+    // Fora do runtime — antes, uma worker inteira ficava presa pela run.
+    let path = state.supervisor.config().ansible_inventory.clone();
+    let ansible = Arc::clone(&state.ansible);
+    crate::server::blocking_response(move || {
+        let inventory = crate::inventory::load_inventory(&path);
+        ansible
+            .start(
+                &body.action,
+                body.limit.as_deref(),
+                &inventory.secrets(),
+                &inventory.all_limit_values(),
+            )
+            .map(|run| Json(json!(run)))
+            .map_err(|e| HandlerError::bad_request(e.to_string()))
+    })
+    .await
 }
 
-pub(crate) async fn tests_list(State(state): State<Arc<AppState>>) -> Json<Value> {
-    Json(json!(state.tests.discover()))
+pub(crate) async fn tests_list(State(state): State<Arc<AppState>>) -> Response {
+    let tests = Arc::clone(&state.tests);
+    // `discover` percorre o diretório de testes e abre cada arquivo.
+    match crate::server::blocking(move || tests.discover()).await {
+        Ok(items) => Json(json!(items)).into_response(),
+        Err(status) => err(status, "falha ao descobrir os testes"),
+    }
 }
 
 #[derive(Deserialize)]
@@ -116,26 +130,44 @@ pub(crate) async fn tests_run(
     State(state): State<Arc<AppState>>,
     Json(body): Json<TestsRunBody>,
 ) -> Response {
-    match state.tests.run(&body.items) {
-        Ok(record) => Json(json!(record)).into_response(),
-        Err(e) => err(StatusCode::BAD_REQUEST, &e),
-    }
+    let tests = Arc::clone(&state.tests);
+    // Roda o `pytest` até terminar (segundos a minutos): fora do runtime.
+    crate::server::blocking_response(move || {
+        tests
+            .run(&body.items)
+            .map(|record| Json(json!(record)))
+            .map_err(HandlerError::bad_request)
+    })
+    .await
 }
 
-pub(crate) async fn settings_get(State(state): State<Arc<AppState>>) -> Json<Value> {
-    Json(crate::settings::settings_view(state.supervisor.config()))
+pub(crate) async fn settings_get(State(state): State<Arc<AppState>>) -> Response {
+    let supervisor = Arc::clone(&state.supervisor);
+    // `settings_view` lê o arquivo de configuração do usuário.
+    match crate::server::blocking(move || crate::settings::settings_view(supervisor.config())).await
+    {
+        Ok(view) => Json(view).into_response(),
+        Err(status) => err(status, "falha ao ler as configuracoes"),
+    }
 }
 
 pub(crate) async fn settings_post(
     State(state): State<Arc<AppState>>,
     Json(body): Json<Value>,
 ) -> Response {
-    let Some(object) = body.as_object() else {
+    // O mapa sai por valor: ele vai para dentro da tarefa bloqueante.
+    let Value::Object(object) = body else {
         return err(StatusCode::UNPROCESSABLE_ENTITY, "JSON objeto esperado");
     };
-    match crate::settings::save_user_config(state.supervisor.config(), object) {
-        Ok(saved) => Json(json!({"status": "ok", "saved": saved})).into_response(),
-        Err(e) => err(StatusCode::INTERNAL_SERVER_ERROR, &e),
+    let supervisor = Arc::clone(&state.supervisor);
+    match crate::server::blocking(move || {
+        crate::settings::save_user_config(supervisor.config(), &object)
+    })
+    .await
+    {
+        Ok(Ok(saved)) => Json(json!({"status": "ok", "saved": saved})).into_response(),
+        Ok(Err(e)) => err(StatusCode::INTERNAL_SERVER_ERROR, &e),
+        Err(status) => err(status, "falha ao salvar as configuracoes"),
     }
 }
 
@@ -167,6 +199,8 @@ pub(crate) async fn chat_event_stream(
     #[cfg(not(feature = "dds"))]
     let result: Result<String, String> = {
         let _ = &payload;
+        let _ = &spec;
+        let _ = max_tokens;
         let _ = timeout_s;
         Err("build sem feature dds".into())
     };

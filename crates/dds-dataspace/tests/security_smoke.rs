@@ -25,14 +25,12 @@ fn security_dir() -> PathBuf {
     dir
 }
 
+/// O cargo entrega o caminho do binário aos testes de integração
+/// (`CARGO_BIN_EXE_<nome>`). O caminho fixo `target/debug` que este teste
+/// usava quebrava assim que `CARGO_TARGET_DIR` aponta para fora da árvore —
+/// "failed to spawn security_echo process: No such file or directory".
 fn helper_path() -> PathBuf {
-    let mut path = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    path.pop(); // crates
-    path.pop(); // workspace root
-    path.push("target");
-    path.push("debug");
-    path.push("security_echo");
-    path
+    PathBuf::from(env!("CARGO_BIN_EXE_security_echo"))
 }
 
 fn cyclonedds_test_config() -> PathBuf {

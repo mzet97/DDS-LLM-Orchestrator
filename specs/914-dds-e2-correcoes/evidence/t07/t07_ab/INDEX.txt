@@ -1,0 +1,9 @@
+Execuções da fase 914 baixadas da VM (resumo; os arquivos de cada diretório são os originais da VM,
+com o diretório raiz da campanha trocado por <R> e os logs renomeados para *_log.txt, porque o repositório
+ignora *.log). Colunas: rótulo | VM | commit | estado da árvore
+(limpa = sem patch; +patch = sha256 do `git diff HEAD` aplicado) | início → fim (UTC) | resultado | rustc.
+Abaixo de cada execução vêm as linhas principais do log.
+
+b_t07_rel | .? | b90e0dd | limpa | 2026-12-22T09:11:16.796Z → 2026-12-22T09:12:16.277Z | BUILD release rc=0 | rustc 1.95.0 (59807616e 2026-04-14) cargo_na_arvore=cargo 1.95.0 (f2d3ce0bd 2026-03-21)
+    BUILD release rc=0 em 59 s alvo=663M
+t07_ab | .? | b90e0dd | limpa | 2026-12-22T09:12:38.045Z → 2026-12-22T09:17:52.538Z | 33 execucoes | rustc 1.97.1 (8bab26f4f 2026-07-14)

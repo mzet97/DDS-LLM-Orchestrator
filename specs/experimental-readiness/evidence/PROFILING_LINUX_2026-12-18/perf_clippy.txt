@@ -1,0 +1,22 @@
+=== perf-clippy: dds-contract (default) ===
+(clean)
+=== perf-clippy: dds-dataspace (default) ===
+(clean)
+=== perf-clippy: agent (default) ===
+(clean)
+=== perf-clippy: client (default) ===
+(clean)
+=== perf-clippy: mcp-gateway (default) ===
+(clean)
+=== perf-clippy: llm-gateway (default) ===
+(clean)
+=== perf-clippy: workflow-engine (default) ===
+(clean)
+=== perf-clippy: frontier-runtime (default) ===
+(clean)
+=== perf-clippy: openrouter (default) ===
+(clean)
+=== perf-clippy: orchestrator (default) ===
+(clean)
+WS_PERF_CLIPPY_WARNINGS=0
+WS_PERF_CLIPPY_FAILED=0

@@ -168,17 +168,41 @@ mod tests {
     fn hash_igual_ao_backend_python() {
         // normalize("system:PROMPT_VERSION: seq_analyst_v1\nuser:ENTRADA: e"):
         // valor de referência gerado pelo backend Python (sha256[:16]).
+        //
+        // Portável: arquivo temporário do SO (não `/tmp` fixo) e interpretador
+        // por tentativa (`python3` no Linux, `python` no Windows). Sem
+        // interpretador no PATH o teste AVISA e sai — a paridade continua
+        // valendo onde houver Python.
         let norm = "system:PROMPT_VERSION: seq_analyst_v1\nuser:ENTRADA: e";
-        std::fs::write("/tmp/fx-norm.txt", norm).expect("write");
-        let out = std::process::Command::new("python3")
-            .args(["-c", "import hashlib;print(hashlib.sha256(open('/tmp/fx-norm.txt','rb').read()).hexdigest()[:16])"])
-            .output()
-            .expect("python3");
-        assert!(out.status.success());
-        let expected = String::from_utf8(out.stdout)
-            .expect("utf8")
-            .trim()
-            .to_string();
+        let path = std::env::temp_dir().join("fx-norm.txt");
+        std::fs::write(&path, norm).expect("write");
+        let script = format!(
+            "import hashlib;print(hashlib.sha256(open(r'{}','rb').read()).hexdigest()[:16])",
+            path.display()
+        );
+        let mut expected: Option<String> = None;
+        for py in ["python3", "python"] {
+            if let Ok(out) = std::process::Command::new(py)
+                .args(["-c", &script])
+                .output()
+            {
+                if out.status.success() {
+                    expected = Some(
+                        String::from_utf8(out.stdout)
+                            .expect("utf8")
+                            .trim()
+                            .to_string(),
+                    );
+                    break;
+                }
+            }
+        }
+        let Some(expected) = expected else {
+            eprintln!(
+                "AVISO: sem python3/python no PATH; paridade de hash nao verificada neste host"
+            );
+            return;
+        };
         assert_eq!(content_hash(norm), expected);
     }
 

@@ -1,0 +1,21 @@
+label=p_t05_antes_ocioso
+inicio_utc=2026-12-22T02:28:41.683Z
+descricao=sonda do SharedWaitSet (antes, modo ocoso): janela de 60000 ms
+dominio_dds=231
+vm_kernel=Linux 6.8.0-155-generic
+vm_cpu=QEMU Virtual CPU version 2.5+ nproc=8
+vm_mem_mb=2206 disco_livre=16G
+rustc_vm_default=rustc 1.96.0 (ac68faa20 2026-05-25)
+cargo_vm_default=cargo 1.96.0 (30a34c682 2026-05-25)
+cmake=cmake version 3.28.3
+cc=cc (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0
+src=<R>/ws-dev
+git_head=d637346fed1362b695c78ed3506612ae4ad67fcd
+git_branch=HEAD
+diff_sha256=dbd764e97b4ebf0fc4ffbd5ee00fc8e0c16bf2c116de12300ddb45152989e04d
+diff_linhas=215
+lockfile_sha256=c3b085676edd6c3a94b3067f5ca11e0cd57bbf044a807c44bab8af207768102a
+binario=<R>/bin/t05-antes/probe sha256=75086ccc09b8e6bb9ea69ac04ffdb10b511adcfc43deda235e80a321c1daaf04 NEEDED_ddsc=0
+fim_utc=2026-12-22T02:29:42.739Z
+rc=0
+resultado=sonda rc=0
