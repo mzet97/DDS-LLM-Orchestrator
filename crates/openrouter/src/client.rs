@@ -820,13 +820,28 @@ impl OpenRouterClient {
         self.guard_live()?;
         let reserved = self.cfg.reserve_microusd_per_call;
         self.budget.try_reserve(reserved)?;
-        let mut body =
-            serde_json::to_value(req).map_err(|e| OpenRouterError::MalformedJson(e.to_string()))?;
+        let mut body = match serde_json::to_value(req) {
+            Ok(v) => v,
+            Err(e) => {
+                self.budget.settle(reserved, Some(0));
+                return Err(OpenRouterError::MalformedJson(e.to_string()));
+            }
+        };
         if let Some(obj) = body.as_object_mut() {
             obj.insert("stream".into(), json!(true));
             // M8: pede usage no stream — sem isso o custo fica desconhecido.
             obj.insert("stream_options".into(), json!({"include_usage": true}));
         }
+        // Adquire o permit ANTES de enviar a requisicao HTTP paga e antes de
+        // ancorar `started`, garantindo que `max_concurrent` limite a inferencia
+        // no provedor e que a espera na fila nao consuma os timeouts do stream.
+        let permit = match self.semaphore.clone().acquire_owned().await {
+            Ok(p) => p,
+            Err(_) => {
+                self.budget.settle(reserved, Some(0));
+                return Err(OpenRouterError::Cancelled);
+            }
+        };
         // M6: `started` ancora os limites do stream (primeiro token,
         // inatividade e total) no inicio da requisicao.
         let started = tokio::time::Instant::now();
@@ -863,12 +878,6 @@ impl OpenRouterClient {
             }
             return Err(err);
         }
-        let permit = self
-            .semaphore
-            .clone()
-            .acquire_owned()
-            .await
-            .map_err(|_| OpenRouterError::Cancelled)?;
         Ok(ChatStream::new(
             resp,
             self.budget.clone(),
@@ -946,7 +955,7 @@ impl ChatStream {
         timeouts: StreamTimeouts,
         started: tokio::time::Instant,
     ) -> Self {
-        let buffer = String::new();
+        let buffer: Vec<u8> = Vec::new();
         let finished = false;
         let last_id: Option<String> = None;
         let last_usage: Option<Usage> = None;
@@ -1031,9 +1040,9 @@ impl ChatStream {
                     }
                     use futures_util::StreamExt;
                     loop {
-                        if let Some(pos) = buffer.find('\n') {
-                            let line: String = buffer.drain(..=pos).collect();
-                            let line = line.trim().to_string();
+                        if let Some(pos) = buffer.iter().position(|&b| b == b'\n') {
+                            let raw_line: Vec<u8> = buffer.drain(..=pos).collect();
+                            let line = String::from_utf8_lossy(&raw_line).trim().to_string();
                             if line.is_empty() {
                                 continue;
                             }
@@ -1162,7 +1171,7 @@ impl ChatStream {
                         }
                         match stream.next().await {
                             Some(Ok(bytes)) => {
-                                buffer.push_str(&String::from_utf8_lossy(&bytes));
+                                buffer.extend_from_slice(&bytes);
                             }
                             Some(Err(e)) => {
                                 // Chunk final já retido: tolera fim abrupto

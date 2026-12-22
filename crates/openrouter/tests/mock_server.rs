@@ -715,3 +715,116 @@ async fn stream_within_all_limits_completes() {
     drop(stream);
     assert_eq!(client.budget().reserved_micro(), 0);
 }
+
+/// Preserva sequencias UTF-8 multibyte divididas entre leituras de rede SSE.
+#[tokio::test]
+async fn stream_preserves_multibyte_utf8_split_across_chunks() {
+    use tokio::io::AsyncWriteExt;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let full_sse = format!("{}data: [DONE]\n\n", sse_delta("olá 🚀 café")).into_bytes();
+    // Divide exatamente no meio do caractere 'á' (0xC3 0xA1) e do emoji '🚀' (4 bytes).
+    let split1 = full_sse
+        .iter()
+        .position(|&b| b == 0xC3)
+        .expect("byte inicial de á")
+        + 1;
+    let split2 = full_sse
+        .iter()
+        .position(|&b| b == 0xF0)
+        .expect("byte inicial de 🚀")
+        + 2;
+    tokio::spawn(async move {
+        if let Ok((mut sock, _)) = listener.accept().await {
+            let mut req_buf = [0u8; 4096];
+            let _ = tokio::io::AsyncReadExt::read(&mut sock, &mut req_buf).await;
+            let header = b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\n\r\n";
+            let _ = sock.write_all(header).await;
+            for part in [
+                &full_sse[..split1],
+                &full_sse[split1..split2],
+                &full_sse[split2..],
+            ] {
+                let chunk_hdr = format!("{:x}\r\n", part.len());
+                let _ = sock.write_all(chunk_hdr.as_bytes()).await;
+                let _ = sock.write_all(part).await;
+                let _ = sock.write_all(b"\r\n").await;
+                let _ = sock.flush().await;
+                tokio::time::sleep(Duration::from_millis(15)).await;
+            }
+            let _ = sock.write_all(b"0\r\n\r\n").await;
+        }
+    });
+
+    let base = format!("http://{addr}/api/v1");
+    let client =
+        OpenRouterClient::with_key(cfg(&base), Budget::new(1_000_000), "k".into()).unwrap();
+    let mut stream = client.chat_stream(&req("z-ai/glm-5.3")).await.unwrap();
+    let mut deltas = String::new();
+    while let Some(item) = stream.next().await {
+        deltas.push_str(&item.unwrap().delta);
+    }
+    assert_eq!(deltas, "olá 🚀 café");
+    assert!(!deltas.contains('\u{FFFD}'));
+}
+
+/// Garante que `chat_stream` adquire o permit de concorrencia ANTES de enviar o HTTP.
+#[tokio::test]
+async fn chat_stream_acquires_permit_before_sending_request() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+    use tokio::io::AsyncWriteExt;
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let seen = Arc::new(AtomicUsize::new(0));
+    let seen_srv = seen.clone();
+    let body = format!("{}data: [DONE]\n\n", sse_delta("ok"));
+    tokio::spawn(async move {
+        for _ in 0..2 {
+            let Ok((mut sock, _)) = listener.accept().await else {
+                break;
+            };
+            let seen_req = seen_srv.clone();
+            let body_req = body.clone();
+            tokio::spawn(async move {
+                let mut buf = [0u8; 4096];
+                let _ = tokio::io::AsyncReadExt::read(&mut sock, &mut buf).await;
+                seen_req.fetch_add(1, Ordering::SeqCst);
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\n\r\n{}",
+                    body_req.len(),
+                    body_req
+                );
+                let _ = sock.write_all(resp.as_bytes()).await;
+            });
+        }
+    });
+
+    let base = format!("http://{addr}/api/v1");
+    let mut c = cfg(&base);
+    c.max_concurrent = 1;
+    let client =
+        Arc::new(OpenRouterClient::with_key(c, Budget::new(1_000_000), "k".into()).unwrap());
+
+    let stream1 = client.chat_stream(&req("z-ai/glm-5.3")).await.unwrap();
+    assert_eq!(seen.load(Ordering::SeqCst), 1);
+
+    let client2 = client.clone();
+    let second = tokio::spawn(async move { client2.chat_stream(&req("z-ai/glm-5.3")).await });
+    tokio::time::sleep(Duration::from_millis(120)).await;
+    assert_eq!(
+        seen.load(Ordering::SeqCst),
+        1,
+        "segunda requisicao HTTP nao deve sair antes de liberar o permit"
+    );
+
+    drop(stream1);
+    let mut stream2 = second.await.unwrap().unwrap();
+    assert_eq!(seen.load(Ordering::SeqCst), 2);
+    let mut deltas = String::new();
+    while let Some(item) = stream2.next().await {
+        deltas.push_str(&item.unwrap().delta);
+    }
+    assert_eq!(deltas, "ok");
+}

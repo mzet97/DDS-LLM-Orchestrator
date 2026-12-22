@@ -118,6 +118,7 @@ class OpenRouterClient:
         self.budget_microusd = budget_microusd
         self.reserve_microusd_per_call = reserve_microusd_per_call
         self.spent_microusd = 0
+        self._reserved_local_microusd = 0
         self._transport = transport  # injetável para testes
         # Ledger global da campanha: quando presente, a reserva é AUTORITATIVA
         # e fail-closed (sem autorização/teto, a chamada não acontece).
@@ -178,12 +179,26 @@ class OpenRouterClient:
 
     def _guard_budget(self) -> None:
         # Reserva por chamada (como no cliente Rust): bloqueia ANTES de abrir
-        # conexão quando gasto + reserva ultrapassa o teto.
-        if self.spent_microusd + self.reserve_microusd_per_call > self.budget_microusd:
+        # conexão quando gasto + reservas ativas + nova reserva ultrapassa o teto.
+        total_committed = (
+            self.spent_microusd
+            + self._reserved_local_microusd
+            + self.reserve_microusd_per_call
+        )
+        if total_committed > self.budget_microusd:
             raise OpenRouterBudgetExceeded(
-                f"orçamento insuficiente: gasto {self.spent_microusd} + reserva "
+                f"orçamento insuficiente: gasto {self.spent_microusd} + reservado "
+                f"{self._reserved_local_microusd} + reserva "
                 f"{self.reserve_microusd_per_call} > teto {self.budget_microusd}"
             )
+
+    def _reserve_local_budget(self) -> int:
+        self._guard_budget()
+        self._reserved_local_microusd += self.reserve_microusd_per_call
+        return self.reserve_microusd_per_call
+
+    def _release_local_budget(self, amount: int) -> None:
+        self._reserved_local_microusd = max(0, self._reserved_local_microusd - amount)
 
     def _guard_model(self, resolved: str | None) -> None:
         if not resolved:
@@ -336,9 +351,13 @@ class OpenRouterClient:
         Com ledger, a reserva acontece ANTES da rede e a conciliação depois:
         custo desconhecido vira reserva `unknown` (nunca zero).
         """
-        self._guard_budget()
+        local_res = self._reserve_local_budget()
         started_ns = time.time_ns()
-        reservation = self._ledger_reserve()
+        try:
+            reservation = self._ledger_reserve()
+        except BaseException:
+            self._release_local_budget(local_res)
+            raise
         try:
             return await self._achat_inner(messages, tools, tool_choice,
                                            started_ns, reservation)
@@ -347,6 +366,8 @@ class OpenRouterClient:
                                 error_class=type(e).__name__,
                                 started_ns=started_ns, ended_ns=time.time_ns())
             raise
+        finally:
+            self._release_local_budget(local_res)
 
     async def _achat_inner(self, messages: list[dict], tools: list[dict] | None,
                            tool_choice: str | None, started_ns: int,
@@ -404,43 +425,46 @@ class OpenRouterClient:
 
     async def astream(self, messages: list[dict]) -> AsyncIterator[tuple[str, float]]:
         """Yield (delta, t) — t é o TTFC no 1º delta e o instante nos demais."""
-        self._guard_budget()
+        local_res = self._reserve_local_budget()
         started = time.monotonic()
         ttfc_sent = False
-        async with httpx.AsyncClient(
-            timeout=self.timeout_s, transport=self._transport
-        ) as c:
-            async with c.stream(
-                "POST",
-                f"{self.base_url}/chat/completions",
-                json=self._payload(messages, stream=True),
-                headers=self._headers(),
-            ) as r:
-                if r.status_code >= 400:
-                    text = (await r.aread()).decode(errors="replace")
-                    self._raise_status(r.status_code, text)
-                async for line in r.aiter_lines():
-                    if not line.startswith("data:"):
-                        continue
-                    data = line[len("data:") :].strip()
-                    if data == "[DONE]":
-                        break
-                    try:
-                        chunk = json.loads(data)
-                    except ValueError as e:
-                        raise OpenRouterMalformedError(f"chunk SSE inválido: {e}") from e
-                    self._guard_model(chunk.get("model"))
-                    if isinstance(chunk.get("id"), str):
-                        self.last_generation_id = chunk["id"]
-                    if isinstance(chunk.get("usage"), dict):
-                        self._account(chunk)
-                    choices = chunk.get("choices") or []
-                    delta = choices[0].get("delta", {}) if choices else {}
-                    content = delta.get("content") or ""
-                    if content:
-                        ts = time.monotonic()
-                        if not ttfc_sent:
-                            ttfc_sent = True
-                            yield content, ts - started
-                        else:
-                            yield content, ts
+        try:
+            async with httpx.AsyncClient(
+                timeout=self.timeout_s, transport=self._transport
+            ) as c:
+                async with c.stream(
+                    "POST",
+                    f"{self.base_url}/chat/completions",
+                    json=self._payload(messages, stream=True),
+                    headers=self._headers(),
+                ) as r:
+                    if r.status_code >= 400:
+                        text = (await r.aread()).decode(errors="replace")
+                        self._raise_status(r.status_code, text)
+                    async for line in r.aiter_lines():
+                        if not line.startswith("data:"):
+                            continue
+                        data = line[len("data:") :].strip()
+                        if data == "[DONE]":
+                            break
+                        try:
+                            chunk = json.loads(data)
+                        except ValueError as e:
+                            raise OpenRouterMalformedError(f"chunk SSE inválido: {e}") from e
+                        self._guard_model(chunk.get("model"))
+                        if isinstance(chunk.get("id"), str):
+                            self.last_generation_id = chunk["id"]
+                        if isinstance(chunk.get("usage"), dict):
+                            self._account(chunk)
+                        choices = chunk.get("choices") or []
+                        delta = choices[0].get("delta", {}) if choices else {}
+                        content = delta.get("content") or ""
+                        if content:
+                            ts = time.monotonic()
+                            if not ttfc_sent:
+                                ttfc_sent = True
+                                yield content, ts - started
+                            else:
+                                yield content, ts
+        finally:
+            self._release_local_budget(local_res)

@@ -334,6 +334,30 @@ class ToolCallingTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(content, "")
         self.assertEqual(len(tool_calls), 1)
 
+    async def test_concurrent_calls_reserve_local_budget_before_yielding(self):
+        import asyncio
+
+        started = asyncio.Event()
+        release = asyncio.Event()
+        calls_sent = 0
+
+        async def handler(request: httpx.Request) -> httpx.Response:
+            nonlocal calls_sent
+            calls_sent += 1
+            started.set()
+            await release.wait()
+            return httpx.Response(200, json=_ok_body(cost=0.0001))
+
+        c = _client(handler, budget_microusd=100, reserve_microusd_per_call=100)
+        t1 = asyncio.create_task(c.acomplete([{"role": "user", "content": "a"}]))
+        await started.wait()
+        with self.assertRaises(OpenRouterBudgetExceeded):
+            await c.acomplete([{"role": "user", "content": "b"}])
+        release.set()
+        await t1
+        self.assertEqual(calls_sent, 1)
+        self.assertEqual(c.spent_microusd, 100)
+
 
 if __name__ == "__main__":
     unittest.main()
