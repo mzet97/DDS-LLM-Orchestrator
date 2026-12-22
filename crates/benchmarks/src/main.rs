@@ -38,7 +38,7 @@
 #[cfg(feature = "dds")]
 mod app {
     use anyhow::{bail, Result};
-    use benchmarks::{BenchmarkDriver, DriverConfig, TasksReader};
+    use benchmarks::{BenchmarkDriver, DriverConfig, E2Observe, E4Arrival, TasksReader};
     use std::path::PathBuf;
     use std::str::FromStr;
 
@@ -128,6 +128,32 @@ mod app {
                     })?;
                     i += 2;
                 }
+                "--e2-observe" => {
+                    let raw = args
+                        .get(i + 1)
+                        .ok_or_else(|| anyhow::anyhow!("--e2-observe requer um valor"))?;
+                    cfg.e2_observe = E2Observe::parse(raw).ok_or_else(|| {
+                        anyhow::anyhow!(
+                            "valor inválido para --e2-observe: '{raw}' (use status ou stream)"
+                        )
+                    })?;
+                    i += 2;
+                }
+                "--e4-arrival" => {
+                    let raw = args
+                        .get(i + 1)
+                        .ok_or_else(|| anyhow::anyhow!("--e4-arrival requer um valor"))?;
+                    cfg.e4_arrival = E4Arrival::parse(raw).ok_or_else(|| {
+                        anyhow::anyhow!(
+                            "valor inválido para --e4-arrival: '{raw}' (use serialized ou open)"
+                        )
+                    })?;
+                    i += 2;
+                }
+                "--e4-max-inflight" => {
+                    cfg.e4_max_inflight = parse_flag(&args, i, "--e4-max-inflight")?;
+                    i += 2;
+                }
                 "--list" => {
                     for s in benchmarks::registry() {
                         println!("{:<4} {:<32} fonte: {}", s.id, s.name, s.source);
@@ -151,6 +177,9 @@ mod app {
             arm = %cfg.qos_arm,
             workers = cfg.workers,
             tasks_reader = cfg.tasks_reader.as_str(),
+            e2_observe = cfg.e2_observe.as_str(),
+            e4_arrival = cfg.e4_arrival.as_str(),
+            e4_max_inflight = cfg.e4_max_inflight,
             "dds-bench iniciando"
         );
 
@@ -163,12 +192,26 @@ mod app {
             format!(" concurrency={:?}", summary.concurrency_levels)
         };
         println!(
-            "submetidas={} ok={} erros={} timeouts={} amostras_status={} em {:.1}s{} → {}",
+            "submetidas={} ok={} erros={} timeouts={} stream_ended={} dds_erros={} recusadas={} canceladas={} amostras_status={} (read={} routed={} consumed={} no_sub={} box_full={} box_closed={}) client_pumps=(tasks={},outputs={}) qos_set_falhas={} open_drop={} em {:.1}s{} → {}",
             summary.submitted,
             summary.ok,
             summary.errors,
             summary.timeouts,
+            summary.stream_ended,
+            summary.dds_errors,
+            summary.rejected,
+            summary.cancelled,
             summary.status_samples,
+            summary.status_samples_read,
+            summary.status_samples_routed,
+            summary.status_samples_consumed,
+            summary.status_no_subscriber,
+            summary.status_box_full,
+            summary.status_box_closed,
+            summary.client_internal_tasks_pumped,
+            summary.client_internal_outputs_pumped,
+            summary.qos_set_failures,
+            summary.open_loop_dropped,
             summary.elapsed_s,
             concurrency,
             summary.out_file.display()

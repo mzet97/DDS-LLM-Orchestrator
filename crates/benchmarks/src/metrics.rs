@@ -17,19 +17,30 @@ use std::time::Duration;
 
 use serde::Serialize;
 
-/// Status terminal da request (subconjunto do Python).
+/// Versão do instrumento de medição (T-914-15). Registros antigos sem o campo
+/// desserializam como `0` para preservar leitura de JSONL histórico.
+pub const INSTRUMENT_VERSION: u32 = 2;
+
+/// Status terminal da request (mutuamente exclusivo — T-914-15).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RequestStatus {
     Ok,
     Error,
     Timeout,
+    StreamEnded,
+    DdsError,
+    Rejected,
+    Cancelled,
     NotRun,
 }
 
 /// Registro de uma request (1 linha JSONL por trace_id).
 #[derive(Debug, Clone, Serialize, serde::Deserialize)]
 pub struct RequestRecord {
+    /// Versão do instrumento que gerou o registro (`0` em JSONL legado).
+    #[serde(default)]
+    pub instrument_version: u32,
     pub trace_id: String,
     pub experiment_id: String,
     pub run_id: String,
@@ -41,6 +52,15 @@ pub struct RequestRecord {
     pub model_name: String,
     /// Braço de QoS (ex.: "nfcm", "fixed_rules", "ucb1") quando aplicável.
     pub qos_arm: String,
+    /// QoS solicitada pelo decisor/perfil (E4 — T-914-16).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub qos_requested: Option<String>,
+    /// QoS aplicada no `set_qos` ou falha/limitação reportada (E4 — T-914-16).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub qos_applied: Option<String>,
+    /// QoS efetiva relida do writer DDS via `get_qos` (E4 — T-914-16).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub qos_effective: Option<String>,
     pub prompt_input_tokens_estimated: u32,
     pub max_output_tokens: u32,
     pub started_at_ns: u64,
@@ -57,6 +77,12 @@ pub struct RequestRecord {
     /// ausente nos demais padrões. Campo aditivo: JSON antigo continua válido.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub concurrency: Option<u32>,
+    /// Atraso de agendamento em chegadas abertas (`--e4-arrival open`, ms).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub arrival_lag_ms: Option<f64>,
+    /// Profundidade da fila / in-flight observada no disparo (`--e4-arrival open`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub queue_depth: Option<u32>,
     /// Latência E2E medida no cliente (ms).
     pub latency_ms: f64,
     // ── Componentes de latência (E1) — dos campos t_*_ns do Task (IDL) ──
@@ -72,7 +98,7 @@ pub struct RequestRecord {
     pub t_transport_return_ns: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub t_deserialization_ns: Option<u64>,
-    // ── Streaming (E5) ──
+    // ── Streaming (E5 / E2 stream) ──
     // Gate A (ADR-001): a unidade observada é o CHUNK de conteúdo visível,
     // não o token — ver docs/tracking/DICIONARIO_METRICAS.md. Aliases
     // mantidos para leitura de raw data antiga.
@@ -82,6 +108,9 @@ pub struct RequestRecord {
     pub icl_mean_ms: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub n_chunks: Option<u32>,
+    /// Tentativa (`retry_count`) que forneceu o bloco final (T-914-16).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub terminal_retry_count: Option<u32>,
 }
 
 /// Escritor JSONL com buffer (append) — paridade com `event_writer.py`.
@@ -301,6 +330,7 @@ mod tests {
 
     fn sample() -> RequestRecord {
         RequestRecord {
+            instrument_version: INSTRUMENT_VERSION,
             trace_id: "t-1".into(),
             experiment_id: "exp".into(),
             run_id: "run".into(),
@@ -309,6 +339,9 @@ mod tests {
             agent_id: "agent-1".into(),
             model_name: "phi4".into(),
             qos_arm: "nfcm".into(),
+            qos_requested: None,
+            qos_applied: None,
+            qos_effective: None,
             prompt_input_tokens_estimated: 128,
             max_output_tokens: 50,
             started_at_ns: 1_000,
@@ -320,6 +353,8 @@ mod tests {
             replication_idx: 0,
             warmup: false,
             concurrency: None,
+            arrival_lag_ms: None,
+            queue_depth: None,
             latency_ms: 12.5,
             t_serialization_ns: Some(10),
             t_transport_send_ns: Some(20),
@@ -330,6 +365,7 @@ mod tests {
             ttfc_ms: None,
             icl_mean_ms: None,
             n_chunks: None,
+            terminal_retry_count: None,
         }
     }
 

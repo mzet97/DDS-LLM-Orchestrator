@@ -342,6 +342,11 @@ pub mod dds_impl {
         /// ler (canal cheio) — `(Tasks, TaskOutput)`; ver [`Self::events_lagged`].
         tasks_lagged: AtomicU64,
         outputs_lagged: AtomicU64,
+        /// Amostras drenadas pelos dois pumps internos de `DdsClientDds`
+        /// (`stream_tasks` e `stream_task_outputs`), independentemente de o
+        /// chamador assinar os canais de broadcast (T-914-15).
+        tasks_pumped: Arc<AtomicU64>,
+        outputs_pumped: Arc<AtomicU64>,
     }
 
     impl DdsClientDds {
@@ -376,9 +381,15 @@ pub mod dds_impl {
                 return Err(ClientError::EventPumpInit(TASK_OUTPUT_TOPIC));
             }
 
+            let tasks_pumped = Arc::new(AtomicU64::new(0));
+            let outputs_pumped = Arc::new(AtomicU64::new(0));
+            let tasks_pumped_bg = Arc::clone(&tasks_pumped);
+            let outputs_pumped_bg = Arc::clone(&outputs_pumped);
+
             let tasks_pump = runtime.spawn(async move {
                 let mut tasks = Box::pin(tasks_stream);
                 while let Some(task) = tasks.next().await {
+                    tasks_pumped_bg.fetch_add(1, Ordering::Relaxed);
                     let _ = tasks_tx.send(task);
                 }
             });
@@ -386,6 +397,7 @@ pub mod dds_impl {
             let outputs_pump = runtime.spawn(async move {
                 let mut outputs = Box::pin(outputs_stream);
                 while let Some(output) = outputs.next().await {
+                    outputs_pumped_bg.fetch_add(1, Ordering::Relaxed);
                     let _ = outputs_tx.send(output);
                 }
             });
@@ -398,7 +410,18 @@ pub mod dds_impl {
                 pump_handles: [tasks_pump, outputs_pump],
                 tasks_lagged: AtomicU64::new(0),
                 outputs_lagged: AtomicU64::new(0),
+                tasks_pumped,
+                outputs_pumped,
             })
+        }
+
+        /// Amostras drenadas pelos dois pumps internos de `DdsClientDds`
+        /// (`Tasks`, `TaskOutput`) desde a criação do cliente (T-914-15).
+        pub fn internal_pump_counts(&self) -> (u64, u64) {
+            (
+                self.tasks_pumped.load(Ordering::Relaxed),
+                self.outputs_pumped.load(Ordering::Relaxed),
+            )
         }
 
         /// Amostras que os pumps publicaram mas algum consumidor não alcançou

@@ -759,6 +759,60 @@ impl DataSpace {
         self.ownership_strength
     }
 
+    /// Snapshot da QoS efetiva do writer de `Tasks` lida diretamente do
+    /// CycloneDDS (`dds_get_qos`) — usado pelo instrumento de benchmark (T-914-16)
+    /// para auditar QoS solicitada vs aplicada vs efetiva sem depender do crate
+    /// `cyclonedds` fora de `dds-dataspace`.
+    pub fn tasks_writer_effective_qos(
+        &self,
+    ) -> Result<TasksWriterQosSnapshot, api::DataSpaceError> {
+        let writer = self
+            .tasks_writers
+            .first()
+            .ok_or_else(|| api::DataSpaceError::Dds("tasks_writers vazio".into()))?;
+        let qos = writer.get_qos().map_err(err)?;
+        let reliability = qos
+            .reliability()
+            .map_err(err)?
+            .map(|(k, _)| format!("{k:?}"))
+            .unwrap_or_else(|| "unset".into());
+        let durability = qos
+            .durability()
+            .map_err(err)?
+            .map(|d| format!("{d:?}"))
+            .unwrap_or_else(|| "unset".into());
+        let history = qos
+            .history()
+            .map_err(err)?
+            .map(|h| format!("{h:?}"))
+            .unwrap_or_else(|| "unset".into());
+        let ownership = qos
+            .ownership()
+            .map_err(err)?
+            .map(|o| format!("{o:?}"))
+            .unwrap_or_else(|| "unset".into());
+        let ownership_strength = qos.ownership_strength().map_err(err)?;
+        let transport_priority = qos.transport_priority().map_err(err)?;
+        let latency_budget_ns = qos.latency_budget().map_err(err)?;
+        let deadline_ns = qos.deadline().map_err(err)?;
+        let liveliness = qos
+            .liveliness()
+            .map_err(err)?
+            .map(|(k, lease)| format!("{k:?}({lease}ns)"))
+            .unwrap_or_else(|| "unset".into());
+        Ok(TasksWriterQosSnapshot {
+            reliability,
+            durability,
+            history,
+            ownership,
+            ownership_strength,
+            transport_priority,
+            latency_budget_ns,
+            deadline_ns,
+            liveliness,
+        })
+    }
+
     /// Encerra o DataSpace (drop ordenado: filhos → tópicos → pub/sub → participant).
     /// O `Drop` do `SharedWaitSet` marca a flag de shutdown e acorda os
     /// registros: as `stream_*` penduradas terminam graciosamente
@@ -2564,6 +2618,42 @@ impl api::DataSpaceApi for DataSpace {
     ) -> std::pin::Pin<Box<dyn Stream<Item = DiscoveryEvent> + Send>> {
         use futures::StreamExt;
         Box::pin(self.stream_discovery_events().map(|a| (*a).clone()))
+    }
+}
+
+/// Snapshot da QoS efetiva do writer de `Tasks` (T-914-16).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TasksWriterQosSnapshot {
+    pub reliability: String,
+    pub durability: String,
+    pub history: String,
+    pub ownership: String,
+    pub ownership_strength: Option<i32>,
+    pub transport_priority: Option<i32>,
+    pub latency_budget_ns: Option<i64>,
+    pub deadline_ns: Option<i64>,
+    pub liveliness: String,
+}
+
+impl std::fmt::Display for TasksWriterQosSnapshot {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "reliability={};durability={};history={};ownership={};strength={};tprio={};latency_budget_ns={};deadline_ns={};liveliness={}",
+            self.reliability,
+            self.durability,
+            self.history,
+            self.ownership,
+            self.ownership_strength
+                .map_or_else(|| "unset".into(), |v| v.to_string()),
+            self.transport_priority
+                .map_or_else(|| "unset".into(), |v| v.to_string()),
+            self.latency_budget_ns
+                .map_or_else(|| "unset".into(), |v| v.to_string()),
+            self.deadline_ns
+                .map_or_else(|| "unset".into(), |v| v.to_string()),
+            self.liveliness,
+        )
     }
 }
 

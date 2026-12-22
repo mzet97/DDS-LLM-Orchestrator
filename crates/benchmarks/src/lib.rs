@@ -25,6 +25,7 @@
 #![deny(warnings)]
 
 pub mod generator;
+pub mod instrument;
 pub mod metrics;
 pub mod regimes;
 pub mod rng;
@@ -33,7 +34,12 @@ pub mod scenarios;
 #[cfg(feature = "dds")]
 pub mod driver;
 
-pub use metrics::{JsonlWriter, RequestRecord, RequestStatus};
+pub use instrument::{
+    classify_client_error, format_requested_qos, profile_name_of, resolve_arm_decider,
+    DeliveryOutcome, E2Observe, E4Arrival, StatusBusCounters, StatusBusSnapshot,
+    StreamTimingSummary, StreamTimingTracker, TaskEventBus, DEFAULT_TASK_EVENT_BOX,
+};
+pub use metrics::{JsonlWriter, RequestRecord, RequestStatus, INSTRUMENT_VERSION};
 pub use regimes::{regime, WorkloadConfig, LEVE, MODERADA, PESADA, REGIMES};
 pub use scenarios::{get as get_scenario, registry, Scenario, WorkloadPattern};
 
