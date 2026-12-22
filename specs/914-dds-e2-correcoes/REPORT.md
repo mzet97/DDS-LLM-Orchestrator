@@ -1,7 +1,8 @@
 # Relatório da fase 914 — correções e testes do DDS-LLM em Rust nas VMs
 
 **Estado:** em andamento. Seções fechadas até aqui: §1 (T01), §2 (T02: T-914-06, T-914-07, T-914-08, T-914-08b e
-T-914-08c), §3 (T04: T-914-09 e T-914-10), §4 (T03: T-914-11 e T-914-12) e §5 (T05: T-914-13 e T-914-14). Cada seção
+T-914-08c), §3 (T04: T-914-09 e T-914-10), §4 (T03: T-914-11 e T-914-12), §5 (T05: T-914-13 e T-914-14) e §6 (T06:
+T-914-15 e T-914-16). Cada seção
 só entra com evidência rodada; previsão e resultado histórico são identificados como tal. Caminhos de evidência são relativos a esta
 pasta (`evidence/`); os logs e JSONL brutos ficam nas VMs, em `~/dds-e2-2026-12-21/runs/<rótulo>/`, identificados por
 soma SHA-256 no `SHA256SUMS.txt` de cada execução. Nas cópias versionadas, `<HOME>` substitui o diretório pessoal do
@@ -51,6 +52,16 @@ usuário da VM e `<LAN>` os endereços da rede local.
   zero streams em 0,00–0,02% nas 3 janelas de 60 s (1 troca/s, shutdown 4 ms), `dds-dataspace` 118/0/2, `agent`
   110/0/1, `client` 14/0/0, `studio-node` 55/0/0, `qos_monitor` 2/0/0 e E2 `t05_e2` sem erro nem timeout (3 008, 5 939
   e 5 711 tarefas).
+- **T06 — instrumento de medição corrigido sem alterar defaults** (§6). Eliminada a dupla contagem de `status_samples`
+  no modo `shared` (vermelho `red_t06_1`: 8,13 amostras/task); contadores separados (`read`, `routed`, `consumed`,
+  `no_subscriber`, `box_full`, `box_closed` + pumps internos do `DdsClientDds`); desfechos mutuamente exclusivos
+  (`ok`, `error`, `timeout`, `stream_ended`, `dds_error`, `rejected`, `cancelled`, `not_run`); `instrument_version = 2`
+  retrocompatível com JSONL legado (`0`); `--e2-observe status|stream` (default `status`); E4 aplicando `--arm` no
+  writer de `Tasks` com `strength=10` preservada e registrando `qos_requested`/`qos_applied`/`qos_effective` +
+  `--e4-arrival serialized|open`; E5 com `finished_at_ns` no evento terminal (vermelho: `0,008 ms` vs `133,443 ms`) e
+  `StreamTimingTracker` isolando a tentativa vencedora. Em release na `.62` (`t06_ab`, 64 workers, 12 s, 3 008/3 008 ok):
+  `shared` reduz CPU do `dds-bench` em 80,8% (`14,10 s` → `2,71 s`) e RAM em 51,5%, com `read = 19 834 = 12 026 + 7 808`
+  exato; `--e2-observe stream` mede o custo de saída completa (`7,52 s`, ainda 46,7% abaixo de `per-worker`).
 - **Aberto a partir da T02:** a republicação do terminal recria chave de tarefa que já saiu do cache, e cada recriação
   custa uma varredura (§2.9). No agente a T03 fechou o caso (§4.3); no cliente as recriações continuam, só que menos
   (§4.5) — candidato a T10. A diferença de vazão no E2 de debug entre o diagnóstico e a correção de 08b (4 302 contra
@@ -871,3 +882,106 @@ Evidência empacotada em `evidence/t05/t05_runs` (41 execuções, `INDEX.txt` + 
   só com um binário construído a partir de `3168b41` ou posterior.
 - **`driver_restarts` continua exposto.** Passar a crescer é sinal de outro erro em `wait_async`, não da corrida de
   entidades.
+
+## 6. T06 — instrumento de medição
+
+### 6.1 O que havia
+
+Quatro defeitos estruturais no driver de benchmark (`crates/benchmarks/src/{driver,metrics,main}.rs`) e visibilidade
+incompleta nos leitores internos de `DdsClientDds` (`crates/client/src/lib.rs`):
+
+1. **Dupla contagem de `status_samples` em `shared`.** A bomba em `run_workers_shared_stream` incrementava
+   `status_samples` ao ler cada amostra de `stream_tasks()`, e `submit_observed_shared` incrementava `status_samples`
+   uma segunda vez quando o worker lia da caixa do `TaskEventBus`. Além disso, `TaskEventBus` só contava `dropped`
+   (misturando `TrySendError::Full` e `TrySendError::Closed`, sem separar `routed`, `consumed` e `no_subscriber`).
+2. **Leitores internos do cliente invisíveis.** `DdsClientDds::new` abre dois pumps internos persistentes
+   (`stream_tasks` e `stream_task_outputs`), inclusive em corridas E2 que só observam status; antes não havia
+   contadores públicos de quantas amostras esses pumps drenaram.
+3. **Desfechos colapsados e sem `instrument_version`.** `RequestStatus` só tinha `Ok`/`Error`/`Timeout`/`NotRun`
+   (fechamento de stream `None` virava `Timeout` em `submit_observed_shared`; `EventLagged`, `IncompleteStream`,
+   `EventChannelClosed` e `DdsError` viravam `Error`), e o JSONL não identificava a versão do instrumento.
+4. **E4 e E5.** Em E4, `--arm` era só anotação no JSONL (nunca chegava ao writer de `Tasks`) e `open_loop` aguardava o
+   término da request anterior antes de sortear o próximo intervalo (geração serializada). Em E5, `base_record` era
+   chamado antes de `submit_stream`, gravando `finished_at_ns` no instante da submissão, e `one_stream` acumulava
+   `first_chunk`/`itl_sum`/`n_chunks` sem separar tentativas em caso de retry.
+
+### 6.2 Vermelho antes da correção (`red_t06_1`)
+
+Sobre `2a056e9` (`.63`, `--features dds`, `evidence/t06/t06_runs`): 0 passaram, 3 falharam (`rc=101`):
+
+| Teste em vermelho | Falha observada antes da correção |
+|---|---|
+| `red_e5_finished_at_ns_e_instrument_version` | `wall_ms=0.008ms vs latency_ms=133.443ms` (`finished_at_ns` capturado na submissão) |
+| `red_e4_arm_registra_qos_efetiva` | `E4 nao registrou qos_effective (nem aplicou --arm ao writer)` |
+| `red_shared_nao_duplica_status_samples` | `status_samples=618 submitted=76 (8.13 amostras/task)` — o dobro das 4 transições por task |
+
+### 6.3 O que mudou (`191aa95`, T-914-15 e T-914-16)
+
+- **Núcleo puro sem DDS (`crates/benchmarks/src/instrument.rs`):** `StatusBusCounters`, `TaskEventBus` (partição exata
+  `read = routed + no_subscriber + box_full + box_closed`; consumo conta apenas `consumed`), `classify_client_error`
+  (mapeamento mutuamente exclusivo), `StreamTimingTracker` (isola tentativa vencedora por `seq_num / ATTEMPT_SEQ_STRIDE`,
+  descartando parciais/finais superados e gravando `finished_at_ns` no evento terminal real), `resolve_arm_decider` (9
+  braços de `available_arms()` + perfis canônicos `QoS_*`), `E2Observe` (`status`|`stream`, default `status`) e
+  `E4Arrival` (`serialized`|`open`, default `serialized`).
+- **Schema retrocompatível (`crates/benchmarks/src/metrics.rs`):** `INSTRUMENT_VERSION = 2` com `#[serde(default)]`
+  (JSONL legado lê como `0`); `RequestStatus::{Ok, Error, Timeout, StreamEnded, DdsError, Rejected, Cancelled, NotRun}`;
+  campos aditivos opcionais `qos_requested`, `qos_applied`, `qos_effective`, `arrival_lag_ms`, `queue_depth` e
+  `terminal_retry_count`.
+- **Inspeção real de QoS e pumps (`dds-dataspace`, `client`):** `DataSpace::tasks_writer_effective_qos()` lê a QoS
+  efetiva diretamente do CycloneDDS (`get_qos()`); `DdsClientDds::internal_pump_counts()` expõe `(tasks_pumped,
+  outputs_pumped)` dos dois leitores internos.
+- **Defaults preservados (`driver.rs`, `main.rs`):** `--tasks-reader per-worker`, `--e2-observe status`,
+  `--e4-arrival serialized`; E1, E2, E3, E5 e OP1–OP4 mantêm a QoS default de `Tasks` (`tprio=8`, `strength=10`), e o
+  decisor de `--arm` atua somente em E4, preservando `STRENGTH_CLIENT = 10` e registrando explicitamente as limitações
+  do CycloneDDS (`latency_budget` retorna `OUT_OF_MEMORY` em `dds_set_qos`; políticas estruturais são imutáveis após a
+  criação e fixas em `Tasks` para matching RxO com os agentes).
+
+### 6.4 Verde, validação e medição A/B em release (`t06_ab`)
+
+**Gates sobre `191aa95` limpo** (`.63`, `evidence/t06/t06_runs`):
+- `fmt` + `clippy -D warnings --all-targets`: 0 / 0 com `dds` (`c06_chk3`) e sem `dds` (`c06_chk3_nodds`).
+- Testes sintéticos sem DDS (`grn_t06_unit`, `-p benchmarks`): **29 passaram, 0 falhas** (23 unitários + 6 em
+  `tests/instrument_t06.rs`, cobrindo partição exata do bus, leitura direta, classificação mutuamente exclusiva, JSONL
+  antigo, `StreamTimingTracker` com retry e resolução de todos os braços de E4).
+- Suítes completas com DDS em série pela fila (`--features dds --no-fail-fast -- --test-threads=1`):
+  `benchmarks` (`c06_benchmarks_dds`): **40 passaram, 0 falhas** (inclui 4 testes novos de loopback em `dds_loopback.rs`,
+  domínios 224–227); `client` (`c06_client_dds`): **14 passaram, 0 falhas**.
+
+**A/B em release na VM `.62`** (`t06_ab`, commit `191aa95`, `difflinhas=0`, domínio 231, seed 7, `NEEDED_ddsc=0`;
+`evidence/t06/t06_ab`):
+
+| Caso | Submetidas / OK | Erros / TO | `read` (`routed` + `no_sub`) | `consumed` | Pumps cliente (`Tasks` / `Out`) | CPU `dds-bench` / agente | RSS pico `dds-bench` / agente |
+|---|---:|---:|---|---:|---|---|---|
+| `e2_w64_per_worker_status` (12 s) | 3 008 / 3 008 | 0 / 0 | 1 266 078 (`0 + 0`, direto) | 1 266 078 | 19 853 / 15 040 | 14,10 s / 5,64 s | 126,6 MB / 124,5 MB |
+| `e2_w64_shared_status` (12 s) | 3 008 / 3 008 | 0 / 0 | 19 834 (`12 026 + 7 808`) | 12 026 | 19 840 / 15 040 | **2,71 s** / 4,56 s | **61,4 MB** / 123,8 MB |
+| `e2_w64_stream` (12 s) | 3 008 / 3 008 | 0 / 0 | 0 (`submit_stream`) | 0 | 19 840 / 15 040 | **7,52 s** / 4,44 s | **58,1 MB** / 123,4 MB |
+| `e4_static_serialized` (8 s) | 24 / 24 | 0 / 0 | 140 (direto) | 140 | 140 / 120 | 0,11 s / 0,10 s | 7,7 MB / 12,9 MB |
+| `e4_critical_open` (8 s, cap 16) | **145 / 145** | 0 / 0 | 837 (`580 + 257`) | 580 | 837 / 725 | 0,30 s / 0,35 s | 10,8 MB / 17,2 MB |
+| `e5_streaming` (8 s) | 16 / 16 | 0 / 0 | 0 (`submit_stream`) | 0 | 95 / 80 | 0,53 s / 0,07 s | 7,3 MB / 12,6 MB |
+
+Achados quantificados em `t06_ab`:
+- **Custo do modo `per-worker` vs `shared`:** a 64 workers em release, `shared` corta o CPU do `dds-bench` em **80,8%**
+  (`14,10 s` → `2,71 s`) e o pico de RSS em **51,5%** (`126,6 MB` → `61,4 MB`), mantendo a mesma vazão (3 008 tarefas).
+  A leitura `19 834` bate 1:1 com o pump interno de `Tasks` (`19 840`) e particiona exatamente em `12 026` roteadas
+  (`consumed = 12 026`) + `7 808` sem assinante (republicações pós-`unsubscribe`), com `box_full = 0` e `box_closed = 0`.
+- **Custo do observador completo (`--e2-observe stream`):** observar todos os 5 chunks (`15 040` blocos) com validação de
+  contiguidade e `is_final` custa `+4,81 s` de CPU no `dds-bench` sobre `shared+status` (`7,52 s` vs `2,71 s`), ainda
+  46,7% mais barato que o `per-worker` histórico (`14,10 s`).
+- **E4 real (`--arm` e `--e4-arrival open`):** `e4_static_serialized` aplicou `tprio=1` (`qos_effective` confirmou
+  `tprio=1;strength=10`), e `e4_critical_open` aplicou `tprio=2` (`tprio=2;strength=10`, `qos_set_failures = 0`). No
+  mesmo regime `MODERADA` (8 s), `--e4-arrival open` gerou **145** chegadas contra **24** no modo serializado (6,0×),
+  com `arrival_lag_ms` e `queue_depth` registrados por linha e `open_loop_dropped = 0`.
+- **E5 (`e5_streaming`):** `finished_at_ns - started_at_ns = 307,878 ms` contra `latency_ms = 307,877 ms`,
+  `ttfc_ms = 104,155 ms`, `icl_mean_ms = 50,931 ms`, `n_chunks = 5`, `terminal_retry_count = 0`, `instrument_version = 2`.
+
+### 6.5 Limites
+
+- **Uma rodada por célula em `t06_ab`:** serve para validar os modos do instrumento e quantificar a ordem de grandeza;
+  a comparação confirmatória (≥ 5 pares alternados) fica na matriz em release (T-914-22).
+- **Políticas estruturais em E4:** `Tasks` é compartilhado com os agentes em `Reliable + TransientLocal + Exclusive`, de
+  modo que apenas `transport_priority` muda a quente no writer de E4; mudanças estruturais exigiriam recriar tanto o
+  writer quanto os readers compatíveis no mesmo domínio, o que fica registrado explicitamente em `qos_applied` e
+  `qos_effective`.
+- **Pumps internos do `DdsClientDds`:** mesmo em `--e2-observe status`, o `DdsClientDds` mantém os dois leitores
+  internos (`Tasks` e `TaskOutput`) para suportar `submit()`/`submit_stream()`. Agora o volume drenado por ambos é
+  contabilizado e exibido (`client_pumps`), mas eles continuam ativos no processo do `dds-bench`.

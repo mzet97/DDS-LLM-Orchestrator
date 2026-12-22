@@ -1,0 +1,40 @@
+Execuções da fase 914 baixadas da VM (resumo; os arquivos de cada diretório são os originais da VM,
+com o diretório raiz da campanha trocado por <R> e os logs renomeados para *_log.txt, porque o repositório
+ignora *.log). Colunas: rótulo | VM | commit | estado da árvore
+(limpa = sem patch; +patch = sha256 do `git diff HEAD` aplicado) | início → fim (UTC) | resultado | rustc.
+Abaixo de cada execução vêm as linhas principais do log.
+
+c06_benchmarks_dds | .? | 191aa95 | limpa | 2026-12-22T08:54:13.902Z → 2026-12-22T08:55:11.652Z | TEST rc=0 | rustc 1.95.0 (59807616e 2026-04-14)
+    test result: ok. 26 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
+    test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+    test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 44.55s
+    test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+    test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+    TEST rc=0 em 57 s
+c06_chk3 | .? | 2a056e9 | +patch 9783ab5558fb (2064 linhas) | 2026-12-22T08:52:33.703Z → 2026-12-22T08:52:47.336Z | fmt_rc=0 clippy_rc=0 | rustc 1.95.0 (59807616e 2026-04-14)
+    FMT rc=0; CLIPPY rc=0; 14 s
+c06_chk3_nodds | .? | 2a056e9 | +patch 9783ab5558fb (2064 linhas) | 2026-12-22T08:52:55.295Z → 2026-12-22T08:53:08.146Z | fmt_rc=0 clippy_rc=0 | rustc 1.95.0 (59807616e 2026-04-14)
+    FMT rc=0; CLIPPY rc=0; 13 s
+c06_client_dds | .? | 191aa95 | limpa | 2026-12-22T08:55:23.818Z → 2026-12-22T08:55:46.379Z | TEST rc=0 | rustc 1.95.0 (59807616e 2026-04-14)
+    test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+    test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+    test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+    test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+    test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.44s
+    test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+    TEST rc=0 em 22 s
+grn_t06_unit | .? | 2a056e9 | +patch 9783ab5558fb (2064 linhas) | 2026-12-22T08:53:12.171Z → 2026-12-22T08:53:20.832Z | TEST rc=0 | rustc 1.95.0 (59807616e 2026-04-14)
+    test result: ok. 23 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+    test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+    test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+    test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+    test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+    TEST rc=0 em 8 s
+red_t06_1 | .? | 2a056e9 | +patch 51dc68af316d (15 linhas) | 2026-12-22T08:43:33.764Z → 2026-12-22T08:43:59.951Z | TEST rc=101 | rustc 1.95.0 (59807616e 2026-04-14)
+    test red_e4_arm_registra_qos_efetiva ... FAILED
+    test red_e5_finished_at_ns_e_instrument_version ... FAILED
+    test red_shared_nao_duplica_status_samples ... FAILED
+    test result: FAILED. 0 passed; 3 failed; 0 ignored; 0 measured; 0 filtered out; finished in 13.46s
+    error: test failed, to rerun pass `-p benchmarks --test t06_red_repro`
+    error: 1 target failed:
+    TEST rc=101 em 25 s

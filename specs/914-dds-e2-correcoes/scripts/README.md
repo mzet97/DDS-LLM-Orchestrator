@@ -43,6 +43,7 @@ Regras que valem para todos:
 | `dis914.sh` | compara o código de máquina das funções que casam um padrão em dois binários: mesmas instruções ou não, alvos de `call` que mudaram, alinhamento de começo e de voltas de laço: `dis914.sh <binário A> <binário B> <padrão>` (caminho relativo = `$R/bin/`) |
 | `trace914.sh` | roda outro script da campanha com o rastreamento do CycloneDDS ligado (diagnóstico; o traço vai para `runs/<rótulo>/trace.log`): `trace914.sh <categorias\|-> <script> <args...>` |
 | `t05_914.sh` | T05 (`SharedWaitSet` em repouso): `build <antes\|depois>` compila sonda e `studio-noded` da árvore da campanha; `probe <variante> <vazio\|ocioso\|drenado\|backlog> <janela_ms>` e `studio <variante> <sem_dds\|dds_zero> <janelas> <segundos>` medem CPU (`/proc`, todas as threads), trocas de contexto (`/proc/<pid>/task/*/status`), primeira entrega e desligamento |
+| `t06_ab.sh` | T06 (instrumento em release): mede E2 (`per-worker`/`shared` × `status`/`stream`), E4 (`static`/`QoS_Critical` × `serialized`/`open`) e E5 na mesma VM, com CPU/RSS e contadores separados |
 
 ## Como reproduzir a T01 (`REPORT.md` §1)
 

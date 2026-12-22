@@ -1,0 +1,67 @@
+   Compiling dds-contract v0.1.0 (<R>/ws-dev/crates/dds-contract)
+   Compiling dds-dataspace v0.1.0 (<R>/ws-dev/crates/dds-dataspace)
+   Compiling client v0.1.0 (<R>/ws-dev/crates/client)
+   Compiling workflow-engine v0.1.0 (<R>/ws-dev/crates/workflow-engine)
+   Compiling benchmarks v0.1.0 (<R>/ws-dev/crates/benchmarks)
+   Compiling agent v0.1.0 (<R>/ws-dev/crates/agent)
+    Finished `test` profile [unoptimized] target(s) in 8.08s
+     Running unittests src/lib.rs (<R>/target/chk/debug/deps/benchmarks-6048d4bc22d0ecde)
+
+running 23 tests
+test generator::tests::lambda_com_burst_na_janela ... ok
+test generator::tests::lambda_sem_burst_e_constante ... ok
+test generator::tests::deterministico_por_seed ... ok
+test metrics::tests::concurrency_field_e_aditivo ... ok
+test metrics::tests::nomes_canonicos_e_alias_legado ... ok
+test generator::tests::inter_arrival_medio_bate_um_sobre_lambda ... ok
+test metrics::tests::drop_descarrega_o_que_ficou_no_buffer ... ok
+test generator::tests::prompt_tokens_dentro_do_clamp ... ok
+test metrics::tests::jsonl_roundtrip ... ok
+test rng::tests::mesma_seed_mesma_sequencia ... ok
+test rng::tests::seeds_diferentes_divergem ... ok
+test scenarios::tests::e3_espelha_o_script_python ... ok
+test scenarios::tests::ids_unicos ... ok
+test scenarios::tests::op1_espelha_concorrencias_do_script ... ok
+test scenarios::tests::registry_tem_os_9_cenarios ... ok
+test scenarios::tests::todos_validam ... ok
+test scenarios::tests::validate_rejeita_duration_zero ... ok
+test rng::tests::choice_respeita_probabilidades ... ok
+test generator::tests::prompt_respeita_cap_de_palavras ... ok
+test rng::tests::exponencial_tem_media_um_sobre_lambda ... ok
+test metrics::tests::flush_espera_a_thread_e_escrita_nao_bloqueia ... ok
+test metrics::tests::flush_periodico_limita_a_perda_em_kill ... ok
+test rng::tests::lognormal_tem_mediana_exp_mu ... ok
+
+test result: ok. 23 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+     Running unittests src/main.rs (<R>/target/chk/debug/deps/dds_bench-7571d4f09f469529)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/dds_loopback.rs (<R>/target/chk/debug/deps/dds_loopback-fe21a8b3a31bb015)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/instrument_t06.rs (<R>/target/chk/debug/deps/instrument_t06-d1fe320fff324e49)
+
+running 6 tests
+test classificacao_mutuamente_exclusiva_de_desfechos ... ok
+test direct_reader_conta_uma_vez_sem_roteamento ... ok
+test e5_stream_timing_tracker_isola_tentativa_vencedora_e_finished_at_ns ... ok
+test jsonl_antigo_legivel_e_instrument_version_presente ... ok
+test task_event_bus_contadores_exatos_sem_dupla_contagem ... ok
+test defaults_e_resolucao_de_bracos_e4 ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+   Doc-tests benchmarks
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+TEST rc=0 em 8 s
