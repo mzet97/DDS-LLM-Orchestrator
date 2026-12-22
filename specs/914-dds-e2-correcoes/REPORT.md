@@ -1,6 +1,7 @@
 # Relatório da fase 914 — correções e testes do DDS-LLM em Rust nas VMs
 
-**Estado:** em andamento. Seções fechadas até aqui: §1 (T01), §2 (T02: T-914-06, T-914-07, T-914-08, T-914-08b e T-914-08c) e §3 (T04: T-914-09 e T-914-10). Cada seção só entra com
+**Estado:** em andamento. Seções fechadas até aqui: §1 (T01), §2 (T02: T-914-06, T-914-07, T-914-08, T-914-08b e
+T-914-08c), §3 (T04: T-914-09 e T-914-10) e §4 (T03: T-914-11 e T-914-12). Cada seção só entra com
 evidência rodada; previsão e resultado histórico são identificados como tal. Caminhos de evidência são relativos a esta
 pasta (`evidence/`); os logs e JSONL brutos ficam nas VMs, em `~/dds-e2-2026-12-21/runs/<rótulo>/`, identificados por
 soma SHA-256 no `SHA256SUMS.txt` de cada execução. Nas cópias versionadas, `<HOME>` substitui o diretório pessoal do
@@ -33,10 +34,18 @@ usuário da VM e `<LAN>` os endereços da rede local.
   contador). E sem dreno dos chunks não finais não há DONE: o estouro do prazo de 10 s vira causa de FAILED. No teste
   com DDS real e observador independente, o prazo de 1 ms dá FAILED sem nenhum chunk final na malha, e os prazos
   normais dão DONE com exatamente um.
+- **T03 — PENDING vencido tem desfecho, e execução viva não recebe mais terminal** (§4). `PENDING` sem dono com
+  prazo vencido vira `FAILED(DEADLINE_EXCEEDED)` visível ao cliente (antes ficava PENDING para sempre); a reatribuição
+  cuja tentativa nova já foi tomada sai do republisher sem publicar nada; e uma execução em andamento, de dono com
+  heartbeat em dia, não recebe mais `FAILED(REASSIGN_NOT_VISIBLE)` por cima — sem a proteção, o terminal saía aos 122 s
+  (`red_t03_4`). O agente também parou de reescrever o terminal cuja chave já saiu do cache local. No E2 de debug,
+  alternando três vezes o mesmo `dds-bench`, as células de 128 workers sobem da mediana 4 034 para 5 933 tarefas em
+  shared (+47%) e de 2 577 para 5 697 em per-worker (+121%); a 64 workers não há diferença.
 - **Aberto a partir da T02:** a republicação do terminal recria chave de tarefa que já saiu do cache, e cada recriação
-  custa uma varredura (§2.9) — dono T03. A diferença de vazão no E2 de debug entre o diagnóstico e a correção de 08b
-  (4 302 contra 3 996 tarefas na mesma célula) é de uma rodada por commit; a comparação de vazão fica para a matriz em
-  release (T-914-22).
+  custa uma varredura (§2.9). No agente a T03 fechou o caso (§4.3); no cliente as recriações continuam, só que menos
+  (§4.5) — candidato a T10. A diferença de vazão no E2 de debug entre o diagnóstico e a correção de 08b (4 302 contra
+  3 996 tarefas na mesma célula) é de uma rodada por commit; a comparação de vazão fica para a matriz em release
+  (T-914-22).
 - As seções seguintes são preenchidas à medida que cada tarefa fecha.
 
 ## 1. T01 — a barreira de 2.048 tarefas
@@ -579,3 +588,151 @@ as rodadas de diagnóstico (4 302): uma rodada por commit, sem repetição; a co
   pelos unitários do agente e pelos dois cenários com observador DDS, não pelo E2.
 - O pulo continua configurável (`WRITER_POOL_SKIP_CLOSED_ACK=0`, A/B do P1-10): desligado, o worker escreve o final
   mesmo cancelado e o produtor que estoura o prazo desiste (`Abandoned`) — o comportamento antigo, sem garantia.
+
+## 4. T03 — expiração, recuperação e ownership
+
+### 4.1 O que havia
+
+- **PENDING vencido sem desfecho.** O agente não claima task com `deadline_ns` vencido (`claim::is_eligible`, P0-3 do
+  review de 2026-12-18) e o orquestrador só publicava `QoS.Violation("requested_deadline_missed")`: a task ficava PENDING
+  para sempre e o cliente esperava até o próprio timeout. A máquina de estados não tinha a transição PENDING → FAILED.
+- **Tentativa tomada morta aos 60 s.** Quando a reatribuição não ganha a arbitragem (o writer do dono anterior continua
+  registrado), a entrada fica no republisher. O republisher só reconhecia dois desfechos: o mesh em PENDING, ou o TTL de
+  60 s estourado. Se a nova tentativa era tomada — mesmo `retry_count`, fora de PENDING —, aos 60 s saía
+  `FAILED(REASSIGN_NOT_VISIBLE)` com ownership por cima da execução. Era o caso do próprio dono reaparecendo: o reaper
+  o deu por morto pelo heartbeat, reatribuiu, e o write dele (strength 100) seguiu vencendo a arbitragem. No mesmo
+  caminho, a reatribuição por **progresso estagnado** (60 s sem transição) publicava o terminal por cima de uma execução
+  cujo dono estava vivo, com heartbeat em dia — uma inferência longa.
+- **Republicação do terminal recriava chave evictada** (achado da T-914-08b, §2.9): o agente reescreve o terminal a cada
+  2 s durante 12 s contados da confirmação do claim (O-4b/P1-11), para o caso de o terminal ter perdido a arbitragem para
+  o writer de um agente morto. Cada reescrita que encontrava a chave fora do cache local recriava a chave e evictava outra
+  terminal.
+
+### 4.2 Teste falhando antes, passando depois
+
+| Vermelho | Árvore | O que falhou |
+|---|---|---|
+| `red_t03_1` — unitários de `state_machine`, sem DDS | `8822048` + os testes | 16 passaram, 2 falharam: `transicao_de_expiracao_pending_para_failed` ("PENDING com prazo vencido tem que poder expirar") e `reassign_tomada_nao_vira_terminal` (`left: Expired`, `right: Expired` — a tentativa tomada caía no terminal) |
+| `red_t03_2` — integração, domínio 232 | `8822048` + os testes | `t914_pending_com_deadline_vencido_expira_com_causa_visivel`: "PENDING vencido não chegou a FAILED em 20 s" |
+| `red_t03_3` — unitário de `agent`, sem DDS | `8822048` + o teste, decisão que sempre reescreve | `republish_pula_quando_o_terminal_ja_saiu_do_cache_local`: esperava `Skip`, veio `Rewrite` |
+| `red_t03_4` — controle da proteção do dono vivo, integração, domínio 231 | árvore final com a proteção desligada | `t914_tentativa_tomada_nao_vira_terminal` falha aos 122 s: `Some((4, "REASSIGN_NOT_VISIBLE"))` |
+
+O quarto vermelho é de um defeito que o teste achou no caminho. A primeira correção (`Taken`) passou no unitário, mas o
+teste de integração continuou falhando aos 60 s (`grn_t03_tomada`, `grn_t03_reaper`: 5 passaram, 1 falhou). O teste
+tinha uma premissa errada: o agente reaparecia e **não retomava o heartbeat** — meio segundo depois o reaper voltava a
+dá-lo por morto, reatribuía de novo (retry 2) e, sem ninguém para tomar a tentativa, o TTL publicava o terminal: é o
+comportamento esperado para um dono que está mesmo morto. Reescrito com o heartbeat retomado, o mesmo teste expôs a
+segunda entrada que o reaper cria — a da reatribuição por progresso estagnado, cujo TTL estoura 60 s depois —, e por
+leitura do caminho `Expired` a proteção do dono vivo foi acrescentada junto. Por isso ela foi controlada à parte
+(`red_t03_4`): sem ela, o terminal sai aos 122 s.
+
+### 4.3 O que mudou (`d637346`, T-914-11 e T-914-12)
+
+**Expiração.** A máquina de estados ganhou PENDING → FAILED e `expire` (só a partir de PENDING, motivo
+`DEADLINE_EXCEEDED`). A decisão é pura e vem depois da releitura do mesh (`decide_expiry`): sem prazo, isenta; dentro
+do prazo, nada; mesh terminal, nada; mesh fora de PENDING (alguém reivindicou) ou amostra ausente, nada; vencida e
+ainda PENDING, expira a partir da cópia do mesh. No tick do monitor, `expire_pending_tasks` publica o
+`FAILED(DEADLINE_EXCEEDED)` **sem ownership** (strength de cliente: um claim de agente, 100+, sempre vence) e confere a
+visibilidade a cada tick (`decide_expiry_visibility`): visível, a entrada sai; a task saiu de PENDING por outro caminho,
+a entrada sai sem publicar nada; ainda PENDING, republica; depois de 5 s sem visibilidade, e com o mesh ainda em
+PENDING, o terminal sobe **com ownership** — o mesmo caminho do republisher de reatribuições. `deadline_ns == 0`
+continua isento e `reassign` segue preservando o prazo absoluto.
+
+**Tentativa tomada e dono vivo.** `decide_reassign_visibility` ganhou o desfecho `Taken`: mesmo `retry_count` e estado
+fora de PENDING — a entrada sai, sem terminal. `Expired` fica para tentativa antiga (retry menor) ou amostra ausente. No
+caminho `Expired`, o terminal só é publicado sobre uma task que continua PENDING, que já é terminal (fica como está) ou
+que está em ASSIGNED/RUNNING **com o heartbeat do dono parado**; uma task em andamento de dono vivo não recebe terminal,
+e a entrada sai — o reaper de progresso tenta de novo na janela seguinte.
+
+**Republicação do terminal** (agente). A decisão de cada iteração virou uma função pura (`republish_decision`): terminal
+de outro dono no mesh, encerra; terminal deste agente no mesh **e chave já fora do cache local**, não reescreve; nos
+outros casos, reescreve. Sem a reescrita, a chave não é recriada e nenhuma outra terminal é evictada; se o writer morrer
+depois, a leitura seguinte não acha a task no mesh e a reescrita acontece.
+
+**Ciclo de reaper.** O tick do monitor passou a chamar `run_reaper_cycle` (agentes mortos, progresso estagnado,
+republicação das reatribuições, expiração), público para medir o ciclo sem o laço do monitor.
+
+### 4.4 Verde e validação
+
+Tudo abaixo está em `evidence/t03/t03_runs` (`.63`) e `evidence/t03/t03_e2` (`.62`), sobre `8822048` + o patch da T03
+(hash `94e11c3b` da árvore nas execuções finais).
+
+**Sem DDS** (`.63`): `state_machine` 21 passaram (`grn_t03_unit2`; os mesmos 21 já passavam sobre a primeira correção,
+`grn_t03_unit`); crate `agent` 89 passaram (`grn_t03_agentlib`).
+
+**Com DDS real** (`.63`):
+
+| Teste | Resultado | O que prova |
+|---|---|---|
+| `t914_pending_com_deadline_vencido_expira_com_causa_visivel` (domínio 232; `grn_t03_expira`) | passou em 5,4 s | o cliente vê `FAILED` com `finish_reason == "DEADLINE_EXCEEDED"` e `completed_at_ns > 0`; a task com `deadline_ns == 0` continua PENDING |
+| `t914_tentativa_tomada_nao_vira_terminal` (domínio 231; `grn_t03_tomada2`) | passou em 126 s | agente dado por morto, reatribuição sem visibilidade, agente de volta com heartbeat e RUNNING: em 124 s de observação nenhum terminal sai, e a task termina RUNNING, retry 1, dono original |
+| arquivo `reaper` inteiro (`grn_t03_reaper2`) | 6 passaram em 143 s | os três testes novos e os três anteriores, juntos |
+| `t914_ciclo_de_reaper_com_5000_tasks_medido` (domínio 228; `grn_t03_ciclo`) | passou; **ciclo de 418 ms** | 5 000 tasks estagnadas, nenhuma evictada: um ciclo completo não trava a ingestão |
+| crate `agent` em série, no modo do gate (`grn_t03_agent_seq2`) | 16 binários, 110 passaram, 0 falharam, 1 ignorado | inclui os dois cenários do observador da T04 repetidos sobre a T03 (`output_ghost_final`: 1 ms → FAILED sem final; prazos normais → DONE com um) |
+
+**fmt + clippy** na árvore final: 0 / 0 em `dds-dataspace` + `agent` + `benchmarks` e em `orchestrator`, com e sem
+`dds`, `--all-targets` (`chk_t03_5a`, `5an`, `5o`, `5on`, `6o`). O clippy pegou uma correção no caminho: a primeira
+versão do teste do agente (`chk_t03_3a`, rc 101, `field_reassign_with_default`) foi reescrita e todo o gate do agente
+foi repetido sobre a árvore corrigida.
+
+**Sobre o commit limpo `d637346`** (árvore sem patch; `c03_*`): fmt + clippy 0 / 0 em `dds-dataspace` + `agent` +
+`benchmarks` e em `orchestrator`, com e sem `dds`, `--all-targets` (`c03_chk`, `c03_chk_n`, `c03_chk_o`, `c03_chk_on`);
+`state_machine` 21 passaram (`c03_unit`); arquivo `reaper` em série: 6 passaram em 169 s (`c03_reaper`); crate `agent` em
+série, no modo do gate: 16 binários, 110 passaram, 0 falharam, 1 ignorado (`c03_agent_seq`).
+
+**E2 de regressão** (`t03_e2b`, `.62`, debug, domínio 231, seed 7): 64 w shared 3 008/3 008, 128 w shared
+5 939/5 939, 128 w per-worker 5 695/5 695 — sem erro nem timeout. Uma execução anterior (`t03_e2`) **não é evidência
+desta tarefa**: o `bins.sh` não aplica o patch e a árvore da `.62` estava limpa, ou seja, rodou `8822048` puro; ela
+entra no relatório só como mais uma rodada do controle.
+
+**Antes e depois, alternado** (`.62`, debug, domínio 231, seed 7, 12 s por célula, três rodadas alternando o binário do
+agente de `8822048` puro — sha `77a88b1f…`, build de `ws-t03c`, árvore limpa — com o da T03 — sha `ce25492a…`; o
+`dds-bench` é o mesmo binário nas duas pontas, sha `09005cfe…`):
+
+| Célula | Controle — tarefas nas 3 rodadas | T03 — tarefas nas 3 rodadas | Mediana | Janela do bench (mediana) |
+|---|---|---|---|---|
+| 64 w shared | 2 976 · 2 945 · 2 752 | 3 008 · 2 967 · 3 008 | 2 945 → 3 008 (+2%) | 14,6 → 14,7 s |
+| 128 w shared | 4 034 · 3 992 · 4 047 | 5 933 · 5 910 · 5 943 | 4 034 → 5 933 (**+47%**) | 16,1 → 14,7 s |
+| 128 w per-worker | 2 585 · 2 577 · 2 530 | 5 697 · 5 586 · 5 710 | 2 577 → 5 697 (**+121%**) | 21,9 → 14,7 s |
+
+Tarefas submetidas e concluídas nos 12 s de envio. As 18 execuções terminaram com `ok` igual ao número de
+tarefas, 0 erros e 0 timeouts (`evidence/t03/t03_ab`; a tabela completa, com CPU e RSS, está em `TABELA.md`). As
+faixas não se sobrepõem nas duas células de 128 workers — controle 3 992–4 047 em shared e 2 530–2 585 em per-worker,
+T03 5 910–5 943 e 5 586–5 710 —, e a janela do bench, que no controle passava dos 12 s de envio esperando as respostas
+atrasadas, fica em 14,7 s. A 64 workers as faixas se cruzam (2 752–2 976 contra 2 967–3 008): os 2% das medianas
+estão dentro da variação entre rodadas.
+
+O mecanismo está no log do agente: cada terminal é reescrito a cada 2 s durante a janela de 12 s — `attempts=5` em toda
+task no controle. Com a T03, a iteração lê o mesh e o cache local antes de reescrever; a 128 workers a janela de
+reescrita cai para `attempts=2 skipped=3` (a 64, `attempts=4 skipped=1`): três de cada cinco reescritas deixam de sair
+porque a chave já tinha saído do cache de 2 048. Cada reescrita que saía era um `dds_write` a mais no pool de writers do
+agente e uma amostra nova na malha, recebida e admitida pelo cliente.
+
+### 4.5 Limites
+
+- **Desvio de relógio.** A expiração usa o relógio do orquestrador; o agente usa o seu. Um agente com relógio atrasado
+  pode claimar uma task que o orquestrador já considera vencida: a janela é a distância entre a última releitura do mesh
+  e o write com ownership, e o TTL de 5 s com releitura a cada tick é o que a estreita. O claim em si é rejeitado pelo
+  agente depois do prazo, pelo relógio dele.
+- **Igualdade de strength.** Com dois writers de strength 10 (o do cliente que publicou a task e o do orquestrador), o
+  CycloneDDS decide pelo GUID (`dds_rhc_default.c`, `inst_accepts_sample_by_writer_guid`): o write de expiração sem
+  ownership pode ser aceito ou descartado conforme os GUIDs. Por isso a visibilidade é conferida e o terminal sobe com
+  ownership depois do TTL — no teste de integração foi o caminho de 5 s que decidiu. Um strength entre o do cliente e o
+  do agente tiraria essa loteria; não foi medido e fica como candidato.
+- **Tentativa antiga ainda com dono.** No caminho `Expired` das reatribuições, uma tentativa antiga (retry menor) em
+  ASSIGNED/RUNNING recebe o terminal quando o heartbeat do dono está parado, como antes. Dono vivo e sem progresso não
+  recebe mais: o terminal só sai de outro caminho (falha do próprio agente, ou o dono parar o heartbeat). O custo é que
+  uma execução travada com heartbeat vivo fica RUNNING enquanto o heartbeat existir.
+- **Lado do cliente.** A republicação do terminal continua chegando ao cache do cliente, que não tem como saber que é
+  uma republicação: as recriações de chave no cliente (12 055 evicções para 4 090 tasks no E2 de `t04_e2`) continuam,
+  só que menos. Uma política de admissão que não evicte terminal por amostra de chave ausente é candidata a T10, com
+  medição. O sinal exato para só republicar o terminal que perdeu a arbitragem é o status de ownership perdido do
+  writer (`dds_get_ownership_lost_status`), que a lib não expõe (P1-11) — candidato na lib.
+- **O E2 usa `--engine mock` e não sobe o orquestrador**: as mudanças do orquestrador são exercitadas pelos testes de
+  integração do `reaper`, e o E2 só cobre a mudança do agente. A vazão do E2 em debug não é a da matriz: a comparação
+  definitiva é em release (T-914-22).
+- **Ciclo de reaper medido em debug**, em uma VM, com 5 000 tasks todas estagnadas (o pior caso do caminho de
+  reatribuição): 418 ms. Com `check_every` de 2 s, a pausa na ingestão de `AgentRegistry` é de 0,4 s por tick; não
+  bloqueia. Não foi medido em release nem com o republisher cheio de entradas não visíveis por vários ciclos.
+- **"Versão" da task.** O IDL não tem campo de versão: a identidade da tentativa é `retry_count`, e é ela que as regras
+  comparam.

@@ -1,0 +1,32 @@
+   Compiling dds-contract v0.1.0 (<R>/ws-dev/crates/dds-contract)
+   Compiling dds-dataspace v0.1.0 (<R>/ws-dev/crates/dds-dataspace)
+   Compiling policy-engine v0.1.0 (<R>/ws-dev/crates/policy-engine)
+   Compiling llm-gateway v0.1.0 (<R>/ws-dev/crates/llm-gateway)
+   Compiling orchestrator v0.1.0 (<R>/ws-dev/crates/orchestrator)
+    Finished `test` profile [unoptimized] target(s) in 16.31s
+     Running tests/reaper.rs (<R>/target/chk/debug/deps/reaper-bd0f5168a6343f76)
+
+running 6 tests
+test t403_agente_morto_reatribui_tasks ... ok
+test t403b_agente_morto_nao_republica_violacao_a_cada_ciclo ... ok
+test t820_failover_reatribuicao_e_reclaim_por_outro_agente ... ok
+test t914_ciclo_de_reaper_com_5000_tasks_medido ... ok
+test t914_pending_com_deadline_vencido_expira_com_causa_visivel ... ok
+test t914_tentativa_tomada_nao_vira_terminal ... FAILED
+
+failures:
+
+---- t914_tentativa_tomada_nao_vira_terminal stdout ----
+
+thread 't914_tentativa_tomada_nao_vira_terminal' (133578) panicked at crates/orchestrator/tests/reaper.rs:382:5:
+tentativa tomada não pode virar terminal: Some((4, "REASSIGN_NOT_VISIBLE"))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    t914_tentativa_tomada_nao_vira_terminal
+
+test result: FAILED. 5 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 74.70s
+
+error: test failed, to rerun pass `-p orchestrator --test reaper`
+TEST rc=101 em 91 s

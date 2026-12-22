@@ -1,0 +1,34 @@
+   Compiling dds-contract v0.1.0 (<R>/ws-dev/crates/dds-contract)
+   Compiling dds-dataspace v0.1.0 (<R>/ws-dev/crates/dds-dataspace)
+   Compiling policy-engine v0.1.0 (<R>/ws-dev/crates/policy-engine)
+   Compiling llm-gateway v0.1.0 (<R>/ws-dev/crates/llm-gateway)
+   Compiling orchestrator v0.1.0 (<R>/ws-dev/crates/orchestrator)
+    Finished `test` profile [unoptimized] target(s) in 21.03s
+     Running unittests src/lib.rs (<R>/target/chk/debug/deps/orchestrator-5aa444288cdc2357)
+
+running 21 tests
+test state_machine::tests::expire_so_a_partir_de_pending ... ok
+test state_machine::tests::expiry_decisions ... ok
+test state_machine::tests::reassign_expires_after_the_ttl_and_requires_a_terminal_outcome ... ok
+test state_machine::tests::expiry_visibility ... ok
+test state_machine::tests::reassign_is_visible_when_mesh_matches_the_pending_requeue ... ok
+test state_machine::tests::reassign_stays_pending_while_the_previous_owner_holds_the_instance ... ok
+test state_machine::tests::reassign_tomada_nao_vira_terminal ... ok
+test state_machine::tests::test_complete_emits_canonical_finish_reason ... ok
+test state_machine::tests::test_dead_other_owner_requeues_from_fresh ... ok
+test state_machine::tests::test_invalid_transition_rejected ... ok
+test state_machine::tests::test_live_other_owner_blocks_requeue ... ok
+test state_machine::tests::test_mesh_terminal_blocks_requeue ... ok
+test state_machine::tests::test_no_fresh_falls_back_to_stale ... ok
+test state_machine::tests::test_reassign_increments_retry ... ok
+test state_machine::tests::test_reassign_limpa_target_agent ... ok
+test state_machine::tests::test_reassign_max_retries_fails ... ok
+test state_machine::tests::test_reassign_renova_created_at_ns ... ok
+test state_machine::tests::test_reclaim_after_reassign_full_cycle ... ok
+test state_machine::tests::test_unknown_wire_status_rejected ... ok
+test state_machine::tests::test_valid_transitions ... ok
+test state_machine::tests::transicao_de_expiracao_pending_para_failed ... ok
+
+test result: ok. 21 passed; 0 failed; 0 ignored; 0 measured; 14 filtered out; finished in 0.00s
+
+TEST rc=0 em 22 s

@@ -1,0 +1,14 @@
+   Compiling dds-contract v0.1.0 (<R>/ws-dev/crates/dds-contract)
+   Compiling dds-dataspace v0.1.0 (<R>/ws-dev/crates/dds-dataspace)
+   Compiling policy-engine v0.1.0 (<R>/ws-dev/crates/policy-engine)
+   Compiling llm-gateway v0.1.0 (<R>/ws-dev/crates/llm-gateway)
+   Compiling orchestrator v0.1.0 (<R>/ws-dev/crates/orchestrator)
+    Finished `test` profile [unoptimized] target(s) in 34.10s
+     Running tests/reaper.rs (<R>/target/chk/debug/deps/reaper-bd0f5168a6343f76)
+
+running 1 test
+test t914_tentativa_tomada_nao_vira_terminal ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 126.32s
+
+TEST rc=0 em 160 s

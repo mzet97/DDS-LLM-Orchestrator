@@ -1,0 +1,22 @@
+label=grn_t03_expira
+inicio_utc=2026-12-21T23:41:12.115Z
+descricao=cargo test em ws-dev (+wip.patch se houver): -p orchestrator --features dds --test reaper t914_pending -- --test-threads=1 --nocapture
+dominio_dds=-
+vm_kernel=Linux 6.8.0-155-generic
+vm_cpu=QEMU Virtual CPU version 2.5+ nproc=8
+vm_mem_mb=3502 disco_livre=16G
+rustc_vm_default=rustc 1.96.0 (ac68faa20 2026-05-25)
+cargo_vm_default=cargo 1.96.0 (30a34c682 2026-05-25)
+cmake=cmake version 3.28.3
+cc=cc (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0
+src=<R>/ws-dev
+git_head=882204841a071117d1295b95d4b068c635fbfe42
+git_branch=HEAD
+diff_sha256=b856e9b83bf6db95b9abab9f6ea4d75b4e052e8cc8cd56fac4350bdc3245d9fc
+diff_linhas=826
+lockfile_sha256=c3b085676edd6c3a94b3067f5ca11e0cd57bbf044a807c44bab8af207768102a
+diff_sha256=b856e9b83bf6db95b9abab9f6ea4d75b4e052e8cc8cd56fac4350bdc3245d9fc diff_linhas=826
+rustc_na_arvore=rustc 1.95.0 (59807616e 2026-04-14)
+fim_utc=2026-12-21T23:41:34.567Z
+rc=0
+resultado=TEST rc=0

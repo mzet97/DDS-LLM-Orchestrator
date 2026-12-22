@@ -1,0 +1,12 @@
+   Compiling dds-contract v0.1.0 (<R>/ws-dev/crates/dds-contract)
+   Compiling dds-dataspace v0.1.0 (<R>/ws-dev/crates/dds-dataspace)
+   Compiling policy-engine v0.1.0 (<R>/ws-dev/crates/policy-engine)
+   Compiling client v0.1.0 (<R>/ws-dev/crates/client)
+   Compiling workflow-engine v0.1.0 (<R>/ws-dev/crates/workflow-engine)
+   Compiling studio-node v0.1.0 (<R>/ws-dev/crates/studio-node)
+   Compiling llm-gateway v0.1.0 (<R>/ws-dev/crates/llm-gateway)
+   Compiling benchmarks v0.1.0 (<R>/ws-dev/crates/benchmarks)
+   Compiling agent v0.1.0 (<R>/ws-dev/crates/agent)
+   Compiling orchestrator v0.1.0 (<R>/ws-dev/crates/orchestrator)
+    Finished `dev` profile [unoptimized] target(s) in 15.31s
+BUILD debug rc=0 em 16 s alvo=778M

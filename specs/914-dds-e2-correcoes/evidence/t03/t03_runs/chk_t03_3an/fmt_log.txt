@@ -1,0 +1,13 @@
+Diff in <R>/ws-dev/crates/agent/src/dds.rs:1536:
+             republish_decision(Some(&terminal), "outro", true),
+             Republish::Stop
+         );
+-        assert_eq!(republish_decision(None, "agente", false), Republish::Rewrite);
++        assert_eq!(
++            republish_decision(None, "agente", false),
++            Republish::Rewrite
++        );
+         let mut pending = Task::default();
+         pending.status = 0;
+         pending.assigned_agent = "agente".into();
+FMT rc=1; CLIPPY rc=0; 24 s

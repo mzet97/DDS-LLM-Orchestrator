@@ -1,0 +1,19 @@
+   Compiling dds-contract v0.1.0 (<R>/ws-dev/crates/dds-contract)
+   Compiling dds-dataspace v0.1.0 (<R>/ws-dev/crates/dds-dataspace)
+   Compiling policy-engine v0.1.0 (<R>/ws-dev/crates/policy-engine)
+   Compiling llm-gateway v0.1.0 (<R>/ws-dev/crates/llm-gateway)
+   Compiling orchestrator v0.1.0 (<R>/ws-dev/crates/orchestrator)
+    Finished `test` profile [unoptimized] target(s) in 20.03s
+     Running tests/reaper.rs (<R>/target/chk/debug/deps/reaper-bd0f5168a6343f76)
+
+running 6 tests
+test t403_agente_morto_reatribui_tasks ... ok
+test t403b_agente_morto_nao_republica_violacao_a_cada_ciclo ... ok
+test t820_failover_reatribuicao_e_reclaim_por_outro_agente ... ok
+test t914_ciclo_de_reaper_com_5000_tasks_medido ... ok
+test t914_pending_com_deadline_vencido_expira_com_causa_visivel ... ok
+test t914_tentativa_tomada_nao_vira_terminal ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 143.44s
+
+TEST rc=0 em 163 s

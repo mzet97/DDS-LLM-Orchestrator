@@ -40,15 +40,19 @@ for rodada in 1 2; do
   out="$RUN/perfstat_${tree}_r${rodada}.txt"
   crit="$RUN/perfcrit_${tree}_r${rodada}.txt"
   t0=$(date +%s)
-  $PERF stat -e task-clock,cycles,instructions,branches,branch-misses -o "$out" -- \
-    "$copia" --bench "$filtro" --measurement-time "$secs" --warm-up-time "$warm" --sample-size 20 --noplot >"$crit" 2>&1
+  # Diretório próprio para o Criterion: sob `sudo` ele gravaria
+  # `target/criterion` da árvore como root (o worktree não saía mais). Aqui os
+  # dados ficam em runs/<rótulo>/criterion e a propriedade volta ao usuário.
+  ( cd "$RUN" && exec $PERF stat -e task-clock,cycles,instructions,branches,branch-misses -o "$out" -- \
+    "$copia" --bench "$filtro" --measurement-time "$secs" --warm-up-time "$warm" --sample-size 20 --noplot ) >"$crit" 2>&1
   rc=$?
   durou=$(( $(date +%s) - t0 ))
   if [ "$rc" -ne 0 ] || [ "$durou" -lt "$secs" ] || ! grep -q "time:" "$crit"; then
     echo "--- criterion (rc=$rc, ${durou}s) ---"; tail -15 "$crit"
+    sudo -n chown -R "$(id -u):$(id -g)" "$RUN" 2>/dev/null
     manifest_end 8 "perf stat não rodou o benchmark (rc=$rc, ${durou}s)"; exit 8
   fi
-  sudo -n chown "$(id -u)" "$out" 2>/dev/null
+  sudo -n chown -R "$(id -u):$(id -g)" "$RUN" 2>/dev/null
   python3 - "$out" "$crit" "$secs" "$warm" <<'PY'
 import re
 import sys

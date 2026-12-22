@@ -1,0 +1,16 @@
+   Compiling dds-contract v0.1.0 (<R>/ws-t03c/crates/dds-contract)
+   Compiling orch-common v0.1.0 (<R>/ws-t03c/crates/orch-common)
+   Compiling openrouter v0.1.0 (<R>/ws-t03c/crates/openrouter)
+   Compiling qos-nfcm v0.1.0 (<R>/ws-t03c/crates/qos-nfcm)
+   Compiling studio-core v0.1.0 (<R>/ws-t03c/crates/studio-core)
+   Compiling dds-dataspace v0.1.0 (<R>/ws-t03c/crates/dds-dataspace)
+   Compiling policy-engine v0.1.0 (<R>/ws-t03c/crates/policy-engine)
+   Compiling client v0.1.0 (<R>/ws-t03c/crates/client)
+   Compiling workflow-engine v0.1.0 (<R>/ws-t03c/crates/workflow-engine)
+   Compiling studio-node v0.1.0 (<R>/ws-t03c/crates/studio-node)
+   Compiling benchmarks v0.1.0 (<R>/ws-t03c/crates/benchmarks)
+   Compiling llm-gateway v0.1.0 (<R>/ws-t03c/crates/llm-gateway)
+   Compiling agent v0.1.0 (<R>/ws-t03c/crates/agent)
+   Compiling orchestrator v0.1.0 (<R>/ws-t03c/crates/orchestrator)
+    Finished `dev` profile [unoptimized] target(s) in 21.03s
+BUILD debug rc=0 em 38 s alvo=778M

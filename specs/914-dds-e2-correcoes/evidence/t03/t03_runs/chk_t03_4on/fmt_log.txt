@@ -1,0 +1,12 @@
+Diff in <R>/ws-dev/crates/dds-dataspace/tests/shared_waitset.rs:392:
+     const DOMAIN_BURST: u32 = 207;
+     const STREAMS: usize = 70;
+     let ds = DataSpace::new(DOMAIN_BURST, DataSpace::STRENGTH_ORCHESTRATOR).unwrap();
+-    let mut streams: Vec<_> = (0..STREAMS)
+-        .map(|_| Box::pin(ds.stream_tasks()))
+-        .collect();
++    let mut streams: Vec<_> = (0..STREAMS).map(|_| Box::pin(ds.stream_tasks())).collect();
+     tokio::time::sleep(Duration::from_millis(500)).await;
+     assert_eq!(ds.shared_waitset().registration_count(), STREAMS);
+ 
+FMT rc=1; CLIPPY rc=0; 15 s

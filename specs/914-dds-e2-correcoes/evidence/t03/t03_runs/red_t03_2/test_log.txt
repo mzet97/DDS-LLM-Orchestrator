@@ -1,0 +1,27 @@
+   Compiling dds-contract v0.1.0 (<R>/ws-dev/crates/dds-contract)
+   Compiling dds-dataspace v0.1.0 (<R>/ws-dev/crates/dds-dataspace)
+   Compiling policy-engine v0.1.0 (<R>/ws-dev/crates/policy-engine)
+   Compiling llm-gateway v0.1.0 (<R>/ws-dev/crates/llm-gateway)
+   Compiling orchestrator v0.1.0 (<R>/ws-dev/crates/orchestrator)
+    Finished `test` profile [unoptimized] target(s) in 15.78s
+     Running tests/reaper.rs (<R>/target/chk/debug/deps/reaper-bd0f5168a6343f76)
+
+running 1 test
+test t914_pending_com_deadline_vencido_expira_com_causa_visivel ... FAILED
+
+failures:
+
+---- t914_pending_com_deadline_vencido_expira_com_causa_visivel stdout ----
+
+thread 't914_pending_com_deadline_vencido_expira_com_causa_visivel' (127695) panicked at crates/orchestrator/tests/reaper.rs:307:22:
+PENDING vencido não chegou a FAILED em 20 s
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    t914_pending_com_deadline_vencido_expira_com_causa_visivel
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 3 filtered out; finished in 20.04s
+
+error: test failed, to rerun pass `-p orchestrator --test reaper`
+TEST rc=101 em 36 s

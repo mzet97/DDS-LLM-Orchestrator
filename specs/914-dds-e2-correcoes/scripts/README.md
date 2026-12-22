@@ -32,14 +32,14 @@ Regras que valem para todos:
 | `setup.sh` | cria o diretório da campanha, clona o workspace e a lib, cria o worktree `ws-dev` |
 | `launch.sh` | inicia um script em sessão própria (`setsid nohup`), com o rótulo em `LABEL914` |
 | `fetch914.sh` | põe `ws-dev` no commit enviado por bundle |
-| `bins.sh` | compila `agent`, `dds-bench`, `orchestrator` e `studio-noded` (feature `dds`) numa árvore e num alvo próprios |
+| `bins.sh` | compila `agent`, `dds-bench`, `orchestrator` e `studio-noded` (feature `dds`) numa árvore e num alvo próprios. **Não aplica o `wip.patch`**: compila a árvore como ela está — o `summary.txt`/manifest gravam `difflinhas`; conferir antes de usar o binário como evidência de uma mudança |
 | `check914.sh` | aplica o `wip.patch` e roda `cargo fmt --check` + clippy (`-D warnings`, `--all-targets`; default: `dds-dataspace`, `agent` e `benchmarks` com `--features dds`); deixa os arquivos formatados para buscar |
 | `test914.sh` | aplica o `wip.patch` e roda `cargo test` com os argumentos dados. A crate inteira com DDS roda como o gate do repositório: `-p <crate> --features dds --no-fail-fast -- --test-threads=1` (os testes de um binário em paralelo se atrapalham no mesmo domínio); para `agent`, construir antes o binário do orchestrator (`bins.sh ws-dev chk debug`) |
 | `t01_run.sh` | pares agente × `dds-bench` (E2, domínio 231), com amostragem de CPU/RSS; aceita `AGENT_BIN`, `BENCH_BIN`, `AGENT_SRC`, `BENCH_SRC` para as variantes de capacidade |
 | `cap914.sh` | worktree descartável com a capacidade de tasks trocada |
 | `hold914.sh` | segura a fila por N segundos sem abrir DDS (teste do coordenador) |
 | `bench914.sh` | um benchmark Criterion em release num alvo próprio, só em árvore limpa; os argumentos do Criterion vão direto, sem `--`: `bench914.sh <árvore> <alvo> <bench> --save-baseline <nome>` (controle) ou `--baseline <nome>` (candidato) |
-| `perfstat914.sh` | instruções, ciclos e desvios mal previstos de um benchmark Criterion por iteração, sob `perf stat` (pelo `sudo` quando o usuário não conta eventos; não muda configuração do sistema), duas rodadas por árvore: `perfstat914.sh <árvore> <filtro> [segundos]`. Chama o binário com `--bench`: sem essa bandeira o Criterion roda em modo de teste (uma iteração) |
+| `perfstat914.sh` | instruções, ciclos e desvios mal previstos de um benchmark Criterion por iteração, sob `perf stat` (pelo `sudo` quando o usuário não conta eventos; não muda configuração do sistema), duas rodadas por árvore: `perfstat914.sh <árvore> <filtro> [segundos]`. Chama o binário com `--bench`: sem essa bandeira o Criterion roda em modo de teste (uma iteração). O Criterion roda dentro de `runs/<rótulo>/` (dados em `criterion/`, propriedade devolvida ao usuário no fim): sob `sudo` ele gravaria `target/criterion` da árvore como root |
 | `dis914.sh` | compara o código de máquina das funções que casam um padrão em dois binários: mesmas instruções ou não, alvos de `call` que mudaram, alinhamento de começo e de voltas de laço: `dis914.sh <binário A> <binário B> <padrão>` (caminho relativo = `$R/bin/`) |
 | `trace914.sh` | roda outro script da campanha com o rastreamento do CycloneDDS ligado (diagnóstico; o traço vai para `runs/<rótulo>/trace.log`): `trace914.sh <categorias\|-> <script> <args...>` |
 
@@ -94,3 +94,26 @@ Quando um benchmark muda sem o fonte do caminho ter mudado, separar código de c
 (`REPORT.md` §2.10): `perfstat914.sh <árvore> topic_caches_upsert_and_read_task 8` alternando as árvores, e
 `dis914.sh cache_hotpath-<árvore>-<sha> cache_hotpath-<outra>-<sha> 'TopicCaches::upsert_task$'` sobre as cópias
 em `$R/bin/` (o `perfstat914.sh` é quem as cria).
+
+## Como reproduzir a T03 (`REPORT.md` §4)
+
+Os vermelhos e os verdes de orquestrador e agente: `test914.sh -p orchestrator --features dds --test reaper --
+--test-threads=1` pela fila (arquivo inteiro, 6 testes, ≈ 3 min; o da tentativa tomada observa 124 s) e
+`test914.sh -p orchestrator --features dds --lib state_machine` fora da fila. O ciclo de reaper com 5 000 tasks está no
+arquivo `reaper` e imprime a duração.
+
+O E2 antes/depois alternado troca só o binário do agente, com o mesmo `dds-bench`. O controle vem de um worktree limpo
+no commit de partida, pela SSH, uma vez:
+
+```
+git -C ~/dds-e2-2026-12-21/ws worktree add --detach ../ws-t03c <commit de partida>
+python lan_coord.py run --vm 62 --label b_ctrl --wait -- bins.sh ws-t03c dbg-instr debug
+# copiar agent e dds-bench desse build para $R/bin/ctrl/ (os dois builds usam o mesmo alvo e se sobrescrevem)
+python dev914.py push
+# na VM: cd ws-dev && git reset -q --hard && git clean -fdq && git apply ../scripts/wip.patch
+python lan_coord.py run --vm 62 --label b_cand --wait -- bins.sh ws-dev dbg-instr debug      # copiar para $R/bin/cand/
+```
+
+Cada rodada é um `t01_run.sh` pela fila com `AGENT_BIN=$R/bin/<variante>/agent BENCH_BIN=$R/bin/<variante>/dds-bench
+AGENT_SRC=$R/<árvore> BENCH_SRC=$R/<árvore>`, alternando as variantes; a tabela sai de `tabela_e2.py` sobre as pastas
+empacotadas.

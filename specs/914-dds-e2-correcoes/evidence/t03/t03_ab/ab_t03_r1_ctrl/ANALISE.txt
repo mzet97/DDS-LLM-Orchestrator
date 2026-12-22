@@ -1,0 +1,21 @@
+
+== w128_d12_per-worker: 2585 registros ok=2585
+   janela: bench de +0,00 s a +21.94 s
+   agente (instrumentado): tasks_len=2048 tasks_rejected=0 tasks_evicted=2099 cache_rejections=0 rejections_by_kind=nenhuma output_bytes_rejected=0 rss_kb=147016 claim_queue_len=0 in_flight=0 slots_busy=0 completed_total=2585 failed_total=0 pool_submitted=12925 pool_completed=12925 pool_failed=0 output_write_retries=0 output_chunks_failed=0 output_ghost_final=0 output_ack_timeouts=0 output_final_unresolved=0 output_drain_timeouts=0 outputs_len=0 output_key_rejections=terminal=0,ausente=0,ativa=0 output_keys_evicted=terminal=0,ausente=0,ativa=0
+   bench (instrumentado): tasks_len=2049 tasks_rejected=0 tasks_evicted=19884 cache_rejections=0 rejections_by_kind=nenhuma output_bytes_rejected=0 rss_kb=291132 elapsed_s=21.592786292 submitted=2585 ok=2578 errors=0 timeouts=0 status_samples=1800553 outputs_len=2048 output_key_rejections=terminal=0,ausente=0,ativa=0 output_keys_evicted=terminal=0,ausente=0,ativa=0
+   tasks concluídas pelo agente (linhas de log): 2585
+   IDs com falha enviados ANTES da 1ª recusa: 0; IDs ok enviados DEPOIS dela: 0
+
+== w128_d12_shared: 4034 registros ok=4034
+   janela: bench de +0,00 s a +16.40 s
+   agente (instrumentado): tasks_len=2048 tasks_rejected=0 tasks_evicted=7657 cache_rejections=0 rejections_by_kind=nenhuma output_bytes_rejected=0 rss_kb=197624 claim_queue_len=0 in_flight=0 slots_busy=0 completed_total=4034 failed_total=0 pool_submitted=20170 pool_completed=20170 pool_failed=0 output_write_retries=0 output_chunks_failed=0 output_ghost_final=0 output_ack_timeouts=0 output_final_unresolved=0 output_drain_timeouts=0 outputs_len=0 output_key_rejections=terminal=0,ausente=0,ativa=0 output_keys_evicted=terminal=0,ausente=0,ativa=0
+   bench (instrumentado): tasks_len=2048 tasks_rejected=0 tasks_evicted=11787 cache_rejections=0 rejections_by_kind=nenhuma output_bytes_rejected=0 rss_kb=91284 elapsed_s=16.001893867 submitted=4034 ok=3975 errors=0 timeouts=0 status_samples=46294 outputs_len=1951 output_key_rejections=terminal=0,ausente=0,ativa=0 output_keys_evicted=terminal=2,ausente=927,ativa=0
+   tasks concluídas pelo agente (linhas de log): 4034
+   IDs com falha enviados ANTES da 1ª recusa: 0; IDs ok enviados DEPOIS dela: 0
+
+== w64_d12_shared: 2976 registros ok=2976
+   janela: bench de +0,00 s a +14.72 s
+   agente (instrumentado): tasks_len=2048 tasks_rejected=0 tasks_evicted=1857 cache_rejections=0 rejections_by_kind=nenhuma output_bytes_rejected=0 rss_kb=135320 claim_queue_len=0 in_flight=32 slots_busy=32 completed_total=2944 failed_total=0 pool_submitted=14785 pool_completed=14784 pool_failed=0 output_write_retries=0 output_chunks_failed=0 output_ghost_final=0 output_ack_timeouts=0 output_final_unresolved=0 output_drain_timeouts=0 outputs_len=0 output_key_rejections=terminal=0,ausente=0,ativa=0 output_keys_evicted=terminal=0,ausente=0,ativa=0
+   bench (instrumentado): tasks_len=2048 tasks_rejected=0 tasks_evicted=2547 cache_rejections=0 rejections_by_kind=nenhuma output_bytes_rejected=0 rss_kb=64844 elapsed_s=14.001071603 submitted=2893 ok=2829 errors=0 timeouts=0 status_samples=31050 outputs_len=2041 output_key_rejections=terminal=0,ausente=0,ativa=0 output_keys_evicted=terminal=0,ausente=0,ativa=0
+   tasks concluídas pelo agente (linhas de log): 2976
+   IDs com falha enviados ANTES da 1ª recusa: 0; IDs ok enviados DEPOIS dela: 0

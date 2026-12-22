@@ -1,0 +1,3 @@
+== w128_d12_shared: 5910 registros = 5910 ok + 0 com falha
+   IDs distintos: 5910; amostras_status (contador do bench): veja summary.txt; IDs com falha distintos: 0
+   primeiros IDs com falha (tempos desde a 1ª linha do log do bench):

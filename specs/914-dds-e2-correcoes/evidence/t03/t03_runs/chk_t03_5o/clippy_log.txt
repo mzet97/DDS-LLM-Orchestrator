@@ -1,0 +1,6 @@
+   Compiling dds-contract v0.1.0 (<R>/ws-dev/crates/dds-contract)
+    Checking dds-dataspace v0.1.0 (<R>/ws-dev/crates/dds-dataspace)
+    Checking policy-engine v0.1.0 (<R>/ws-dev/crates/policy-engine)
+    Checking llm-gateway v0.1.0 (<R>/ws-dev/crates/llm-gateway)
+    Checking orchestrator v0.1.0 (<R>/ws-dev/crates/orchestrator)
+    Finished `dev` profile [unoptimized] target(s) in 11.79s

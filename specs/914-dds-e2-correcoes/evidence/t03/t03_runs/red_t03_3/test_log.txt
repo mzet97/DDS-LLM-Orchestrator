@@ -1,0 +1,28 @@
+   Compiling dds-contract v0.1.0 (<R>/ws-dev/crates/dds-contract)
+   Compiling dds-dataspace v0.1.0 (<R>/ws-dev/crates/dds-dataspace)
+   Compiling workflow-engine v0.1.0 (<R>/ws-dev/crates/workflow-engine)
+   Compiling agent v0.1.0 (<R>/ws-dev/crates/agent)
+    Finished `test` profile [unoptimized] target(s) in 19.51s
+     Running unittests src/lib.rs (<R>/target/chk/debug/deps/agent-6927e6f91f32ff99)
+
+running 1 test
+test dds::tests::republish_pula_quando_o_terminal_ja_saiu_do_cache_local ... FAILED
+
+failures:
+
+---- dds::tests::republish_pula_quando_o_terminal_ja_saiu_do_cache_local stdout ----
+
+thread 'dds::tests::republish_pula_quando_o_terminal_ja_saiu_do_cache_local' (134684) panicked at crates/agent/src/dds.rs:1526:9:
+assertion `left == right` failed: terminal no mesh e fora do cache local: reescrever só recriaria a chave
+  left: Rewrite
+ right: Skip
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    dds::tests::republish_pula_quando_o_terminal_ja_saiu_do_cache_local
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 88 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p agent --lib`
+TEST rc=101 em 19 s
