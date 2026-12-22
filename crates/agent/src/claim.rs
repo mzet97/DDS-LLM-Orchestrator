@@ -104,6 +104,72 @@ pub fn confirm_ownership(task: &Task, agent_id: &str) -> bool {
     task.assigned_agent == agent_id && task.status == 1 // ASSIGNED
 }
 
+/// Fases monotônicas separadas do caminho de claim e execução (T-914-17).
+///
+/// Todas as durações são em nanossegundos medidos com `std::time::Instant` no
+/// mesmo processo (nunca subtração de relógios entre máquinas nem subtração de
+/// medianas). Separa explicitamente:
+/// 1. `slot_wait_ns`: fila interna até obter o permit de slot;
+/// 2. `write_assigned_ns`: `dds_write` de `ASSIGNED`;
+/// 3. `confirm_delay_ns`: espera deliberada (`AGENT_CONFIRM_DELAY_MS`);
+/// 4. `readback_ns`: releitura de ownership no RHC (`read_task_mesh`);
+/// 5. `exec_start_ns`: confirmação de ownership até `RUNNING` publicado;
+/// 6. `inference_ns`: duração da inferência no engine.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ClaimPhaseTimings {
+    pub slot_wait_ns: u64,
+    pub write_assigned_ns: u64,
+    pub confirm_delay_ns: u64,
+    pub readback_ns: u64,
+    pub readback_polls: u32,
+    pub exec_start_ns: u64,
+    pub inference_ns: u64,
+}
+
+impl ClaimPhaseTimings {
+    /// Soma das fases que compõem `t_agent_queue_ns` (do write de `ASSIGNED` ao
+    /// início efetivo da execução em `RUNNING`), destacando o peso de
+    /// `confirm_delay_ns` frente ao custo DDS/local real.
+    pub const fn claim_to_running_ns(&self) -> u64 {
+        self.write_assigned_ns
+            .saturating_add(self.confirm_delay_ns)
+            .saturating_add(self.readback_ns)
+            .saturating_add(self.exec_start_ns)
+    }
+
+    /// Parte de `claim_to_running_ns` que NÃO é a espera deliberada configurada.
+    pub const fn non_delay_overhead_ns(&self) -> u64 {
+        self.write_assigned_ns
+            .saturating_add(self.readback_ns)
+            .saturating_add(self.exec_start_ns)
+    }
+}
+
+/// Atraso controlado determinístico (ms) para o ensaio T07 com atraso variável
+/// na aplicação (`AGENT_CLAIM_JITTER_MS`). `0` quando `max_ms == 0`.
+pub fn controlled_claim_jitter_ms(
+    agent_id: &str,
+    task_id: &str,
+    retry_count: u32,
+    max_ms: u64,
+) -> u64 {
+    if max_ms == 0 {
+        return 0;
+    }
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in agent_id
+        .as_bytes()
+        .iter()
+        .chain(b":")
+        .chain(task_id.as_bytes())
+        .chain(&retry_count.to_le_bytes())
+    {
+        h ^= u64::from(*b);
+        h = h.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    h % (max_ms + 1)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

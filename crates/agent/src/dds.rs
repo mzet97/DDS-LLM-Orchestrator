@@ -83,6 +83,37 @@ fn confirm_delay() -> Duration {
         )
     })
 }
+
+/// Opt-in (T-914-17): emite um evento `claim_phases` por início de execução
+/// confirmado com as 6 fases monotônicas separadas. Sem a variável não loga.
+fn claim_phases_log_enabled() -> bool {
+    static V: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *V.get_or_init(|| std::env::var("AGENT_CLAIM_PHASES_LOG").ok().as_deref() == Some("1"))
+}
+
+/// Opt-in (T-914-17): atraso variável controlado na aplicação (0..=max_ms)
+/// antes de escrever `ASSIGNED`, para testar disputa assíncrona entre agentes.
+fn claim_jitter_max_ms() -> u64 {
+    static V: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+    *V.get_or_init(|| {
+        std::env::var("AGENT_CLAIM_JITTER_MS")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(0)
+    })
+}
+
+/// Semente monotônica passada do confirm do claim ao `process_and_publish` (T-914-17).
+struct ClaimPhaseSeed {
+    slot_wait_ns: u64,
+    write_assigned_ns: u64,
+    confirm_delay_ns: u64,
+    readback_ns: u64,
+    readback_polls: u32,
+    assigned_monotonic: Instant,
+    confirmed_at: Instant,
+    exec_seq: u64,
+}
 const CONFIRM_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Timeout do ack do write final de TaskOutput (RUST-PROTO-005): se o pool
@@ -158,6 +189,10 @@ pub struct AgentDds {
     /// P2 (review de 2026-12-18): quanto [`run_until`](Self::run_until) espera
     /// as tentativas de claim em curso depois do sinal de desligamento.
     shutdown_grace: Duration,
+    /// T-914-17: contagem bruta de inícios de execução confirmados (antes de
+    /// qualquer deduplicação) e claims perdidos na arbitragem.
+    exec_starts_total: std::sync::atomic::AtomicU64,
+    claims_lost_total: std::sync::atomic::AtomicU64,
 }
 
 /// Resultado de um desligamento ([`AgentDds::run_until`]).
@@ -435,7 +470,22 @@ impl AgentDds {
             coalescing: None,
             tools: std::sync::OnceLock::new(),
             shutdown_grace: Self::DEFAULT_SHUTDOWN_GRACE,
+            exec_starts_total: std::sync::atomic::AtomicU64::new(0),
+            claims_lost_total: std::sync::atomic::AtomicU64::new(0),
         })
+    }
+
+    /// T-914-17: total bruto de inícios de execução confirmados neste processo
+    /// (antes de qualquer deduplicação de saída).
+    pub fn exec_starts_total(&self) -> u64 {
+        self.exec_starts_total
+            .load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// T-914-17: total de claims perdidos na arbitragem de ownership.
+    pub fn claims_lost_total(&self) -> u64 {
+        self.claims_lost_total
+            .load(std::sync::atomic::Ordering::Relaxed)
     }
 
     /// T-900-M3-02: liga a barreira adaptativa (builder; sem isso o
@@ -849,6 +899,8 @@ impl AgentDds {
                         output_ack_timeouts = pool.output_ack_timeouts,
                         output_final_unresolved = pool.output_final_unresolved,
                         output_drain_timeouts = pool.output_drain_timeouts,
+                        exec_starts_total = self.exec_starts_total(),
+                        claims_lost_total = self.claims_lost_total(),
                         "agent_stats"
                     );
                 }
@@ -930,14 +982,21 @@ impl AgentDds {
             // task (ainda PENDING na visão local antes do nosso write
             // propagar de volta) dispare uma segunda tentativa concorrente
             // enquanto a primeira está na janela de confirmação.
+            let slot_wait = queued.enqueued_at.elapsed();
             self.agent.mark_claimed(task_id);
 
             let this = Arc::clone(&self);
             let engine = Arc::clone(&engine);
             let claim_cfg = claim_cfg.clone();
             claims.spawn(async move {
-                this.attempt_claim_and_process(Arc::new(fresh), &claim_cfg, &*engine, permit)
-                    .await;
+                this.attempt_claim_and_process(
+                    Arc::new(fresh),
+                    &claim_cfg,
+                    &*engine,
+                    permit,
+                    slot_wait,
+                )
+                .await;
             });
         }
 
@@ -986,6 +1045,8 @@ impl AgentDds {
             finished,
             panicked,
             aborted,
+            exec_starts_total = self.exec_starts_total(),
+            claims_lost_total = self.claims_lost_total(),
             waited_ms = report.waited.as_millis() as u64,
             "agente encerrado"
         );
@@ -1002,24 +1063,50 @@ impl AgentDds {
         claim_cfg: &ClaimConfig,
         engine: &E,
         permit: tokio::sync::OwnedSemaphorePermit,
+        slot_wait: Duration,
     ) {
         let task_id = task.task_id.clone();
 
+        let jitter_ms = claim::controlled_claim_jitter_ms(
+            &claim_cfg.agent_id,
+            &task_id,
+            task.retry_count,
+            claim_jitter_max_ms(),
+        );
+        if jitter_ms > 0 {
+            tokio::time::sleep(Duration::from_millis(jitter_ms)).await;
+        }
+
         // Claim otimista: escreve ASSIGNED com o meu id
+        let assigned_monotonic = Instant::now();
         let claimed_task = claim::claim_task(&task, &claim_cfg.agent_id);
+        let write_start = Instant::now();
         if let Err(e) = self.dataspace.write_task(claimed_task.clone()).await {
             tracing::warn!(task_id, error = %e, "claim: falha ao escrever ASSIGNED");
             self.agent.unmark_claimed(&task_id);
             return;
         }
+        let write_assigned_ns = write_start.elapsed().as_nanos() as u64;
 
         // T-203: confirma ownership no RHC por handle de instância. Essa leitura
         // independe do stream de ingestão, que pode estar sob backpressure com
         // a fila cheia, e não varre o limite global de 256 amostras.
         let confirmation_deadline = Instant::now() + CONFIRM_TIMEOUT;
+        let mut confirm_delay_ns = 0u64;
+        let mut readback_ns = 0u64;
+        let mut readback_polls = 0u32;
         let mine = loop {
+            let sleep_start = Instant::now();
             tokio::time::sleep(confirm_delay()).await;
-            match self.dataspace.read_task_mesh(&task_id) {
+            confirm_delay_ns =
+                confirm_delay_ns.saturating_add(sleep_start.elapsed().as_nanos() as u64);
+
+            let rb_start = Instant::now();
+            let mesh = self.dataspace.read_task_mesh(&task_id);
+            readback_ns = readback_ns.saturating_add(rb_start.elapsed().as_nanos() as u64);
+            readback_polls = readback_polls.saturating_add(1);
+
+            match mesh {
                 Err(e) => {
                     tracing::warn!(task_id, error = %e, "claim: falha ao confirmar ownership");
                     if Instant::now() >= confirmation_deadline {
@@ -1035,10 +1122,18 @@ impl AgentDds {
             }
         };
         if !mine {
+            self.claims_lost_total
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             tracing::info!(task_id, "claim perdido na arbitragem (outro agente venceu)");
             self.agent.unmark_claimed(&task_id);
             return;
         }
+
+        let confirmed_at = Instant::now();
+        let exec_seq = self
+            .exec_starts_total
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+            + 1;
 
         // A partir daqui a task é NOSSA (ASSIGNED, confirmada). O guard RAII
         // amarra o permit do semáforo e o `slots_busy` numa única posse
@@ -1069,7 +1164,17 @@ impl AgentDds {
             }
         };
 
-        if let Err(e) = self.process_and_publish(&claimed_task, engine).await {
+        let seed = ClaimPhaseSeed {
+            slot_wait_ns: slot_wait.as_nanos() as u64,
+            write_assigned_ns,
+            confirm_delay_ns,
+            readback_ns,
+            readback_polls,
+            assigned_monotonic,
+            confirmed_at,
+            exec_seq,
+        };
+        if let Err(e) = self.process_and_publish(&claimed_task, engine, seed).await {
             tracing::error!(task_id, error = %e, "processamento falhou");
         }
         self.agent.unmark_claimed(&task_id);
@@ -1086,7 +1191,12 @@ impl AgentDds {
     /// `dds_write` do chunk final (submit_with_ack + timeout). Falha ou
     /// timeout do write final vira FAILED com causa observável — enqueue
     /// sozinho nunca conta como entrega.
-    async fn process_and_publish<E: Engine>(&self, task: &Task, engine: &E) -> Result<()> {
+    async fn process_and_publish<E: Engine>(
+        &self,
+        task: &Task,
+        engine: &E,
+        phase_seed: ClaimPhaseSeed,
+    ) -> Result<()> {
         let task_id = task.task_id.clone();
         // P1-11: a janela de republicação do terminal conta daqui (o claim já
         // foi confirmado pelo chamador) — ver `spawn_terminal_republish`.
@@ -1096,17 +1206,9 @@ impl AgentDds {
         let mut running = task.clone();
         running.status = 2;
         running.started_at_ns = now_ns();
-        // T-E1: tempo de fila no agente (claim confirmado → início da
-        // inferência), inteiramente local a este processo — sem risco de
-        // desvio de relógio entre máquinas (ver docs/history/OPTIMIZATION_REPORT.md,
-        // "Itens pendentes" — os campos t_*_ns nunca eram populados até
-        // aqui). Os componentes de transporte/serialização (t_transport_*,
-        // t_*serialization_ns) cruzam processos e ficam de fora
-        // deliberadamente: medi-los exigiria comparar relógios de máquinas
-        // distintas, o que a própria dissertação evita (§protocolo de
-        // medição) calculando-os por diferença a partir do T_total
-        // observado no cliente, não por timestamp direto aqui.
-        let t_agent_queue_ns = running.started_at_ns.saturating_sub(task.assigned_at_ns);
+        // T-914-17: tempo de fila local medido com relógio monotônico
+        // (`assigned_monotonic`), imune a saltos de NTP/wall clock.
+        let t_agent_queue_ns = phase_seed.assigned_monotonic.elapsed().as_nanos() as u64;
         if let Err(e) = self.dataspace.write_task(running).await {
             // T-820-09: o `?` original deixava a task em ASSIGNED (confirmada,
             // dona: este agente) sem terminalidade quando o write de RUNNING
@@ -1115,6 +1217,7 @@ impl AgentDds {
             self.publish_failed_best_effort(task, cause).await;
             anyhow::bail!(e);
         }
+        let exec_start_ns = phase_seed.confirmed_at.elapsed().as_nanos() as u64;
 
         let timeout_ms = task
             .deadline_ns
@@ -1254,6 +1357,36 @@ impl AgentDds {
         // task em vez de só logada.
         final_task.t_agent_queue_ns = t_agent_queue_ns;
         final_task.t_inference_ns = inference_elapsed.as_nanos() as u64;
+
+        if claim_phases_log_enabled() {
+            let phases = claim::ClaimPhaseTimings {
+                slot_wait_ns: phase_seed.slot_wait_ns,
+                write_assigned_ns: phase_seed.write_assigned_ns,
+                confirm_delay_ns: phase_seed.confirm_delay_ns,
+                readback_ns: phase_seed.readback_ns,
+                readback_polls: phase_seed.readback_polls,
+                exec_start_ns,
+                inference_ns: final_task.t_inference_ns,
+            };
+            tracing::info!(
+                target: "claim_phases",
+                agent_id = %self.agent.config.agent_id,
+                task_id = %task_id,
+                retry_count = task.retry_count,
+                exec_seq = phase_seed.exec_seq,
+                slot_wait_ns = phases.slot_wait_ns,
+                write_assigned_ns = phases.write_assigned_ns,
+                confirm_delay_ns = phases.confirm_delay_ns,
+                readback_ns = phases.readback_ns,
+                readback_polls = phases.readback_polls,
+                exec_start_ns = phases.exec_start_ns,
+                inference_ns = phases.inference_ns,
+                t_agent_queue_ns,
+                non_delay_overhead_ns = phases.non_delay_overhead_ns(),
+                confirm_delay_cfg_ms = confirm_delay().as_millis() as u64,
+                "claim_phases"
+            );
+        }
 
         // RUST-PROTO-005 + P1-10: o terminal sai do que os writes fizeram —
         // stream sem erro, final confirmado pelo worker (T-914-09: o prazo
