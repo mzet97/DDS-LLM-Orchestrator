@@ -30,5 +30,9 @@ dds = ["dep:cyclonedds", "dds-dataspace/dds", "dds-contract/dds"]
 name = "policy-engine"
 path = "src/main.rs"
 
+[[bin]]
+name = "policy-pub"
+path = "src/bin/policy_pub.rs"
+
 [lints]
 workspace = true

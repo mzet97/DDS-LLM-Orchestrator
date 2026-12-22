@@ -1,0 +1,80 @@
+{
+  "single_v1": {
+    "nodes": [
+      "a"
+    ],
+    "edges": []
+  },
+  "seq_3_v1": {
+    "nodes": [
+      "a",
+      "b",
+      "c"
+    ],
+    "edges": [
+      [
+        "a",
+        "b"
+      ],
+      [
+        "b",
+        "c"
+      ]
+    ]
+  },
+  "fork_join_3_v1": {
+    "nodes": [
+      "a",
+      "b",
+      "c"
+    ],
+    "edges": [
+      [
+        "a",
+        "c"
+      ],
+      [
+        "b",
+        "c"
+      ]
+    ]
+  },
+  "fork_join_4_v1": {
+    "nodes": [
+      "a",
+      "b",
+      "c",
+      "d"
+    ],
+    "edges": [
+      [
+        "a",
+        "d"
+      ],
+      [
+        "b",
+        "d"
+      ],
+      [
+        "c",
+        "d"
+      ]
+    ]
+  },
+  "tools_2_v1": {
+    "nodes": [
+      "inspect",
+      "review"
+    ],
+    "edges": [
+      [
+        "inspect",
+        "review"
+      ]
+    ],
+    "tools": [
+      "read_file",
+      "list_dir"
+    ]
+  }
+}

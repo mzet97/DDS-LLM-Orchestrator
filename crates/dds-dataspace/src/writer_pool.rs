@@ -134,6 +134,9 @@ pub enum WriteRequest {
     /// antes disso disputa o tíquete com o produtor (T-914-09). O `write_fn`
     /// não envia o ack; ele recebe o pedido por referência.
     OutputAck(OutputWrite, TaskOutput, FinalSender),
+    /// Libera instâncias `(task_id, seq_num)` no WHC `TransientLocal` do
+    /// `outputs_writer` após a janela de dreno terminal (Fase 914 / Bloco 0).
+    DisposeOutputs(String, Vec<u32>),
 }
 
 impl WriteRequest {
@@ -712,6 +715,21 @@ pub fn make_write_fn(
                 tracing::error!(error = %e, "writer_pool: falha ao escrever no DDS");
                 map_dds_error(e)
             }),
+            WriteRequest::DisposeOutputs(task_id, seqs) => {
+                for &seq_num in seqs {
+                    let key = TaskOutput {
+                        task_id: task_id.clone(),
+                        seq_num,
+                        ..TaskOutput::default()
+                    };
+                    let handle = outputs_writer.lookup_instance(&key);
+                    if handle != 0 {
+                        let _ = outputs_writer.dispose_instance_handle(handle);
+                        let _ = outputs_writer.unregister_instance_handle(handle);
+                    }
+                }
+                Ok(())
+            }
         }
     }))
 }

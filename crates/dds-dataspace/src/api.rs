@@ -53,6 +53,20 @@ pub trait DataSpaceApi: Send + Sync {
     /// refletir o PENDING — ver o republisher do orquestrador (T-820-03).
     async fn write_task_without_ownership(&self, task: Task) -> Result<(), DataSpaceError>;
 
+    /// Libera a instância no WHC do writer (sem marcar DISPOSED) — usado pelo
+    /// produtor/cliente após observar estado terminal para impedir crescimento
+    /// ilimitado de RSS e replay de `PENDING` zumbi para novos agentes (Fase 914/Bloco 0).
+    async fn unregister_task(&self, _task_id: &str) -> Result<(), DataSpaceError> {
+        Ok(())
+    }
+
+    /// Descarta e desregistra uma instância terminal no WHC do writer dono
+    /// (agente após a janela de republicação terminal), liberando memória no
+    /// CycloneDDS em execuções sustentadas (Fase 914/Bloco 0).
+    async fn dispose_task(&self, _task_id: &str) -> Result<(), DataSpaceError> {
+        Ok(())
+    }
+
     /// Lê uma task por ID. Retorna `Arc<Task>` — o cache já guarda `Arc`
     /// internamente (Fase 3 do `docs/history/OPTIMIZATION_PLAN.md`); antes este método
     /// desreferenciava e clonava a `Task` inteira em cada leitura.

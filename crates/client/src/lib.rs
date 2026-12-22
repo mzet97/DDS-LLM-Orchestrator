@@ -349,6 +349,26 @@ pub mod dds_impl {
         outputs_pumped: Arc<AtomicU64>,
     }
 
+    fn client_unregister_task_enabled() -> bool {
+        static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        *ENABLED.get_or_init(|| {
+            std::env::var("TESE_CLIENT_UNREGISTER_TASK").as_deref() != Ok("0")
+        })
+    }
+
+    struct ClientTaskCleanup<'a> {
+        dataspace: &'a DataSpace,
+        task_id: String,
+    }
+
+    impl Drop for ClientTaskCleanup<'_> {
+        fn drop(&mut self) {
+            if client_unregister_task_enabled() {
+                let _ = self.dataspace.unregister_task_sync(&self.task_id);
+            }
+        }
+    }
+
     impl DdsClientDds {
         /// Pico histórico de bytes do cache de `TaskOutput` deste cliente.
         ///
@@ -452,6 +472,10 @@ pub mod dds_impl {
                 .write_task(task)
                 .await
                 .map_err(|e| ClientError::DdsError(e.to_string()))?;
+            let _whc_cleanup = ClientTaskCleanup {
+                dataspace: &self.dataspace,
+                task_id: task_id.clone(),
+            };
 
             let timeout = Duration::from_millis(self.config.timeout_ms);
             let sleep = tokio::time::sleep(timeout);
@@ -573,6 +597,10 @@ pub mod dds_impl {
                     yield Err(ClientError::DdsError(e.to_string()));
                     return;
                 }
+                let _whc_cleanup = ClientTaskCleanup {
+                    dataspace: &self.dataspace,
+                    task_id: task_id.clone(),
+                };
 
                 let timeout = Duration::from_millis(self.config.timeout_ms);
                 let sleep = tokio::time::sleep(timeout);

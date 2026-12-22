@@ -760,6 +760,17 @@ impl<DS: DataSpaceApi, WS: WorkflowSpaceApi> EngineRuntime<DS, WS> {
                 if self.task_index.contains_key(&task_id) {
                     continue; // já publicada nesta tentativa: aguardar terminal
                 }
+                // EXP7 Cenário 4 (opt-in): falha controlada após gravação no
+                // journal+outbox e ANTES da publicação da Task no DDS.
+                if std::env::var("TESE_FAILPOINT_AFTER_OUTBOX_WRITE").as_deref() == Ok("1") {
+                    tracing::warn!(
+                        wf = %wf,
+                        node = %node_id,
+                        task_id = %task_id,
+                        "TESE_FAILPOINT_AFTER_OUTBOX_WRITE acionado; encerrando antes do publish DDS"
+                    );
+                    std::process::exit(99);
+                }
                 self.task_index
                     .insert(task_id.clone(), (wf.clone(), node_id.clone()));
                 // P1 (review PR#10): os parâmetros de execução do nó

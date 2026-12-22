@@ -124,6 +124,7 @@ pub struct ClaimPhaseTimings {
     pub readback_polls: u32,
     pub exec_start_ns: u64,
     pub inference_ns: u64,
+    pub output_publish_ns: u64,
 }
 
 impl ClaimPhaseTimings {

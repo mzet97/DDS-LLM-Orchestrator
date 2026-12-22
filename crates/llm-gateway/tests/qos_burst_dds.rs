@@ -271,7 +271,7 @@ async fn t08_gateway_real_com_http_falso_e_qos_atual() {
     let sub_ = Subscriber::new(&p).unwrap();
 
     let q_pol = profiles::security_snapshot().unwrap();
-    let q_llm = profiles::llm().unwrap();
+    let q_llm = profiles::cloud_request().unwrap();
     let q_res = profiles::llm_result().unwrap();
 
     let pol_topic = Topic::<SecurityPolicySnapshot>::with_qos(
@@ -313,11 +313,11 @@ async fn t08_gateway_real_com_http_falso_e_qos_atual() {
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
 
-    println!("\n[T08-REAL-GW] LlmGatewayDds + OpenRouterCloudProvider -> HTTP loopback (profiles::llm KeepLast=10, llm_result KeepLast=256)");
+    println!("\n[T08-REAL-GW] LlmGatewayDds + OpenRouterCloudProvider -> HTTP loopback (profiles::cloud_request KeepLast=256 Volatile, llm_result KeepLast=256)");
     println!("| burst | sent | http_hits | res_ok | errs | missing | rss_kb |");
     println!("|---:|---:|---:|---:|---:|---:|---:|");
 
-    for burst in [10usize, 32, 64, 128] {
+    for burst in [10usize, 32, 64, 128, 256] {
         let hits_before = mock_http.hits.load(Ordering::Relaxed);
         let prefix = format!("gw-b{burst}");
         for i in 0..burst {
@@ -354,14 +354,12 @@ async fn t08_gateway_real_com_http_falso_e_qos_atual() {
             err_ids.len(),
             current_rss_kb()
         );
-        if burst == 10 {
-            assert_eq!(
-                ok_ids.len(),
-                10,
-                "rajada de 10 deve entregar 10/10 no perfil atual"
-            );
-            assert_eq!(err_ids.len(), 0);
-        }
+        assert_eq!(
+            ok_ids.len(),
+            burst,
+            "rajada de {burst} deve entregar {burst}/{burst} no perfil cloud_request KeepLast(256)+Volatile"
+        );
+        assert_eq!(err_ids.len(), 0);
     }
 
     gw_handle.abort();
