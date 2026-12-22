@@ -47,7 +47,13 @@ EXP5_STEP1_POLICIES: list[tuple[str, dict[str, Any]]] = [
     ("tprio_3", {"topic": "both", "transport_priority": 3}),
 ]
 
-EXP5_STEP2_PROFILES = ["LowCost", "Balanced", "Critical", "Failover", "StreamLike"]
+EXP5_STEP2_PROFILES = [
+    "QoS_LowCost",
+    "QoS_Balanced",
+    "QoS_Critical",
+    "QoS_Failover",
+    "QoS_StreamLike",
+]
 
 EXP5_STEP3_DEGRADATIONS = [
     {"name": "baseline_0ms_0pct", "delay_ms": 0, "jitter_ms": 0, "loss_pct": 0},
@@ -233,7 +239,7 @@ def run_exp5(
             try:
                 for r_idx in range(min(n_runs, 10) if mode == "full" else n_runs):
                     if use_real and bin_dir is not None:
-                        res = _run_dds_bench_once(bin_dir, dds_domain, duration_s, 8, {"topic": "both", "profile": "Balanced"}, out_dir / "raw")
+                        res = _run_dds_bench_once(bin_dir, dds_domain, duration_s, 8, {"topic": "both", "profile": "QoS_Balanced"}, out_dir / "raw")
                     else:
                         res = {"rc": 0, "submitted": 50, "ok": 50, "errors": 0, "timeouts": 0, "throughput_rps": 95.0, "delivery_rate": 1.0, "elapsed_s": 0.5}
                     tps.append(res["throughput_rps"])
@@ -248,11 +254,11 @@ def run_exp5(
                 "delivery_rate": summary_stats(deliveries),
             }
 
-    # TOST ±5% entre Balanced e Critical
+    # TOST ±5% entre QoS_Balanced e QoS_Critical
     tost_bal_crit = tost_welch(
-        [step2_stats["Balanced"]["throughput_rps"]["mean"]] * 2,
-        [step2_stats["Critical"]["throughput_rps"]["mean"]] * 2,
-        mei=0.05 * max(float(step2_stats["Balanced"]["throughput_rps"]["mean"] or 1.0), 1.0),
+        [step2_stats["QoS_Balanced"]["throughput_rps"]["mean"]] * 2,
+        [step2_stats["QoS_Critical"]["throughput_rps"]["mean"]] * 2,
+        mei=0.05 * max(float(step2_stats["QoS_Balanced"]["throughput_rps"]["mean"] or 1.0), 1.0),
     )
 
     summary = {
