@@ -1,0 +1,64 @@
+   Compiling dds-contract v0.1.0 (<R>/ws-dev/crates/dds-contract)
+   Compiling reqwest v0.12.28
+   Compiling openrouter v0.1.0 (<R>/ws-dev/crates/openrouter)
+   Compiling dds-dataspace v0.1.0 (<R>/ws-dev/crates/dds-dataspace)
+   Compiling policy-engine v0.1.0 (<R>/ws-dev/crates/policy-engine)
+   Compiling llm-gateway v0.1.0 (<R>/ws-dev/crates/llm-gateway)
+    Finished `test` profile [unoptimized] target(s) in 10.25s
+     Running tests/qos_burst_dds.rs (<R>/target/chk/debug/deps/qos_burst_dds-6218c91c498cbaa5)
+
+running 2 tests
+test t08_gateway_real_com_http_falso_e_qos_atual ... 
+[T08-REAL-GW] LlmGatewayDds + OpenRouterCloudProvider -> HTTP loopback (profiles::llm KeepLast=10, llm_result KeepLast=256)
+| burst | sent | http_hits | res_ok | errs | missing | rss_kb |
+|---:|---:|---:|---:|---:|---:|---:|
+| 10 | 10 | 10 | 10 | 0 | 0 | 13784 |
+| 32 | 32 | 10 | 10 | 0 | 22 | 13976 |
+| 64 | 64 | 21 | 21 | 0 | 43 | 14444 |
+| 128 | 128 | 57 | 57 | 0 | 71 | 15792 |
+ok
+test t08_varredura_qos_rajadas_leitor_atrasado_e_ingresso_tardio ... 
+[T08-SWEEP] Varredura QoS de LLM.CloudRequest (entidades recriadas por politica)
+| candidato | modo | burst | sent | req_rx | res_ok | errs | http_hits | late_replay | rss_kb |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| atual_kl10_tl | fast | 10 | 10 | 10 | 10 | 0 | 10 | - | 15688 |
+| atual_kl10_tl | fast | 32 | 32 | 10 | 10 | 0 | 10 | - | 15760 |
+| atual_kl10_tl | fast | 64 | 64 | 10 | 10 | 0 | 10 | - | 15828 |
+| atual_kl10_tl | fast | 128 | 128 | 10 | 10 | 0 | 10 | - | 15888 |
+| atual_kl10_tl | delayed_200ms | 10 | 10 | 10 | 10 | 0 | 10 | - | 15912 |
+| atual_kl10_tl | delayed_200ms | 32 | 32 | 10 | 10 | 0 | 10 | - | 15936 |
+| atual_kl10_tl | delayed_200ms | 64 | 64 | 10 | 10 | 0 | 10 | - | 15948 |
+| atual_kl10_tl | delayed_200ms | 128 | 128 | 10 | 10 | 0 | 10 | - | 15968 |
+| atual_kl10_tl | late_joiner | 16 | 16 | - | - | 0 | 0 | 1 | 15972 |
+| cand_kl64_volatile | fast | 10 | 10 | 10 | 10 | 0 | 10 | - | 15956 |
+| cand_kl64_volatile | fast | 32 | 32 | 32 | 32 | 0 | 32 | - | 16248 |
+| cand_kl64_volatile | fast | 64 | 64 | 64 | 64 | 0 | 64 | - | 17132 |
+| cand_kl64_volatile | fast | 128 | 128 | 64 | 64 | 0 | 64 | - | 17856 |
+| cand_kl64_volatile | delayed_200ms | 10 | 10 | 10 | 10 | 0 | 10 | - | 17864 |
+| cand_kl64_volatile | delayed_200ms | 32 | 32 | 32 | 32 | 0 | 32 | - | 17932 |
+| cand_kl64_volatile | delayed_200ms | 64 | 64 | 64 | 64 | 0 | 64 | - | 18340 |
+| cand_kl64_volatile | delayed_200ms | 128 | 128 | 64 | 64 | 0 | 64 | - | 18776 |
+| cand_kl64_volatile | late_joiner | 16 | 16 | - | - | 0 | 0 | 0 | 18776 |
+| cand_kl128_volatile | fast | 10 | 10 | 10 | 10 | 0 | 10 | - | 18780 |
+| cand_kl128_volatile | fast | 32 | 32 | 32 | 32 | 0 | 32 | - | 18780 |
+| cand_kl128_volatile | fast | 64 | 64 | 64 | 64 | 0 | 64 | - | 18856 |
+| cand_kl128_volatile | fast | 128 | 128 | 128 | 128 | 0 | 128 | - | 20652 |
+| cand_kl128_volatile | delayed_200ms | 10 | 10 | 10 | 10 | 0 | 10 | - | 20668 |
+| cand_kl128_volatile | delayed_200ms | 32 | 32 | 32 | 32 | 0 | 32 | - | 20708 |
+| cand_kl128_volatile | delayed_200ms | 64 | 64 | 64 | 64 | 0 | 64 | - | 20836 |
+| cand_kl128_volatile | delayed_200ms | 128 | 128 | 128 | 128 | 0 | 128 | - | 21696 |
+| cand_kl128_volatile | late_joiner | 16 | 16 | - | - | 0 | 0 | 0 | 21696 |
+| cand_kl128_tl_ds128 | fast | 10 | 10 | 10 | 10 | 0 | 10 | - | 21696 |
+| cand_kl128_tl_ds128 | fast | 32 | 32 | 32 | 32 | 0 | 32 | - | 21696 |
+| cand_kl128_tl_ds128 | fast | 64 | 64 | 64 | 64 | 0 | 64 | - | 21720 |
+| cand_kl128_tl_ds128 | fast | 128 | 128 | 128 | 128 | 0 | 128 | - | 22228 |
+| cand_kl128_tl_ds128 | delayed_200ms | 10 | 10 | 10 | 10 | 0 | 10 | - | 22228 |
+| cand_kl128_tl_ds128 | delayed_200ms | 32 | 32 | 32 | 32 | 0 | 32 | - | 22228 |
+| cand_kl128_tl_ds128 | delayed_200ms | 64 | 64 | 64 | 64 | 0 | 64 | - | 22240 |
+| cand_kl128_tl_ds128 | delayed_200ms | 128 | 128 | 128 | 128 | 0 | 128 | - | 22840 |
+| cand_kl128_tl_ds128 | late_joiner | 16 | 16 | - | - | 0 | 0 | 16 | 22840 |
+ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 32.71s
+
+TEST rc=0 em 43 s

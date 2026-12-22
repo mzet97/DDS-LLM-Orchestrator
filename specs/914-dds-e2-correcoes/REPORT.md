@@ -2,7 +2,7 @@
 
 **Estado:** em andamento. Seções fechadas até aqui: §1 (T01), §2 (T02: T-914-06, T-914-07, T-914-08, T-914-08b e
 T-914-08c), §3 (T04: T-914-09 e T-914-10), §4 (T03: T-914-11 e T-914-12), §5 (T05: T-914-13 e T-914-14), §6 (T06:
-T-914-15 e T-914-16) e §7 (T07: T-914-17). Cada seção
+T-914-15 e T-914-16), §7 (T07: T-914-17) e §8 (T08: T-914-18). Cada seção
 só entra com evidência rodada; previsão e resultado histórico são identificados como tal. Caminhos de evidência são relativos a esta
 pasta (`evidence/`); os logs e JSONL brutos ficam nas VMs, em `~/dds-e2-2026-12-21/runs/<rótulo>/`, identificados por
 soma SHA-256 no `SHA256SUMS.txt` de cada execução. Nas cópias versionadas, `<HOME>` substitui o diretório pessoal do
@@ -70,6 +70,13 @@ usuário da VM e `<LAN>` os endereços da rede local.
   rodadas (e 1 duplicata em `kill -9`), provando o precipício de segurança quando `confirm_delay ≤ skew`. Tanto `25 ms`
   quanto `50 ms` tiveram 0 duplicatas sob 15 ms de jitter, mas `25 ms` fica sem margem sob picos de rede/GC em LAN
   multi-host. **Decisão: manter `50 ms` como default**, preservando `AGENT_CONFIRM_DELAY_MS` configurável.
+- **T08 — QoS do `llm-gateway` sobre DDS real com provedor HTTP local** (§8). Em `c08_qos_burst` (`1c2c943`, `.63`,
+  zero chamadas pagas), `LlmGatewayDds` + `OpenRouterCloudProvider` sob `profiles::llm()` (`KeepLast(10)` keyless)
+  entregaram `10/10`, mas perderam silenciosamente `22/32`, `43/64` e `71/128` requisições em rajada. A varredura com
+  recriação de entidades mostra que `KeepLast(128) + ResourceLimits(128,1,128) + Volatile` é a menor configuração que
+  sustenta rajadas até 128 em leitor rápido e atrasado (200 ms) com `0` perdas e `0` replay em ingresso tardio
+  (enquanto `TransientLocal + DurabilityService(128)` reexecuta `16/16` pedidos antigos ao reiniciar o gateway).
+  Proposta documentada em §8; `qos.rs` preservado até decisão de lockstep de deploy.
 - **Aberto a partir da T02:** a republicação do terminal recria chave de tarefa que já saiu do cache, e cada recriação
   custa uma varredura (§2.9). No agente a T03 fechou o caso (§4.3); no cliente as recriações continuam, só que menos
   (§4.5) — candidato a T10. A diferença de vazão no E2 de debug entre o diagnóstico e a correção de 08b (4 302 contra
@@ -1049,3 +1056,63 @@ tasks recuperadas pelo reaper do orchestrator após o `kill -9` do dono e a expi
    jitter local de 15 ms (reduzindo p50 em ~11,6% em `a3` e ~8,1% em `a1`), ele oferece margem estreita para picos de
    rede/scheduler em LAN multi-host, onde o precipício comprovado em `10 ms` se manifestaria. O parâmetro permanece
    configurável via variável de ambiente para cenários com skew estritamente limitado.
+
+## 8. T08 — QoS do `llm-gateway` com provedor simulado
+
+### 8.1 Tópicos e QoS reais verificados
+
+Auditoria em `crates/dds-dataspace/src/qos.rs`, `crates/llm-gateway/src/dds.rs` e
+`crates/agent/src/engine_dds_cloud.rs`:
+- **`LLM.CloudRequest`** e **`LLM.CloudError`** (keyless, instância única): usam `profiles::llm()` —
+  `Reliable(10 s)`, `TransientLocal`, `KeepLast(10)`, `ResourceLimits(10, 1, 10)`, sem `DurabilityService` explícito
+  (default CycloneDDS `KeepLast(1)` para late joiners).
+- **`LLM.CloudResult`** (keyless, streaming): usa `profiles::llm_result()` — `Reliable(10 s)`, `TransientLocal`,
+  `KeepLast(256)`, `ResourceLimits(256, 1, 256)`, `DurabilityService(KeepLast 256, 256/1/256)`.
+
+### 8.2 Medições com DDS real e servidor HTTP loopback (`c08_qos_burst`, `1c2c943`, VM `.63`)
+
+Teste em `crates/llm-gateway/tests/qos_burst_dds.rs` (domínios 216–220, zero chamadas pagas; `OpenRouterCloudProvider`
+real apontado para `127.0.0.1:0`, cache desligado com `temperature=0.1`; evidência em `evidence/t08/t08_runs`).
+Gates: `c08_chk_nodds` e `c08_chk2` (`fmt` + `clippy` 0/0), `c08_qos_burst` 2/2, `c08_engine_overhead` 1/1 (`0` perdas
+no `DdsEngine` legado até concorrência 16 nessa corrida).
+
+**1. `LlmGatewayDds` real sob `profiles::llm()` atual (`KeepLast(10)`):**
+
+| Rajada | Enviadas | Hits HTTP | Respostas OK | Erros | Perdidas (silenciosas) | VmRSS (kB) |
+|---:|---:|---:|---:|---:|---:|---:|
+| 10 | 10 | 10 | 10 | 0 | **0** | 13 784 |
+| 32 | 32 | 10 | 10 | 0 | **22** | 13 976 |
+| 64 | 64 | 21 | 21 | 0 | **43** | 14 444 |
+| 128 | 128 | 57 | 57 | 0 | **71** | 15 792 |
+
+**2. Varredura controlada recriando entidades DDS por política imutável (leitor rápido, atrasado 200 ms e ingresso
+tardio de 16 pedidos já consumidos):**
+
+| Candidato (`LLM.CloudRequest`) | Modo | Rajada 10 | Rajada 32 | Rajada 64 | Rajada 128 | Replay tardio (/16) | VmRSS pico (kB) |
+|---|---|---:|---:|---:|---:|---:|---:|
+| `atual_kl10_tl` (`KeepLast 10`, `TransientLocal`) | `fast` | 10/10 | **10/32** | **10/64** | **10/128** | — | 15 888 |
+| `atual_kl10_tl` | `delayed_200ms` | 10/10 | **10/32** | **10/64** | **10/128** | **1 / 16** | 15 972 |
+| `cand_kl64_volatile` (`KeepLast 64`, `Volatile`) | `fast` | 10/10 | 32/32 | 64/64 | **64/128** | — | 17 856 |
+| `cand_kl64_volatile` | `delayed_200ms` | 10/10 | 32/32 | 64/64 | **64/128** | **0 / 16** | 18 776 |
+| `cand_kl128_volatile` (`KeepLast 128`, `Volatile`) | `fast` | 10/10 | 32/32 | 64/64 | **128/128** | — | 20 652 |
+| `cand_kl128_volatile` | `delayed_200ms` | 10/10 | 32/32 | 64/64 | **128/128** | **0 / 16** | 21 696 |
+| `cand_kl128_tl_ds128` (`KeepLast 128`, `TransientLocal` + `DS 128`) | `fast` / `delayed_200ms` | 10/10 | 32/32 | 64/64 | **128/128** | **16 / 16** | 22 840 |
+
+Em todas as células entregues, `http_hits == req_rx == res_ok` e `errs == 0`.
+
+### 8.3 Menor configuração proposta (sem alterar `qos.rs` silenciosamente)
+
+1. **`LLM.CloudRequest`:** **`Reliable(10 s) + Volatile + KeepLast(128) + ResourceLimits(128, 1, 128)`** — menor
+   configuração medida que sustenta rajadas até 128 tanto em leitor rápido quanto sob atraso de 200 ms sem perda
+   silenciosa (`128/128`) e com **`0` replay em ingresso tardio** (evitando reexecução paga de chamadas cloud ao
+   reiniciar o `llm-gateway`, ao contrário de `TransientLocal + DurabilityService(128)` que reenviou `16/16` e de
+   `atual_kl10_tl` que reenviou `1/16`). Para cargas estritamente limitadas a ≤ 64 requisições em rajada, `KeepLast(64)
+   + Volatile` é suficiente.
+2. **`LLM.CloudError`:** acompanhar `KeepLast(128) + ResourceLimits(128, 1, 128)` para que uma rajada de 128 erros
+   (política negada ou 429) não descarte notificações.
+3. **`LLM.CloudResult`:** manter `profiles::llm_result()` (`KeepLast(256) + TransientLocal + DurabilityService(256)`),
+   que entregou 100% das respostas em todas as rajadas.
+4. **Custo de memória:** ~2,9 MB adicionais de VmRSS no pico com 128 requisições simultâneas sobre `cand_kl64_volatile`
+   (incluindo conexões HTTP). Como trocar `Durability` de `TransientLocal` para `Volatile` afeta o matching RxO entre
+   `agent` e `llm-gateway`, `crates/dds-dataspace/src/qos.rs` foi mantido inalterado nesta entrega conforme `spec.md`
+   (§Não-objetivos) até adoção em lockstep nos dois lados.

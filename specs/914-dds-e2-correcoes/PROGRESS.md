@@ -15,7 +15,7 @@ VM_HOSTS=… VM_USER=… VM_PW=… python lan_coord.py run --vm 62 --label <rót
 - Repos: workspace abriu a campanha em `993c269` e a lib em `edf3751` (ambos iguais ao `origin`). **Enviados:**
   `05a7c2c` (Marco 1: T01 e T02 T-914-06/07), `72505cf` (Marco 2: T-914-08, 08b, 08c e fechamento da T02) e o Marco 3
   ("instrumento e CPU": T04, T03, T05 e T06, incluindo `191aa95` e o fechamento da T06) em `origin/fix/review-2026-12-18`.
-- VMs `.61`–`.64` ligadas; campanha em `~/dds-e2-2026-12-21/`. `ws` = `993c269` (referência); `ws-dev` = `b90e0dd`
+- VMs `.61`–`.64` ligadas; campanha em `~/dds-e2-2026-12-21/`. `ws` = `993c269` (referência); `ws-dev` = `1c2c943`
   (limpo, sem `wip.patch`) nas quatro. Na `.62`: binários release em `target/rel/release/` (`b_t07_rel`, `b90e0dd`,
   `NEEDED_ddsc=0`); ≈ 5,3 GB livres. Na `.63`: alvo `chk` e `bin/t05-antes/`, `bin/t05-depois/`.
 - `studio-noded`: parado e **desabilitado** na `.61`, `.62` (unidade de sistema e de usuário) e `.64` (unidade de
@@ -72,15 +72,20 @@ VM_HOSTS=… VM_USER=… VM_PW=… python lan_coord.py run --vm 62 --label <rót
   Em `t07_ab` (`.62`, release, 33 execuções, 5 triplas alternadas `50/25/10 ms`): `non_delay` = 0,105–0,121 ms (99,8%
   dos 51 ms é `confirm_delay`); com 3 agentes + jitter 15 ms, `10 ms` causou **321 duplicatas brutas** (e 1 em
   `kill -9`). **Decisão: manter `50 ms` como default.** Evidência em `evidence/t07/`.
+- **T08 fechada** (§8): `1c2c943` — `crates/llm-gateway/tests/qos_burst_dds.rs` (DDS real + `OpenRouterCloudProvider`
+  apontado para HTTP loopback `127.0.0.1:0`, zero chamadas pagas). `LlmGatewayDds` real perdeu 22/32, 43/64 e 71/128
+  sob `profiles::llm()` (`KeepLast(10)`). Varredura recriando entidades comprova **`KeepLast(128) +
+  ResourceLimits(128,1,128) + Volatile`** (`128/128` rápido e atrasado 200 ms, `0/16` replay tardio vs `16/16` em
+  `TransientLocal+DS128`). Proposta documentada em §8; `qos.rs` inalterado até lockstep. Evidência em `evidence/t08/`.
 - **Candidatos abertos:** no cliente, a admissão de terminais repetidos (T10); na lib, expor o status de ownership
   perdido do writer (`dds_get_ownership_lost_status`, P1-11) para o agente só republicar o terminal que perdeu a
   arbitragem; um strength entre o do cliente e o do agente para a expiração (§4.5).
 
 ## Próximos comandos
 
-1. **T08 (T-914-18):** validar QoS real do `llm-gateway` sobre DDS com provedor HTTP falso local (zero chamadas pagas),
-   varrendo rajadas de 10, 32, 64 e 128 requisições, leitor rápido vs atrasado e ingresso tardio (`TransientLocal`),
-   recriando entidades por política, medindo IDs recebidos, respostas, erros, memória e replay; propor menor
-   configuração sem perda silenciosa e fechar §8.
-2. **T09 → T10 → testes finais → matriz em release → relatório final** — nesta ordem, cada tarefa com evidência
-   sanitizada.
+1. **T09 (T-914-19):** dois ensaios separados da biblioteca `cyclonedds-rust` (`edf3751`, `3.1.3`/`1.2.3`) na `.63` e
+   `.64`: (1) reprodutível no checkout canônico (`=3.1.2`/`=1.2.2`, `t809_reproducibility` intacto); (2) experimental
+   em cópia descartável com `[patch.crates-io]` + `p1_7_loan_last.patch`, comprovando origem por `cargo tree -i`,
+   `cargo metadata` e log de build, registrando falha esperada do `t809`, validando `Loan::last()` (`mesh_last.rs` +
+   unitários da lib) e `is_transient()`, mais os 5 comandos do CI da lib (+ doctests, MSRV 1.85, `security`, Miri/ASan).
+2. **T10 → testes finais → matriz em release → relatório final** — nesta ordem, com evidência sanitizada.
