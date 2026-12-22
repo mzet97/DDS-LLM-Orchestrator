@@ -15,9 +15,9 @@ VM_HOSTS=… VM_USER=… VM_PW=… python lan_coord.py run --vm 62 --label <rót
 - Repos: workspace abriu a campanha em `993c269` e a lib em `edf3751` (ambos iguais ao `origin`). **Enviados:**
   `05a7c2c` (Marco 1: T01 e T02 T-914-06/07), `72505cf` (Marco 2: T-914-08, 08b, 08c e fechamento da T02) e o Marco 3
   ("instrumento e CPU": T04, T03, T05 e T06, incluindo `191aa95` e o fechamento da T06) em `origin/fix/review-2026-12-18`.
-- VMs `.61`–`.64` ligadas; campanha em `~/dds-e2-2026-12-21/`. `ws` = `993c269` (referência); `ws-dev` = `1c2c943`
-  (limpo, sem `wip.patch`) nas quatro. Na `.62`: binários release em `target/rel/release/` (`b_t07_rel`, `b90e0dd`,
-  `NEEDED_ddsc=0`); ≈ 5,3 GB livres. Na `.63`: alvo `chk` e `bin/t05-antes/`, `bin/t05-depois/`.
+- VMs `.61`–`.64` ligadas; campanha em `~/dds-e2-2026-12-21/`. `ws` = `993c269` (referência); `ws-dev` = `72e04e3`
+  (limpo, sem `wip.patch`) nas quatro. Na `.62`: binários release em `target/rel/release/` (`b_t07_rel`, a atualizar
+  para a matriz final em release); ≈ 5,3 GB livres. Na `.63`: alvo `chk` e `bin/t05-antes/`, `bin/t05-depois/`.
 - `studio-noded`: parado e **desabilitado** na `.61`, `.62` (unidade de sistema e de usuário) e `.64` (unidade de
   usuário), por decisão do autor. Reabilitar: `sudo systemctl enable --now studio-noded.service` e
   `XDG_RUNTIME_DIR=/run/user/1000 systemctl --user enable --now studio-noded.service`. **Nunca executar
@@ -83,15 +83,22 @@ VM_HOSTS=… VM_USER=… VM_PW=… python lan_coord.py run --vm 62 --label <rót
   `dataspace --lib` 42/0/1, `writer_pool` 19/0, `shared_waitset` 10/0; CI lib 5/5 + MSRV 1.85 + `security` (`lib_test`
   679/0/4); Miri 10/0 e ASan estático `loan_last` 3/0 na `.64`; achado de doctest em código gerado pelo `bindgen` em
   `cyclonedds-rust-sys`. Patch salvo em `evidence/t09/p1_7_loan_last.patch`; lib não publicada.
+- **T10 fechada** (§10): `72e04e3` — `#[cold] #[inline(never)]` no caminho de pressão/chave nova de `upsert_task`,
+  busca única `get_mut` sem clone em `upsert_agent`/`upsert_system_metric`/`upsert_server_status` e benchmark separado
+  `topic_caches_2048_distinct_tasks_and_outputs` (`4,595 ms` vs `1,090 ms` para 2 048 blocos de 1 ID). Criterion contra
+  `993c269`: `push_output` −9,7% a −16,6%, `upsert_and_read_task` −6,9%, `write_loan` −4,9%; DHAT neutro. Evidência em
+  `evidence/t10/`.
 - **Candidatos abertos:** no cliente, a admissão de terminais repetidos (T10); na lib, expor o status de ownership
   perdido do writer (`dds_get_ownership_lost_status`, P1-11) para o agente só republicar o terminal que perdeu a
   arbitragem; um strength entre o do cliente e o do agente para a expiração (§4.5).
 
 ## Próximos comandos
 
-1. **T10 (T-914-20):** otimizações orientadas por perfil contra `993c269` na VM `.62` (release): Criterion
-   (`cache_hotpath`, `write_loan`, `cache_hasher`), `perf stat` e separação explícita de 2 048 blocos de um ID vs
-   2 048 tarefas distintas; testar candidatos um a um (ex.: `#[cold]` no caminho de pressão de `upsert_task` e
-   `get_mut` de busca única nos demais upserts), revertendo o que não superar `PREREG_T914.md` §3.2.
-2. **Testes finais (T-914-21: `.61`/`.63`/`.64`) → matriz em release (T-914-22: `.62`/`.63`) → relatório final e
-   ponteiros (T-914-23).**
+1. **Testes finais no código entregue (T-914-21):** VM `.61` (7 comandos do prompt master, verificando
+   `WS_CLIPPY_FAIL=0`, `WS_CLIPPY_ENV_BLOCKED=0`, `WS_TEST_FAIL=0`, `WS_TEST_ENV_BLOCKED=0`), VM `.63` (testes novos e
+   caminhos de `security`), VM `.64` (`tools/ws_tsan.sh`, Miri em `benchmarks::instrument`, ASan estático).
+2. **Matriz de medição em release (T-914-22, `.62`/`.63`):** A/B principal (`993c269` vs HEAD, 16/64/128 workers × 12 s,
+   ≥ 5 pares alternados), sustentado (`64` e `128` `shared`, ≥ 90 s e ≥ 10 mil IDs distintos), sobrecarga e falha,
+   repouso e retomada do Studio em release.
+3. **Fechamento (T-914-23):** atualizar `REPORT.md`, `notes.md` §I.0c, ponteiros `AGENTS.md`/`CLAUDE.md`, push final e
+   resposta em cinco partes.

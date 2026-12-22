@@ -2,7 +2,7 @@
 
 **Estado:** em andamento. Seções fechadas até aqui: §1 (T01), §2 (T02: T-914-06, T-914-07, T-914-08, T-914-08b e
 T-914-08c), §3 (T04: T-914-09 e T-914-10), §4 (T03: T-914-11 e T-914-12), §5 (T05: T-914-13 e T-914-14), §6 (T06:
-T-914-15 e T-914-16), §7 (T07: T-914-17), §8 (T08: T-914-18) e §9 (T09: T-914-19). Cada seção
+T-914-15 e T-914-16), §7 (T07: T-914-17), §8 (T08: T-914-18), §9 (T09: T-914-19) e §10 (T10: T-914-20). Cada seção
 só entra com evidência rodada; previsão e resultado histórico são identificados como tal. Caminhos de evidência são relativos a esta
 pasta (`evidence/`); os logs e JSONL brutos ficam nas VMs, em `~/dds-e2-2026-12-21/runs/<rótulo>/`, identificados por
 soma SHA-256 no `SHA256SUMS.txt` de cada execução. Nas cópias versionadas, `<HOME>` substitui o diretório pessoal do
@@ -85,6 +85,14 @@ usuário da VM e `<LAN>` os endereços da rede local.
   passaram. Na biblioteca (`edf3751`): 5 gates do CI + `security` + `async` + MSRV 1.85 verdes (`lib_test` **679/0/4**),
   Miri (`error::tests` 10/0) e ASan estático (`loan_last` 3/0) verdes na `.64`; achado de doctest em comentário C do
   `bindgen` em `cyclonedds-rust-sys` (enquanto `cyclonedds` passou 20/0/1). Patch entregue; lib NÃO publicada.
+- **T10 — otimizações orientadas por perfil contra `993c269`** (§10). Em `72e04e3` (VM `.62`, Criterion + DHAT, zero
+  `unsafe`/hasher novo/lock global): `#[cold] #[inline(never)]` no caminho de chave nova/pressão de `upsert_task` e
+  busca única `get_mut` sem clone em `upsert_agent`, `upsert_system_metric` e `upsert_server_status`. Frente a `993c269`:
+  `push_output` caiu −9,7% (64), −16,6% (512) e −13,8% (2 048 blocos de 1 ID = `1,090 ms`); `upsert_and_read_task`
+  caiu −6,9% (`243,6 ns` vs `262,2 ns`); `write_loan` caiu −4,9% (`4,94 µs`); DHAT estável (`727,7 kB` em 9 232 blocos).
+  Separado explicitamente `2 048` tarefas distintas + saída (`4,595 ms`, 4,2× mais pesado que 2 048 blocos de 1 ID).
+  Candidato de pular terminais não vistos no cliente foi **descartado por segurança** (arriscaria perder `DONE` quando
+  estados intermediários não foram observados).
 - **Aberto a partir da T02:** a republicação do terminal recria chave de tarefa que já saiu do cache, e cada recriação
   custa uma varredura (§2.9). No agente a T03 fechou o caso (§4.3); no cliente as recriações continuam, só que menos
   (§4.5) — candidato a T10. A diferença de vazão no E2 de debug entre o diagnóstico e a correção de 08b (4 302 contra
@@ -1167,3 +1175,41 @@ entre `3.1.3` e `3.2.0` pela mudança de `is_transient()` em `OutOfMemory`, na o
 `cyclonedds-derive` → `cyclonedds-build` → `cyclonedds-rust-sys` → `cyclonedds`). O patch de integração testado
 (`p1_7_loan_last.patch`) está versionado em `evidence/t09/p1_7_loan_last.patch`, pronto para aplicação assim que a
 nova versão estiver no crates.io.
+
+## 10. T10 — otimizações orientadas por perfil (`993c269` vs `72e04e3`)
+
+### 10.1 Perfil base e candidato (`t10_base`, `t10_cand`, `t10_distinct`, VM `.62`, release)
+
+Medições na mesma VM (`.62`, `--release`, `CYCLONEDDS_STATIC=1`, alvo `target/bench`; evidência em `evidence/t10/`).
+Baseline `t10_ctrl` salva sobre `ws` (`993c269`) com Criterion (`--save-baseline t10_ctrl`); comparada primeiro contra
+`2e50e9f` (`t10_base`) e depois contra `72e04e3` (`t10_cand`):
+
+| Benchmark | `993c269` (`t10_ctrl`) | `2e50e9f` (`t10_base`) | `72e04e3` (`t10_cand`) | Δ final vs `993c269` |
+|---|---:|---:|---:|---:|
+| `push_output / stream_chunks / 64` | 34,82 µs | 32,39 µs (−7,9%) | **31,41 µs** | **−9,65%** (p < 0,05) |
+| `push_output / stream_chunks / 512` | 314,05 µs | 272,89 µs (−13,6%) | **266,88 µs** | **−16,60%** (p < 0,05) |
+| `push_output / stream_chunks / 2048` (2 048 blocos de **1 ID**) | 1,267 ms | 1,122 ms (−11,8%) | **1,090 ms** | **−13,84%** (p < 0,05) |
+| `upsert_and_read_task` (500 IDs) | 262,18 ns | 240,54 ns (−8,7%) | **243,63 ns** | **−6,90%** (p < 0,05) |
+| `2048_distinct_tasks_and_outputs` (**2 048 IDs distintos**) | — (novo) | — | **4,595 ms** (`t10_distinct`) | 4,2× o custo de 1 ID |
+| `cache_hasher` (`ahash` insert / lookup, 10k chaves) | 1,961 ms / 420,1 µs | 1,927 ms / 428,6 µs | inalterado | `ahash` mantido |
+| `write_loan` (`write_output_loan`, DDS dom 63) | 5,229 µs | 4,944 µs (−4,9%) | inalterado | **−4,93%** |
+| DHAT (`dhat_cache_profile`, 2 048 chunks + 200 tasks) | 727 961 B / 9 233 bl. | 727 153 B / 9 232 bl. | **727 681 B / 9 232 bl.** | neutro (`At t-end: 1 112 B`) |
+
+### 10.2 Alterações mantidas vs descartadas
+
+- **Mantidas (`72e04e3`):**
+  1. Extração de `#[cold] #[inline(never)] fn upsert_task_new` em `crates/dds-dataspace/src/cache.rs`, isolando o
+     caminho de chave nova e evicção sob pressão do caminho quente (`get_mut`), para estabilidade de inlining sob LTO.
+  2. Busca única (`get_mut` antes de `accepts_key` + `entry`) e eliminação de `.clone()` desnecessário nos updates de
+     `upsert_agent`, `upsert_system_metric` e `upsert_server_status`.
+  3. Benchmark explícito `topic_caches_2048_distinct_tasks_and_outputs` em
+     `crates/dds-dataspace/benches/cache_hotpath.rs`, separando 2 048 tarefas distintas (`4,595 ms`, ~2,24 µs/task) de
+     2 048 blocos de um único ID (`1,090 ms`, ~532 ns/bloco).
+  4. Nenhuma alteração introduziu `unsafe`, novo hasher, lock global ou mudança na FFI; `c10_chk` (`clippy -D warnings`
+     0) e `c10_unit` (`dds-dataspace --lib` 40/0/1) verdes na `.63`.
+- **Descartadas:**
+  1. **Recusar terminais (`DONE`/`FAILED`) ausentes no cache sob pressão no cliente:** descartada por segurança — se o
+     cliente perder os estados intermediários (`PENDING`/`ASSIGNED`/`RUNNING`) ou assinar tarde, o terminal é a única
+     amostra observada e não pode ser descartado.
+  2. **Troca de hasher ou reescrita de FFI:** descartadas por ausência de evidência de gargalo (DHAT e Criterion mostram
+     `ahash` e `write_loan` já estáveis e rápidos).

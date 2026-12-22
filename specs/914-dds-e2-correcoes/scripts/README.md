@@ -48,6 +48,7 @@ Regras que valem para todos:
 | `analyze_t07.py` | analisa logs `claim_phases` e JSONL do `t07_ab.sh`: medianas das 6 fases monotônicas, contagem bruta de duplicatas por `(task_id, retry_count)` e p50/p95/p99 |
 | `t09_lib.sh` / `t09_apply_exp.py` | T09 na `.63`: ensaio reprodutível (`=3.1.2`), cópia descartável experimental (`=3.1.3` + `[patch.crates-io]` + `Loan::last()` + falha de conversão) e os gates de CI/MSRV/doctests da biblioteca |
 | `t09_san.sh` | T09 na `.64`: Miri em `cyclonedds::error::tests` e ASan estático em `cyclonedds --test loan_last` |
+| `t10_prof.sh` | T10 na `.62`: Criterion (`cache_hotpath`, `cache_hasher`, `write_loan` com `--save-baseline`/`--baseline`) e DHAT (`dhat_cache_profile`) comparando `ws` (`993c269`) vs `ws-dev` |
 
 ## Como reproduzir a T01 (`REPORT.md` §1)
 
