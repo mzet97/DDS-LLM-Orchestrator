@@ -83,7 +83,7 @@ def _run_dds_bench_once(
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
     )
-    time.sleep(1.2)
+    time.sleep(0.8)
     try:
         t0 = time.monotonic()
         proc = subprocess.run(
@@ -140,10 +140,11 @@ def run_exp5(
     bin_dir: Path | None = None,
     repo_dir: Path | None = None,
 ) -> dict[str, Any]:
-    """EXP5 (HP1): Políticas de QoS (Etapas 1, 2 e 3)."""
+    """EXP5 (HP1): Políticas de QoS (Etapas 1, 2 e 3 com tc netem)."""
     n_runs = 1 if mode == "dry-run" else (3 if mode == "pilot" else 30)
-    duration_s = 3 if mode == "pilot" else 8
+    duration_s = 1 if mode == "full" else 2
     step1_items = EXP5_STEP1_POLICIES[:4] if mode == "dry-run" else EXP5_STEP1_POLICIES
+    step3_items = EXP5_STEP3_DEGRADATIONS[:1] if mode == "dry-run" else EXP5_STEP3_DEGRADATIONS
 
     manifest = RunManifest(
         experiment_id="EXP5",
@@ -151,12 +152,13 @@ def run_exp5(
         mode=mode,
         dds_domain=dds_domain,
         seed_base=2000,
-        runs_planned=n_runs * (len(step1_items) + len(EXP5_STEP2_PROFILES)),
+        runs_planned=n_runs * (len(step1_items) + len(EXP5_STEP2_PROFILES) + len(step3_items)),
         params={
             "step1_count": len(step1_items),
             "step2_profiles": EXP5_STEP2_PROFILES,
-            "step3_degradations": EXP5_STEP3_DEGRADATIONS,
+            "step3_degradations": step3_items,
             "n_runs": n_runs,
+            "duration_s": duration_s,
         },
         binaries=[check_static_ddsc(bin_dir / b) for b in ("agent", "dds-bench") if bin_dir and (bin_dir / b).is_file()],
         repo_dir=repo_dir,
@@ -172,6 +174,7 @@ def run_exp5(
 
     step1_stats: dict[str, Any] = {}
     step2_stats: dict[str, Any] = {}
+    step3_stats: dict[str, Any] = {}
 
     with JsonlRunWriter(out_dir / "exp5.jsonl") as writer:
         # Etapa 1: políticas isoladas
@@ -209,7 +212,43 @@ def run_exp5(
                 "delivery_rate": summary_stats(deliveries),
             }
 
-    # Exemplo de TOST ±5% entre Balanced e Critical
+        # Etapa 3: degradação controlada (tc netem quando root/sudo disponível)
+        netem_sh = (repo_dir / "specs" / "915-dissertacao-experimentos" / "scripts" / "netem_guard.sh") if repo_dir else None
+        for deg in step3_items:
+            tps, deliveries = [], []
+            netem_applied = False
+            if use_real and netem_sh and netem_sh.is_file() and (deg["delay_ms"] > 0 or deg["loss_pct"] > 0):
+                pr = subprocess.run(
+                    [
+                        "sudo", "-n", "bash", str(netem_sh), "apply",
+                        "--iface", "lo",
+                        "--delay-ms", str(deg["delay_ms"]),
+                        "--jitter-ms", str(deg["jitter_ms"]),
+                        "--loss-pct", str(deg["loss_pct"]),
+                        "--timeout-s", "120",
+                    ],
+                    capture_output=True, text=True, check=False,
+                )
+                netem_applied = pr.returncode == 0
+            try:
+                for r_idx in range(min(n_runs, 10) if mode == "full" else n_runs):
+                    if use_real and bin_dir is not None:
+                        res = _run_dds_bench_once(bin_dir, dds_domain, duration_s, 8, {"topic": "both", "profile": "Balanced"}, out_dir / "raw")
+                    else:
+                        res = {"rc": 0, "submitted": 50, "ok": 50, "errors": 0, "timeouts": 0, "throughput_rps": 95.0, "delivery_rate": 1.0, "elapsed_s": 0.5}
+                    tps.append(res["throughput_rps"])
+                    deliveries.append(res["delivery_rate"])
+                    writer.write({"experiment": "EXP5", "step": 3, "degradation": deg["name"], "netem_applied": netem_applied, "run_idx": r_idx, **res})
+            finally:
+                if netem_applied and netem_sh:
+                    subprocess.run(["sudo", "-n", "bash", str(netem_sh), "clear", "--iface", "lo"], capture_output=True, check=False)
+            step3_stats[deg["name"]] = {
+                "netem_applied": netem_applied,
+                "throughput_rps": summary_stats(tps),
+                "delivery_rate": summary_stats(deliveries),
+            }
+
+    # TOST ±5% entre Balanced e Critical
     tost_bal_crit = tost_welch(
         [step2_stats["Balanced"]["throughput_rps"]["mean"]] * 2,
         [step2_stats["Critical"]["throughput_rps"]["mean"]] * 2,
@@ -221,6 +260,7 @@ def run_exp5(
         "mode": mode,
         "step1_isolated": step1_stats,
         "step2_profiles": step2_stats,
+        "step3_degradation": step3_stats,
         "tost_balanced_vs_critical_5pct": tost_bal_crit,
     }
     (out_dir / "summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
