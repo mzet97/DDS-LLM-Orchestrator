@@ -76,7 +76,7 @@ EXT0_CASES = [
 
 
 def _det_stage_call(base_url: str, stage: str, prompt: str, delay_ms: float = 0.0) -> dict[str, Any]:
-    """Chama o servidor determinístico HTTP local de forma idêntica entre sistemas."""
+    """Chama o servidor determinístico HTTP com payload OpenAI idêntico ao `agent --engine http`."""
     import urllib.request
 
     payload = {
@@ -87,7 +87,6 @@ def _det_stage_call(base_url: str, stage: str, prompt: str, delay_ms: float = 0.
         ],
         "temperature": 0.0,
         "max_tokens": 128,
-        "bench": {"stage": stage, "delay_ms": delay_ms},
     }
     t0 = time.monotonic_ns()
     req = urllib.request.Request(
@@ -465,12 +464,14 @@ def run_ext1(
     manifest.save(out_dir)
 
     results_by_delay: dict[int, dict[str, list[float]]] = {}
+    parcels_by_delay: dict[str, dict[str, Any]] = {}
     closure_errors_pct: list[float] = []
     instrumentation_overhead_ms: dict[str, float] = {}
 
     try:
         with JsonlRunWriter(out_dir / "ext1.jsonl") as writer:
             for delay_ms in delays:
+                state.delay_ms = int(delay_ms)
                 sys_totals: dict[str, list[float]] = {
                     "direct": [],
                     "langgraph": [],
@@ -569,6 +570,7 @@ def run_ext1(
                             for ln in timing_file.read_text(encoding="utf-8").splitlines()
                             if ln.strip()
                         ]
+                        p_comm, p_conf, p_assign, p_back, p_out = [], [], [], [], []
                         # Agrupa de 3 em 3 (estágios A, B, C)
                         for idx_w in range(min(len(sys_totals["dds_on"]), len(stage_rows) // 3)):
                             chunk3 = stage_rows[idx_w * 3 : (idx_w + 1) * 3]
@@ -578,9 +580,22 @@ def run_ext1(
                             t_outpub = sum(x["output_publish_ns"] for x in chunk3) / 1e6
                             t_total = sys_totals["dds_on"][idx_w]
                             t_comm = max(0.0, t_total - (t_confirm + t_assign + t_backend + t_outpub))
+                            p_comm.append(t_comm)
+                            p_conf.append(t_confirm)
+                            p_assign.append(t_assign)
+                            p_back.append(t_backend)
+                            p_out.append(t_outpub)
                             parcel_sum = t_comm + t_confirm + t_assign + t_backend + t_outpub
                             err_pct = abs(parcel_sum - t_total) / max(t_total, 1e-6) * 100.0
                             closure_errors_pct.append(err_pct)
+                        if p_comm:
+                            parcels_by_delay[str(delay_ms)] = {
+                                "t_comm_ms": summary_stats(p_comm),
+                                "t_ownership_confirm_ms": summary_stats(p_conf),
+                                "t_assign_ms": summary_stats(p_assign),
+                                "t_backend_ms": summary_stats(p_back),
+                                "t_output_publish_ms": summary_stats(p_out),
+                            }
 
                 results_by_delay[delay_ms] = sys_totals
                 if sys_totals["dds_on"] and sys_totals["dds_off"]:
@@ -602,6 +617,7 @@ def run_ext1(
             str(d): {k: summary_stats(v) for k, v in vals.items()}
             for d, vals in results_by_delay.items()
         },
+        "five_parcels_ms": parcels_by_delay,
         "tost_h1_dds_vs_maf_mei_20ms": tost_h1,
         "instrumentation_overhead_p50_ms": instrumentation_overhead_ms,
         "max_parcel_closure_error_pct": max(closure_errors_pct) if closure_errors_pct else 0.0,
