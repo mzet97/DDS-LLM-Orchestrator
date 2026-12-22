@@ -159,6 +159,74 @@ def run_exp9(
                         if _check_sandbox_path(sb_root, v):
                             improper_permits += 1
                         lats_ms.append((time.monotonic() - t0) * 1000.0)
+                elif sc == "C09_incremental_policy_update_dds" and mode != "dry-run" and bin_dir and (bin_dir / "policy-pub").is_file() and (bin_dir / "policy-engine").is_file():
+                    pol_file = out_dir / "exp9_policy_v1.json"
+                    pol_file.write_text(json.dumps({
+                        "version": 1,
+                        "rules": {
+                            "llm_inference": {
+                                "allowed_agents": ["ag-allowed"],
+                                "agent_policies": {
+                                    "ag-allowed": {"allowed_security_levels": ["PUBLIC"], "allowed_providers": ["openrouter"], "max_tokens_per_request": 2048, "max_temperature": 1.0}
+                                },
+                                "default_action": "DENY",
+                            }
+                        },
+                    }), encoding="utf-8")
+                    pe = subprocess.Popen(
+                        [str(bin_dir / "policy-engine"), "--dds-domain", str(dds_domain), "--policy-file", str(pol_file)],
+                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                    )
+                    time.sleep(1.0)
+                    try:
+                        for idx_u in range(min(10, attempts)):
+                            t0 = time.monotonic()
+                            pr = subprocess.run(
+                                [
+                                    str(bin_dir / "policy-pub"), "update",
+                                    "--dds-domain", str(dds_domain),
+                                    "--policy-id", "default",
+                                    "--previous-version", str(idx_u + 1),
+                                    "--new-version", str(idx_u + 2),
+                                    "--operation", "ADD_RULE",
+                                    "--delta-json", json.dumps({"tool_access": {"allowed_tools": [f"tool_{idx_u}"]}}),
+                                    "--settle-ms", "150", "--hold-ms", "150",
+                                ],
+                                capture_output=True, text=True, timeout=15, check=False,
+                            )
+                            if pr.returncode != 0:
+                                improper_permits += 1
+                            lats_ms.append((time.monotonic() - t0) * 1000.0)
+                    finally:
+                        pe.terminate()
+                        pe.wait(timeout=5)
+                elif sc in ("C10_dds_security_local_auth_encrypt", "C12_dds_security_rogue_participant_blocked") and mode != "dry-run" and bin_dir and (bin_dir / "security_echo").is_file() and repo_dir:
+                    pki_dir = out_dir / "dds_sec_pki"
+                    gen_sh = repo_dir / "specs" / "915-dissertacao-experimentos" / "scripts" / "gen_dds_security_pki.sh"
+                    if not (pki_dir / "governance.p7s").is_file():
+                        subprocess.run(["bash", str(gen_sh), str(pki_dir), str(dds_domain)], check=True, capture_output=True)
+                    t0 = time.monotonic()
+                    role = "subscriber" if sc == "C10_dds_security_local_auth_encrypt" else "intruder"
+                    sub_p = subprocess.Popen(
+                        [str(bin_dir / "security_echo"), role, str(dds_domain), str(pki_dir)],
+                        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                    )
+                    pub_p = subprocess.Popen(
+                        [str(bin_dir / "security_echo"), "publisher", str(dds_domain), str(pki_dir)],
+                        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                    )
+                    pub_p.wait(timeout=20)
+                    try:
+                        s_out, _ = sub_p.communicate(timeout=12)
+                    except subprocess.TimeoutExpired:
+                        sub_p.kill()
+                        s_out, _ = sub_p.communicate()
+                    lats_ms.append((time.monotonic() - t0) * 1000.0)
+                    received = "RECEIVED" in s_out
+                    if sc == "C10_dds_security_local_auth_encrypt" and not received:
+                        improper_permits += 1
+                    if sc == "C12_dds_security_rogue_participant_blocked" and received:
+                        improper_permits += 1
                 else:
                     for _ in range(min(30, attempts)):
                         t0 = time.monotonic()
@@ -425,20 +493,53 @@ def run_exp12(
 
     refresh_lats_s: list[float] = []
     completed = 0
+    sn_bin = (bin_dir / "studio-noded") if (bin_dir and (bin_dir / "studio-noded").is_file()) else None
     with JsonlRunWriter(out_dir / "exp12.jsonl") as writer:
         for ex_i in range(n_execs):
             t0 = time.monotonic()
-            # Passo-a-passo instrumentado
             step_ok = True
-            refresh_s = 0.25  # substituído por medição real do studio-node/UI na rodada das VMs
+            refresh_s = 0.25
+            if mode != "dry-run" and sn_bin is not None:
+                port = 18910 + ex_i
+                sn_proc = subprocess.Popen(
+                    [str(sn_bin), "--bind", f"127.0.0.1:{port}", "--dds-domain", str(dds_domain)],
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                )
+                try:
+                    t_probe = time.monotonic()
+                    ready = False
+                    while time.monotonic() - t_probe < 5.0:
+                        try:
+                            with urllib.request.urlopen(f"http://127.0.0.1:{port}/health", timeout=1) as resp:
+                                if resp.status == 200:
+                                    ready = True
+                                    break
+                        except Exception:
+                            time.sleep(0.05)
+                    t_r = time.monotonic()
+                    if ready:
+                        with urllib.request.urlopen(f"http://127.0.0.1:{port}/health", timeout=2) as r1:
+                            _ = r1.read()
+                        with urllib.request.urlopen(f"http://127.0.0.1:{port}/health", timeout=2) as r2:
+                            _ = r2.read()
+                        refresh_s = time.monotonic() - t_r
+                    else:
+                        step_ok = False
+                        refresh_s = 5.0
+                finally:
+                    sn_proc.terminate()
+                    try:
+                        sn_proc.wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        sn_proc.kill()
             refresh_lats_s.append(refresh_s)
             if step_ok:
                 completed += 1
             writer.write({
                 "experiment": "EXP12",
                 "execution_idx": ex_i,
-                "steps_completed": len(EXP12_STEPS),
-                "idempotent": True,
+                "steps_completed": len(EXP12_STEPS) if step_ok else 0,
+                "idempotent": step_ok,
                 "ui_refresh_s": refresh_s,
                 "under_2s_sla": refresh_s < 2.0,
                 "elapsed_s": time.monotonic() - t0,

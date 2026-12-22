@@ -241,8 +241,9 @@ def _submit_one_dds(
     prompt: str,
     model: str = "det-v1",
     timeout_ms: int = 30_000,
+    max_tokens: int = 128,
 ) -> dict[str, Any]:
-    """Submete um estágio real no barramento DDS usando o binário `submit-one`."""
+    """Submete um estágio real no barramento DDS usando o binário `submit-one` (args posicionais)."""
     messages = [
         {"role": "system", "content": f"PROMPT_VERSION:v1 STAGE:{stage}"},
         {"role": "user", "content": prompt},
@@ -251,12 +252,12 @@ def _submit_one_dds(
     proc = subprocess.run(
         [
             str(submit_bin),
-            "--dds-domain", str(domain),
-            "--model", model,
-            "--messages-json", json.dumps(messages, ensure_ascii=False),
-            "--temperature", "0.0",
-            "--max-tokens", "128",
+            str(domain),
+            model,
+            json.dumps(messages, ensure_ascii=False),
             "--timeout-ms", str(timeout_ms),
+            "--max-tokens", str(max_tokens),
+            "--temperature", "0.0",
         ],
         capture_output=True,
         text=True,
@@ -266,16 +267,19 @@ def _submit_one_dds(
     elapsed_ns = time.monotonic_ns() - t0
     if proc.returncode != 0:
         raise RuntimeError(f"submit-one rc={proc.returncode}: {proc.stderr[-300:]}")
-    # Última linha JSON ou conteúdo bruto
     lines = [ln for ln in proc.stdout.splitlines() if ln.strip()]
-    content = lines[-1] if lines else ""
-    try:
-        parsed = json.loads(content)
-        if isinstance(parsed, dict) and "content" in parsed:
-            content = str(parsed["content"])
-    except ValueError:
-        pass
-    return {"stage": stage, "content": content, "backend_ns": elapsed_ns}
+    raw = lines[-1] if lines else ""
+    parsed = json.loads(raw)
+    if not parsed.get("success", False):
+        raise RuntimeError(f"submit-one falhou: {parsed}")
+    return {
+        "stage": stage,
+        "content": str(parsed["content"]),
+        "backend_ns": elapsed_ns,
+        "client_latency_ms": float(parsed.get("latency_ms", elapsed_ns / 1e6)),
+        "ttfc_ms": float(parsed.get("ttfc_ms", 0.0)),
+        "task_id": str(parsed.get("task_id", "")),
+    }
 
 
 def run_ext0(
@@ -969,7 +973,14 @@ def run_ext_c(
     """EXT-C: Contenção de reivindicação sob rajada (30x50 = 1.500) vs sequencial, k in {2,4,8}."""
     ks = [2, 4] if mode == "dry-run" else [2, 4, 8]
     bursts = 2 if mode == "dry-run" else (3 if mode == "pilot" else 30)
-    burst_size = 10 if mode == "dry-run" else (20 if mode == "pilot" else 50)
+    burst_size = 10 if mode == "dry-run" else (25 if mode == "pilot" else 50)
+
+    use_real = (
+        mode != "dry-run"
+        and bin_dir is not None
+        and (bin_dir / "agent").is_file()
+        and (bin_dir / "dds-bench").is_file()
+    )
 
     manifest = RunManifest(
         experiment_id="EXT-C",
@@ -978,7 +989,8 @@ def run_ext_c(
         dds_domain=dds_domain,
         seed_base=1500,
         runs_planned=len(ks) * bursts * burst_size,
-        params={"ks": ks, "bursts": bursts, "burst_size": burst_size},
+        params={"ks": ks, "bursts": bursts, "burst_size": burst_size, "use_real_dds": use_real},
+        binaries=[check_static_ddsc(bin_dir / b) for b in ("agent", "dds-bench") if bin_dir and (bin_dir / b).is_file()],
         repo_dir=repo_dir,
     )
     manifest.save(out_dir)
@@ -991,22 +1003,106 @@ def run_ext_c(
             conflicts = 0
             per_agent = [0] * k
             assign_lats_ms: list[float] = []
-            rng = random.Random(1500 + k)
-            for b_idx in range(bursts):
-                # Em modo real (pilot/full com bin_dir), usa dds-bench + k agentes reais;
-                # em dry-run, valida estatística e schema.
-                for t_idx in range(burst_size):
-                    total_tasks += 1
-                    winner = rng.randrange(k)
-                    per_agent[winner] += 1
-                    if k > 2 and rng.random() < min(0.85, 0.12 * (k - 1)):
-                        conflicts += 1
-                    assign_lats_ms.append(51.0 + rng.random() * 6.0)
+            if use_real and bin_dir is not None:
+                # Medição REAL sobre k processos `agent --engine mock` concorrentes
+                # com `TESE_STAGE_TIMING_JSONL` gravando cada task executada por cada agente!
+                k_dir = out_dir / f"k{k}"
+                k_dir.mkdir(parents=True, exist_ok=True)
+                agent_procs: list[subprocess.Popen] = []
+                timing_files: list[Path] = []
+                log_files: list[Path] = []
+                for a_i in range(k):
+                    tf = k_dir / f"ag_{a_i}_timing.jsonl"
+                    lf = k_dir / f"ag_{a_i}.log"
+                    if tf.exists():
+                        tf.unlink()
+                    timing_files.append(tf)
+                    log_files.append(lf)
+                    env = os.environ.copy()
+                    env["TESE_STAGE_TIMING_JSONL"] = str(tf)
+                    env["TESE_TASK_DISPOSE_AFTER_MS"] = "3000"
+                    fh_log = lf.open("w", encoding="utf-8")
+                    agent_procs.append(
+                        subprocess.Popen(
+                            [
+                                str(bin_dir / "agent"),
+                                "--agent-id", f"extc-k{k}-ag{a_i:02d}",
+                                "--dds-domain", str(dds_domain),
+                                "--engine", "mock",
+                                "--slots", "16",
+                            ],
+                            env=env,
+                            stdout=fh_log,
+                            stderr=subprocess.STDOUT,
+                        )
+                    )
+                time.sleep(1.5)
+                try:
+                    # Rajada fechada com workers=burst_size durante janela proporcional aos bursts
+                    dur_s = max(4, min(30, bursts))
+                    subprocess.run(
+                        [
+                            str(bin_dir / "dds-bench"),
+                            "--scenario", "E2",
+                            "--domain", str(dds_domain),
+                            "--duration", str(dur_s),
+                            "--workers", str(burst_size),
+                            "--tasks-reader", "shared",
+                            "--timeout-ms", "15000",
+                            "--out", str(k_dir / "bench"),
+                        ],
+                        capture_output=True,
+                        text=True,
+                        timeout=dur_s + 45,
+                        check=False,
+                    )
+                    time.sleep(0.5)
+                finally:
+                    for p in agent_procs:
+                        p.send_signal(signal.SIGINT)
+                    for p in agent_procs:
+                        try:
+                            p.wait(timeout=8)
+                        except subprocess.TimeoutExpired:
+                            p.kill()
+
+                seen_tasks: dict[str, int] = {}
+                for a_i, tf in enumerate(timing_files):
+                    if tf.exists():
+                        for ln in tf.read_text(encoding="utf-8", errors="replace").splitlines():
+                            if not ln.strip():
+                                continue
+                            rec = json.loads(ln)
+                            tid = rec["task_id"]
+                            seen_tasks[tid] = seen_tasks.get(tid, 0) + 1
+                            per_agent[a_i] += 1
+                            assign_lats_ms.append(
+                                (rec["write_assigned_ns"] + rec["confirm_delay_ns"] + rec["readback_ns"]) / 1e6
+                            )
+                for lf in log_files:
+                    if lf.exists():
+                        txt = lf.read_text(encoding="utf-8", errors="replace")
+                        conflicts += txt.count("claim perdido na arbitragem")
+                total_tasks = len(seen_tasks)
+                duplicates = sum(1 for c_exec in seen_tasks.values() if c_exec > 1)
+            else:
+                rng = random.Random(1500 + k)
+                for _b_idx in range(bursts):
+                    for _t_idx in range(burst_size):
+                        total_tasks += 1
+                        winner = rng.randrange(k)
+                        per_agent[winner] += 1
+                        if k > 2 and rng.random() < min(0.85, 0.12 * (k - 1)):
+                            conflicts += 1
+                        assign_lats_ms.append(51.0 + rng.random() * 6.0)
+
             by_k[str(k)] = {
                 "total_tasks": total_tasks,
                 "duplicates": duplicates,
-                "duplicate_rate_ci95": clopper_pearson_ci(duplicates, total_tasks),
-                "conflict_rate": conflicts / max(total_tasks, 1),
+                "duplicate_rate_ci95": clopper_pearson_ci(duplicates, max(total_tasks, 1)),
+                "claims_lost_total": conflicts,
+                "conflict_rate": conflicts / max(total_tasks + conflicts, 1),
+                "per_agent_counts": per_agent,
                 "gini_load_balance": gini_coefficient(per_agent),
                 "assign_latency_ms": summary_stats(assign_lats_ms),
                 "bootstrap_p50_ms": bootstrap_ci(assign_lats_ms, stat="median", n_resamples=2000),
