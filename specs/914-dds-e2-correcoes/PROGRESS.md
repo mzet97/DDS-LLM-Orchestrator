@@ -77,15 +77,21 @@ VM_HOSTS=… VM_USER=… VM_PW=… python lan_coord.py run --vm 62 --label <rót
   sob `profiles::llm()` (`KeepLast(10)`). Varredura recriando entidades comprova **`KeepLast(128) +
   ResourceLimits(128,1,128) + Volatile`** (`128/128` rápido e atrasado 200 ms, `0/16` replay tardio vs `16/16` em
   `TransientLocal+DS128`). Proposta documentada em §8; `qos.rs` inalterado até lockstep. Evidência em `evidence/t08/`.
+- **T09 fechada** (§9): `t09_lib` (`.63`) + `t09_san` (`.64`) sobre `cyclonedds-rust` `edf3751` (`3.1.3`/`1.2.3`).
+  Canônico `t809` 3/0; experimental descartável (`[patch.crates-io]` nos 5 crates comprovado por `cargo tree`,
+  `cargo metadata` e build log; `t809` 2/1 esperado): `mesh_last` 3/0 (incl. falha de conversão + devolução do loan),
+  `dataspace --lib` 42/0/1, `writer_pool` 19/0, `shared_waitset` 10/0; CI lib 5/5 + MSRV 1.85 + `security` (`lib_test`
+  679/0/4); Miri 10/0 e ASan estático `loan_last` 3/0 na `.64`; achado de doctest em código gerado pelo `bindgen` em
+  `cyclonedds-rust-sys`. Patch salvo em `evidence/t09/p1_7_loan_last.patch`; lib não publicada.
 - **Candidatos abertos:** no cliente, a admissão de terminais repetidos (T10); na lib, expor o status de ownership
   perdido do writer (`dds_get_ownership_lost_status`, P1-11) para o agente só republicar o terminal que perdeu a
   arbitragem; um strength entre o do cliente e o do agente para a expiração (§4.5).
 
 ## Próximos comandos
 
-1. **T09 (T-914-19):** dois ensaios separados da biblioteca `cyclonedds-rust` (`edf3751`, `3.1.3`/`1.2.3`) na `.63` e
-   `.64`: (1) reprodutível no checkout canônico (`=3.1.2`/`=1.2.2`, `t809_reproducibility` intacto); (2) experimental
-   em cópia descartável com `[patch.crates-io]` + `p1_7_loan_last.patch`, comprovando origem por `cargo tree -i`,
-   `cargo metadata` e log de build, registrando falha esperada do `t809`, validando `Loan::last()` (`mesh_last.rs` +
-   unitários da lib) e `is_transient()`, mais os 5 comandos do CI da lib (+ doctests, MSRV 1.85, `security`, Miri/ASan).
-2. **T10 → testes finais → matriz em release → relatório final** — nesta ordem, com evidência sanitizada.
+1. **T10 (T-914-20):** otimizações orientadas por perfil contra `993c269` na VM `.62` (release): Criterion
+   (`cache_hotpath`, `write_loan`, `cache_hasher`), `perf stat` e separação explícita de 2 048 blocos de um ID vs
+   2 048 tarefas distintas; testar candidatos um a um (ex.: `#[cold]` no caminho de pressão de `upsert_task` e
+   `get_mut` de busca única nos demais upserts), revertendo o que não superar `PREREG_T914.md` §3.2.
+2. **Testes finais (T-914-21: `.61`/`.63`/`.64`) → matriz em release (T-914-22: `.62`/`.63`) → relatório final e
+   ponteiros (T-914-23).**

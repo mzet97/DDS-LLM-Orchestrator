@@ -1,0 +1,7 @@
+Execuções da fase 914 baixadas da VM (resumo; os arquivos de cada diretório são os originais da VM,
+com o diretório raiz da campanha trocado por <R> e os logs renomeados para *_log.txt, porque o repositório
+ignora *.log). Colunas: rótulo | VM | commit | estado da árvore
+(limpa = sem patch; +patch = sha256 do `git diff HEAD` aplicado) | início → fim (UTC) | resultado | rustc.
+Abaixo de cada execução vêm as linhas principais do log.
+
+t09_lib | .? | 3cbb1ec | limpa | 2026-12-22T09:28:15.705Z → 2026-12-22T09:40:10.788Z | T09 concluida | rustc 1.96.0 (ac68faa20 2026-05-25)

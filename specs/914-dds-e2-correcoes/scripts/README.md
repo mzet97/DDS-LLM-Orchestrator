@@ -46,6 +46,8 @@ Regras que valem para todos:
 | `t06_ab.sh` | T06 (instrumento em release): mede E2 (`per-worker`/`shared` × `status`/`stream`), E4 (`static`/`QoS_Critical` × `serialized`/`open`) e E5 na mesma VM, com CPU/RSS e contadores separados |
 | `t07_ab.sh` | T07 (`AGENT_CONFIRM_DELAY_MS` 50/25/10 ms em release): 5 triplas alternadas com 1 agente × 64 slots, 5 triplas com 3 agentes × 22 slots + jitter 15 ms, e 3 ensaios `kill -9` com orchestrator; analisa via `analyze_t07.py` |
 | `analyze_t07.py` | analisa logs `claim_phases` e JSONL do `t07_ab.sh`: medianas das 6 fases monotônicas, contagem bruta de duplicatas por `(task_id, retry_count)` e p50/p95/p99 |
+| `t09_lib.sh` / `t09_apply_exp.py` | T09 na `.63`: ensaio reprodutível (`=3.1.2`), cópia descartável experimental (`=3.1.3` + `[patch.crates-io]` + `Loan::last()` + falha de conversão) e os gates de CI/MSRV/doctests da biblioteca |
+| `t09_san.sh` | T09 na `.64`: Miri em `cyclonedds::error::tests` e ASan estático em `cyclonedds --test loan_last` |
 
 ## Como reproduzir a T01 (`REPORT.md` §1)
 

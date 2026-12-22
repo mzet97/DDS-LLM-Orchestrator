@@ -2,7 +2,7 @@
 
 **Estado:** em andamento. Seções fechadas até aqui: §1 (T01), §2 (T02: T-914-06, T-914-07, T-914-08, T-914-08b e
 T-914-08c), §3 (T04: T-914-09 e T-914-10), §4 (T03: T-914-11 e T-914-12), §5 (T05: T-914-13 e T-914-14), §6 (T06:
-T-914-15 e T-914-16), §7 (T07: T-914-17) e §8 (T08: T-914-18). Cada seção
+T-914-15 e T-914-16), §7 (T07: T-914-17), §8 (T08: T-914-18) e §9 (T09: T-914-19). Cada seção
 só entra com evidência rodada; previsão e resultado histórico são identificados como tal. Caminhos de evidência são relativos a esta
 pasta (`evidence/`); os logs e JSONL brutos ficam nas VMs, em `~/dds-e2-2026-12-21/runs/<rótulo>/`, identificados por
 soma SHA-256 no `SHA256SUMS.txt` de cada execução. Nas cópias versionadas, `<HOME>` substitui o diretório pessoal do
@@ -77,6 +77,14 @@ usuário da VM e `<LAN>` os endereços da rede local.
   sustenta rajadas até 128 em leitor rápido e atrasado (200 ms) com `0` perdas e `0` replay em ingresso tardio
   (enquanto `TransientLocal + DurabilityService(128)` reexecuta `16/16` pedidos antigos ao reiniciar o gateway).
   Proposta documentada em §8; `qos.rs` preservado até decisão de lockstep de deploy.
+- **T09 — validação da `cyclonedds-rust` `3.1.3` (`edf3751`) e integração em dois ensaios** (§9). No checkout canônico
+  (`=3.1.2`/`=1.2.2`), `t809_reproducibility` segue 3/3. Em cópia descartável com `[patch.crates-io]` para todos os 5
+  crates (origem local comprovada por `cargo tree`, `cargo metadata` e log de build) + `p1_7_loan_last.patch`, a
+  incompatibilidade esperada de `t809` (2/1) foi registrada sem mascarar, e `mesh_last` (3/0, incluindo erro de
+  conversão e devolução do loan), `dds-dataspace --lib` (42/0/1), `writer_pool` (19/0) e `shared_waitset` (10/0)
+  passaram. Na biblioteca (`edf3751`): 5 gates do CI + `security` + `async` + MSRV 1.85 verdes (`lib_test` **679/0/4**),
+  Miri (`error::tests` 10/0) e ASan estático (`loan_last` 3/0) verdes na `.64`; achado de doctest em comentário C do
+  `bindgen` em `cyclonedds-rust-sys` (enquanto `cyclonedds` passou 20/0/1). Patch entregue; lib NÃO publicada.
 - **Aberto a partir da T02:** a republicação do terminal recria chave de tarefa que já saiu do cache, e cada recriação
   custa uma varredura (§2.9). No agente a T03 fechou o caso (§4.3); no cliente as recriações continuam, só que menos
   (§4.5) — candidato a T10. A diferença de vazão no E2 de debug entre o diagnóstico e a correção de 08b (4 302 contra
@@ -1116,3 +1124,46 @@ Em todas as células entregues, `http_hits == req_rx == res_ok` e `errs == 0`.
    (incluindo conexões HTTP). Como trocar `Durability` de `TransientLocal` para `Volatile` afeta o matching RxO entre
    `agent` e `llm-gateway`, `crates/dds-dataspace/src/qos.rs` foi mantido inalterado nesta entrega conforme `spec.md`
    (§Não-objetivos) até adoção em lockstep nos dois lados.
+
+## 9. T09 — biblioteca `cyclonedds-rust` (`edf3751`, `3.1.3`/`1.2.3`) e integração
+
+### 9.1 Dois ensaios separados (`t09_lib`, VM `.63`, `evidence/t09/t09_lib`)
+
+1. **Ensaio reprodutível (checkout canônico `ws-dev` em `3cbb1ec`, `=3.1.2` / `=1.2.2` do registry):**
+   - `cargo test --locked -p dds-contract --test t809_reproducibility`: **3 passaram, 0 falhas** (`repro_t809`).
+   - `cargo tree --locked -i cyclonedds` / `cyclonedds-rust-sys`: ambos no crates.io (`v3.1.2` / `v1.2.2`).
+2. **Ensaio experimental (cópia descartável `ws-t09-exp`, removida ao final; `ws-dev` intocado):**
+   - `Cargo.toml` atualizado para `=3.1.3`/`=1.2.3` com `[patch.crates-io]` nos 5 crates apontando para `<HOME>/dds-e2-2026-12-21/lib` (`edf3751`) + aplicação de `p1_7_loan_last.patch` (`Loan::last()` em `read_task_mesh`/`read_tool_call_mesh`) e teste adicional de falha de conversão em `clone_out`.
+   - **Origem efetiva comprovada por três fontes independentes** (`exp_tree.txt`, `exp_metadata.txt`, `exp_mesh_last.log`):
+     - `cyclonedds=3.1.3`, `cyclonedds-build=3.1.3`, `cyclonedds-derive=3.1.3`, `cyclonedds-rust-sys=1.2.3`,
+       `cyclonedds-src=1.0.3` — todos com `source=None`, `manifest=<HOME>/dds-e2-2026-12-21/lib/...` e linhas
+       `Compiling <crate> v... (<HOME>/dds-e2-2026-12-21/lib/...)` no log de build.
+   - **Incompatibilidade de `t809` registrada honestamente (não mascarada):** `exp_t809_expected_fail` → **2 passaram,
+     1 falhou** (`candidate_dependencies_use_exact_crates_io_versions`: `workspace must pin exact cyclonedds crates.io
+     version`).
+   - **Validação de `Loan::last()` e regressão na integração:** `exp_mesh_last` **3/0** (versão mais recente, releitura
+     repetida, falha de conversão em `clone_out` com contagem `1` e devolução do loan), `exp_dataspace_lib` **42/0/1**,
+     `exp_writer_pool` **19/0/0**, `exp_shared_waitset` **10/0/0**.
+
+### 9.2 Gates do CI da biblioteca e sanitizers (`edf3751`, `.63` e `.64`)
+
+| Gate / Comando | VM | Resultado | Contagens / Observações |
+|---|---|---|---|
+| `cargo fmt --all -- --check` | `.63` | `rc=0` | — |
+| `bash scripts/ci/check-unsafe-contracts.sh` | `.63` | `rc=0` | todos os contratos `SAFETY` íntegros |
+| `cargo clippy --workspace --all-targets --all-features --locked -- -D warnings -A missing_docs` | `.63` | `rc=0` | 0 avisos |
+| `cargo test --workspace --all-features --locked --no-fail-fast -- --test-threads=1` | `.63` | `rc=0` | **679 passaram, 0 falhas, 4 ignorados** (inclui `loan_last` 3/0: vazio, dispose, 3 amostras com 1 clone; `error::tests` 10/0: `is_transient()` sem `OutOfMemory` e `retry_while`) |
+| `cargo check --locked -p cyclonedds --no-default-features --features no_std` | `.63` | `rc=0` | `no_std` íntegro |
+| `cargo check --locked -p cyclonedds --features security` / `--no-default-features --features async` | `.63` | `rc=0` / `rc=0` | alternância de features íntegra |
+| `cargo +1.85.0 check --workspace --locked` (MSRV declarada) | `.63` | `rc=0` | MSRV 1.85.0 preservada |
+| `cargo test --doc --workspace --all-features --locked` | `.63` | `rc=101` | `cyclonedds` **20/0/1**, `cyclonedds-build` 0/0/2; **1 falha em código gerado pelo `bindgen`** (`cyclonedds-rust-sys` `bindings.rs:8597`, comentário C `dds_loaned_sample_t *ls = ...` tratado como doctest Rust) |
+| `cargo +nightly miri test -p cyclonedds --lib -- error::tests` | `.64` | `rc=0` | **10 passaram, 0 falhas** (sem UB em `is_transient`/`retry_while`) |
+| `RUSTFLAGS="-Zsanitizer=address" ASAN_OPTIONS="detect_leaks=0" cargo +nightly test ... -p cyclonedds --test loan_last` | `.64` | `rc=0` | **3 passaram, 0 falhas** (devolução de `Loan` e FFI sem erro de memória) |
+
+### 9.3 Dependência de publicação e entregável
+
+A biblioteca `cyclonedds-rust` (`edf3751`, `3.1.3`/`1.2.3`) **não foi publicada** (ato exclusivo do autor, após decisão
+entre `3.1.3` e `3.2.0` pela mudança de `is_transient()` em `OutOfMemory`, na ordem `cyclonedds-src` →
+`cyclonedds-derive` → `cyclonedds-build` → `cyclonedds-rust-sys` → `cyclonedds`). O patch de integração testado
+(`p1_7_loan_last.patch`) está versionado em `evidence/t09/p1_7_loan_last.patch`, pronto para aplicação assim que a
+nova versão estiver no crates.io.
