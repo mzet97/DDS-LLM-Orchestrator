@@ -59,6 +59,17 @@ struct CloudEndpoint {
     n_rejected: AtomicU64,
 }
 
+struct CloudReport<'a> {
+    seq: u64,
+    req: &'a CloudInferenceRequest,
+    stage: &'a str,
+    hash: &'a str,
+    arrival: Duration,
+    started: Duration,
+    status: &'a str,
+    detail: Option<&'a str>,
+}
+
 impl CloudEndpoint {
     fn publish_error(
         &self,
@@ -79,33 +90,23 @@ impl CloudEndpoint {
         });
     }
 
-    fn record(
-        &self,
-        seq: u64,
-        req: &CloudInferenceRequest,
-        stage: &str,
-        hash: &str,
-        arrival: Duration,
-        started: Duration,
-        status: &str,
-        detail: Option<&str>,
-    ) {
+    fn record(&self, r: CloudReport<'_>) {
         let mut rec = serde_json::json!({
             "protocol": "cloud",
-            "seq": seq,
-            "request_id": req.request_id,
-            "task_id": req.task_id,
-            "agent_id": req.agent_id,
-            "model": req.model_name,
-            "stage": stage,
-            "hash": hash,
-            "arrival_ns": arrival.as_nanos() as u64,
-            "started_ns": started.as_nanos() as u64,
+            "seq": r.seq,
+            "request_id": r.req.request_id,
+            "task_id": r.req.task_id,
+            "agent_id": r.req.agent_id,
+            "model": r.req.model_name,
+            "stage": r.stage,
+            "hash": r.hash,
+            "arrival_ns": r.arrival.as_nanos() as u64,
+            "started_ns": r.started.as_nanos() as u64,
             "finished_ns": self.t0.elapsed().as_nanos() as u64,
             "delay_ms_config": self.delay_ms,
-            "outcome": status,
+            "outcome": r.status,
         });
-        if let Some(d) = detail {
+        if let Some(d) = r.detail {
             rec["error"] = serde_json::Value::String(d.to_string());
         }
         log_record(&self.log, rec);
@@ -117,16 +118,16 @@ impl CloudEndpoint {
             self.publish_error(&req, 429, "rate_limited", "responder saturado", true);
             self.n_rejected.fetch_add(1, Ordering::SeqCst);
             let seq = self.seq.fetch_add(1, Ordering::SeqCst) + 1;
-            self.record(
+            self.record(CloudReport {
                 seq,
-                &req,
-                "",
-                "",
+                req: &req,
+                stage: "",
+                hash: "",
                 arrival,
-                arrival,
-                "rejected_full",
-                Some("fila cheia"),
-            );
+                started: arrival,
+                status: "rejected_full",
+                detail: Some("fila cheia"),
+            });
         }
     }
 
@@ -139,26 +140,35 @@ impl CloudEndpoint {
                 let msg = format!("model '{}' fora de --model '{only}'", req.model_name);
                 self.publish_error(&req, 400, "invalid_model", &msg, false);
                 self.n_err.fetch_add(1, Ordering::SeqCst);
-                self.record(seq, &req, "", "", arrival, started, "error", Some(&msg));
+                self.record(CloudReport {
+                    seq,
+                    req: &req,
+                    stage: "",
+                    hash: "",
+                    arrival,
+                    started,
+                    status: "error",
+                    detail: Some(&msg),
+                });
                 return;
             }
         }
         if req.model_name.is_empty() {
             self.publish_error(&req, 400, "invalid_model", "model_name vazio", false);
             self.n_err.fetch_add(1, Ordering::SeqCst);
-            self.record(
+            self.record(CloudReport {
                 seq,
-                &req,
-                "",
-                "",
+                req: &req,
+                stage: "",
+                hash: "",
                 arrival,
                 started,
-                "error",
-                Some("model_name vazio"),
-            );
+                status: "error",
+                detail: Some("model_name vazio"),
+            });
             return;
         }
-        if self.fail_every > 0 && seq % self.fail_every == 0 {
+        if self.fail_every > 0 && seq.is_multiple_of(self.fail_every) {
             let code = self.fail_code;
             let retriable = code == 429 || code >= 500;
             let kind = if code == 429 {
@@ -169,16 +179,16 @@ impl CloudEndpoint {
             let msg = format!("falha deterministica injetada (seq={seq}, code={code})");
             self.publish_error(&req, code, kind, &msg, retriable);
             self.n_err.fetch_add(1, Ordering::SeqCst);
-            self.record(
+            self.record(CloudReport {
                 seq,
-                &req,
-                "",
-                "",
+                req: &req,
+                stage: "",
+                hash: "",
                 arrival,
                 started,
-                "injected_error",
-                Some(&msg),
-            );
+                status: "injected_error",
+                detail: Some(&msg),
+            });
             return;
         }
 
@@ -210,16 +220,16 @@ impl CloudEndpoint {
             if self.fail_after_chunks > 0 && idx as u32 >= self.fail_after_chunks {
                 // Corte abrupto de stream (sem publicar is_final nem erro).
                 self.n_err.fetch_add(1, Ordering::SeqCst);
-                self.record(
+                self.record(CloudReport {
                     seq,
-                    &req,
-                    &stage,
-                    &hash,
+                    req: &req,
+                    stage: &stage,
+                    hash: &hash,
                     arrival,
                     started,
-                    "stream_cut",
-                    Some("fail_after_chunks atingido"),
-                );
+                    status: "stream_cut",
+                    detail: Some("fail_after_chunks atingido"),
+                });
                 return;
             }
             if idx > 0 && self.chunk_delay_ms > 0 {
@@ -246,22 +256,31 @@ impl CloudEndpoint {
                 let msg = format!("falha ao publicar CloudInferenceResult: {e}");
                 self.publish_error(&req, 500, "dds_write_failed", &msg, true);
                 self.n_err.fetch_add(1, Ordering::SeqCst);
-                self.record(
+                self.record(CloudReport {
                     seq,
-                    &req,
-                    &stage,
-                    &hash,
+                    req: &req,
+                    stage: &stage,
+                    hash: &hash,
                     arrival,
                     started,
-                    "error",
-                    Some(&msg),
-                );
+                    status: "error",
+                    detail: Some(&msg),
+                });
                 return;
             }
         }
 
         self.n_ok.fetch_add(1, Ordering::SeqCst);
-        self.record(seq, &req, &stage, &hash, arrival, started, "ok", None);
+        self.record(CloudReport {
+            seq,
+            req: &req,
+            stage: &stage,
+            hash: &hash,
+            arrival,
+            started,
+            status: "ok",
+            detail: None,
+        });
     }
 }
 
