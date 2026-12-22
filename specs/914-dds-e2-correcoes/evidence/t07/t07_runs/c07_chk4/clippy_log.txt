@@ -1,0 +1,5 @@
+   Compiling dds-contract v0.1.0 (<R>/ws-dev/crates/dds-contract)
+    Checking dds-dataspace v0.1.0 (<R>/ws-dev/crates/dds-dataspace)
+    Checking workflow-engine v0.1.0 (<R>/ws-dev/crates/workflow-engine)
+    Checking agent v0.1.0 (<R>/ws-dev/crates/agent)
+    Finished `dev` profile [unoptimized] target(s) in 10.99s

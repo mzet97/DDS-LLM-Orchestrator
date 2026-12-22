@@ -15,9 +15,9 @@ VM_HOSTS=… VM_USER=… VM_PW=… python lan_coord.py run --vm 62 --label <rót
 - Repos: workspace abriu a campanha em `993c269` e a lib em `edf3751` (ambos iguais ao `origin`). **Enviados:**
   `05a7c2c` (Marco 1: T01 e T02 T-914-06/07), `72505cf` (Marco 2: T-914-08, 08b, 08c e fechamento da T02) e o Marco 3
   ("instrumento e CPU": T04, T03, T05 e T06, incluindo `191aa95` e o fechamento da T06) em `origin/fix/review-2026-12-18`.
-- VMs `.61`–`.64` ligadas; campanha em `~/dds-e2-2026-12-21/`. `ws` = `993c269` (referência); `ws-dev` = `191aa95`
-  (limpo, sem `wip.patch`) nas quatro. Na `.62`: binários release em `target/rel/release/` (`b_t06_rel`, `191aa95`,
-  `NEEDED_ddsc=0`); ≈ 5,4 GB livres. Na `.63`: alvo `chk` e `bin/t05-antes/`, `bin/t05-depois/`.
+- VMs `.61`–`.64` ligadas; campanha em `~/dds-e2-2026-12-21/`. `ws` = `993c269` (referência); `ws-dev` = `b90e0dd`
+  (limpo, sem `wip.patch`) nas quatro. Na `.62`: binários release em `target/rel/release/` (`b_t07_rel`, `b90e0dd`,
+  `NEEDED_ddsc=0`); ≈ 5,3 GB livres. Na `.63`: alvo `chk` e `bin/t05-antes/`, `bin/t05-depois/`.
 - `studio-noded`: parado e **desabilitado** na `.61`, `.62` (unidade de sistema e de usuário) e `.64` (unidade de
   usuário), por decisão do autor. Reabilitar: `sudo systemctl enable --now studio-noded.service` e
   `XDG_RUNTIME_DIR=/run/user/1000 systemctl --user enable --now studio-noded.service`. **Nunca executar
@@ -67,15 +67,20 @@ VM_HOSTS=… VM_USER=… VM_PW=… python lan_coord.py run --vm 62 --label <rót
   `strength=10`) + `--e4-arrival serialized|open`, E5 com `finished_at_ns` terminal e `StreamTimingTracker` por
   tentativa. Vermelho `red_t06_1` (3/3 falhas) → verde `c06_chk3`/`c06_chk3_nodds` (0/0), `grn_t06_unit` (29/0),
   `c06_benchmarks_dds` (40/0), `c06_client_dds` (14/0) e `t06_ab` release na `.62` (`evidence/t06/`).
+- **T07 fechada** (§7): `b90e0dd` — 6 fases monotônicas separadas (`ClaimPhaseTimings`, `AGENT_CLAIM_PHASES_LOG=1`),
+  contagem bruta de inícios (`exec_starts_total`) antes de deduplicação, jitter controlado (`AGENT_CLAIM_JITTER_MS`).
+  Em `t07_ab` (`.62`, release, 33 execuções, 5 triplas alternadas `50/25/10 ms`): `non_delay` = 0,105–0,121 ms (99,8%
+  dos 51 ms é `confirm_delay`); com 3 agentes + jitter 15 ms, `10 ms` causou **321 duplicatas brutas** (e 1 em
+  `kill -9`). **Decisão: manter `50 ms` como default.** Evidência em `evidence/t07/`.
 - **Candidatos abertos:** no cliente, a admissão de terminais repetidos (T10); na lib, expor o status de ownership
   perdido do writer (`dds_get_ownership_lost_status`, P1-11) para o agente só republicar o terminal que perdeu a
   arbitragem; um strength entre o do cliente e o do agente para a expiração (§4.5).
 
 ## Próximos comandos
 
-1. **T07 (T-914-17):** separar as fases monotônicas do claim em `crates/agent/src/{claim,dds}.rs` (espera de slot,
-   escrita de `ASSIGNED`, espera deliberada, releitura, início da execução, inferência) + contador bruto de inícios de
-   execução por `(task_id, retry_count)` antes de qualquer deduplicação; rodar A/B em release na `.62` com
-   `AGENT_CONFIRM_DELAY_MS` em 50 / 25 / 10 ms (1 e 3 agentes, disputa, backlog, queda do dono, ≥ 5 pares alternados).
-2. **T08 → T09 → T10 → testes finais → matriz em release → relatório final** — nesta ordem, cada tarefa com
-   vermelho → verde e evidência sanitizada.
+1. **T08 (T-914-18):** validar QoS real do `llm-gateway` sobre DDS com provedor HTTP falso local (zero chamadas pagas),
+   varrendo rajadas de 10, 32, 64 e 128 requisições, leitor rápido vs atrasado e ingresso tardio (`TransientLocal`),
+   recriando entidades por política, medindo IDs recebidos, respostas, erros, memória e replay; propor menor
+   configuração sem perda silenciosa e fechar §8.
+2. **T09 → T10 → testes finais → matriz em release → relatório final** — nesta ordem, cada tarefa com evidência
+   sanitizada.

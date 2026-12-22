@@ -44,6 +44,8 @@ Regras que valem para todos:
 | `trace914.sh` | roda outro script da campanha com o rastreamento do CycloneDDS ligado (diagnóstico; o traço vai para `runs/<rótulo>/trace.log`): `trace914.sh <categorias\|-> <script> <args...>` |
 | `t05_914.sh` | T05 (`SharedWaitSet` em repouso): `build <antes\|depois>` compila sonda e `studio-noded` da árvore da campanha; `probe <variante> <vazio\|ocioso\|drenado\|backlog> <janela_ms>` e `studio <variante> <sem_dds\|dds_zero> <janelas> <segundos>` medem CPU (`/proc`, todas as threads), trocas de contexto (`/proc/<pid>/task/*/status`), primeira entrega e desligamento |
 | `t06_ab.sh` | T06 (instrumento em release): mede E2 (`per-worker`/`shared` × `status`/`stream`), E4 (`static`/`QoS_Critical` × `serialized`/`open`) e E5 na mesma VM, com CPU/RSS e contadores separados |
+| `t07_ab.sh` | T07 (`AGENT_CONFIRM_DELAY_MS` 50/25/10 ms em release): 5 triplas alternadas com 1 agente × 64 slots, 5 triplas com 3 agentes × 22 slots + jitter 15 ms, e 3 ensaios `kill -9` com orchestrator; analisa via `analyze_t07.py` |
+| `analyze_t07.py` | analisa logs `claim_phases` e JSONL do `t07_ab.sh`: medianas das 6 fases monotônicas, contagem bruta de duplicatas por `(task_id, retry_count)` e p50/p95/p99 |
 
 ## Como reproduzir a T01 (`REPORT.md` §1)
 

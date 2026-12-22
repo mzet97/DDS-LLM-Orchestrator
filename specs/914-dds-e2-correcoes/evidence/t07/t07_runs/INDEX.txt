@@ -1,0 +1,13 @@
+Execuções da fase 914 baixadas da VM (resumo; os arquivos de cada diretório são os originais da VM,
+com o diretório raiz da campanha trocado por <R> e os logs renomeados para *_log.txt, porque o repositório
+ignora *.log). Colunas: rótulo | VM | commit | estado da árvore
+(limpa = sem patch; +patch = sha256 do `git diff HEAD` aplicado) | início → fim (UTC) | resultado | rustc.
+Abaixo de cada execução vêm as linhas principais do log.
+
+c07_chk3_nodds | .? | 5d29604 | +patch 0c3139a3ac0c (381 linhas) | 2026-12-22T09:08:36.580Z → 2026-12-22T09:08:46.238Z | fmt_rc=0 clippy_rc=0 | rustc 1.95.0 (59807616e 2026-04-14)
+    FMT rc=0; CLIPPY rc=0; 10 s
+c07_chk4 | .? | 5d29604 | +patch 0c3139a3ac0c (381 linhas) | 2026-12-22T09:09:22.108Z → 2026-12-22T09:09:35.620Z | fmt_rc=0 clippy_rc=0 | rustc 1.95.0 (59807616e 2026-04-14)
+    FMT rc=0; CLIPPY rc=0; 13 s
+c07_claim_phases | .? | b90e0dd | limpa | 2026-12-22T09:10:49.000Z → 2026-12-22T09:11:04.786Z | TEST rc=0 | rustc 1.95.0 (59807616e 2026-04-14)
+    test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.24s
+    TEST rc=0 em 15 s

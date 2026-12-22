@@ -1,8 +1,8 @@
 # Relatório da fase 914 — correções e testes do DDS-LLM em Rust nas VMs
 
 **Estado:** em andamento. Seções fechadas até aqui: §1 (T01), §2 (T02: T-914-06, T-914-07, T-914-08, T-914-08b e
-T-914-08c), §3 (T04: T-914-09 e T-914-10), §4 (T03: T-914-11 e T-914-12), §5 (T05: T-914-13 e T-914-14) e §6 (T06:
-T-914-15 e T-914-16). Cada seção
+T-914-08c), §3 (T04: T-914-09 e T-914-10), §4 (T03: T-914-11 e T-914-12), §5 (T05: T-914-13 e T-914-14), §6 (T06:
+T-914-15 e T-914-16) e §7 (T07: T-914-17). Cada seção
 só entra com evidência rodada; previsão e resultado histórico são identificados como tal. Caminhos de evidência são relativos a esta
 pasta (`evidence/`); os logs e JSONL brutos ficam nas VMs, em `~/dds-e2-2026-12-21/runs/<rótulo>/`, identificados por
 soma SHA-256 no `SHA256SUMS.txt` de cada execução. Nas cópias versionadas, `<HOME>` substitui o diretório pessoal do
@@ -62,6 +62,14 @@ usuário da VM e `<LAN>` os endereços da rede local.
   `StreamTimingTracker` isolando a tentativa vencedora. Em release na `.62` (`t06_ab`, 64 workers, 12 s, 3 008/3 008 ok):
   `shared` reduz CPU do `dds-bench` em 80,8% (`14,10 s` → `2,71 s`) e RAM em 51,5%, com `read = 19 834 = 12 026 + 7 808`
   exato; `--e2-observe stream` mede o custo de saída completa (`7,52 s`, ainda 46,7% abaixo de `per-worker`).
+- **T07 — fases monotônicas do claim e decisão sobre `AGENT_CONFIRM_DELAY_MS`** (§7). A decomposição monotônica
+  (`b90e0dd`) comprova que **99,8%** dos 51 ms históricos de `t_agent_queue_ns` vêm da espera deliberada de 50 ms: o
+  overhead real local (`write_assigned` + `readback` + `exec_start`) tem mediana de **0,105–0,121 ms** (~110 µs). No
+  A/B em release na `.62` (`t07_ab`, 33 execuções, 5 triplas alternadas de `50/25/10 ms`), com 3 agentes e atraso
+  variável controlado de 15 ms (`AGENT_CLAIM_JITTER_MS=15`), **10 ms produziu 321 execuções duplicadas brutas** nas 5
+  rodadas (e 1 duplicata em `kill -9`), provando o precipício de segurança quando `confirm_delay ≤ skew`. Tanto `25 ms`
+  quanto `50 ms` tiveram 0 duplicatas sob 15 ms de jitter, mas `25 ms` fica sem margem sob picos de rede/GC em LAN
+  multi-host. **Decisão: manter `50 ms` como default**, preservando `AGENT_CONFIRM_DELAY_MS` configurável.
 - **Aberto a partir da T02:** a republicação do terminal recria chave de tarefa que já saiu do cache, e cada recriação
   custa uma varredura (§2.9). No agente a T03 fechou o caso (§4.3); no cliente as recriações continuam, só que menos
   (§4.5) — candidato a T10. A diferença de vazão no E2 de debug entre o diagnóstico e a correção de 08b (4 302 contra
@@ -985,3 +993,59 @@ Achados quantificados em `t06_ab`:
 - **Pumps internos do `DdsClientDds`:** mesmo em `--e2-observe status`, o `DdsClientDds` mantém os dois leitores
   internos (`Tasks` e `TaskOutput`) para suportar `submit()`/`submit_stream()`. Agora o volume drenado por ambos é
   contabilizado e exibido (`client_pumps`), mas eles continuam ativos no processo do `dds-bench`.
+
+## 7. T07 — latência de confirmação do claim
+
+### 7.1 Instrumentação monotônica (`b90e0dd`, T-914-17)
+
+Em `crates/agent/src/{claim,dds}.rs`:
+- `t_agent_queue_ns` passou a ser medido por relógio monotônico (`Instant::now()` antes do `write_task(ASSIGNED)` até a
+  publicação de `RUNNING`), eliminando exposição a ajustes de wall clock/NTP.
+- `ClaimPhaseTimings` separa explicitamente seis fases locais monotônicas: `slot_wait_ns` (fila até obter permit),
+  `write_assigned_ns`, `confirm_delay_ns` (espera deliberada `AGENT_CONFIRM_DELAY_MS`), `readback_ns` (+
+  `readback_polls`), `exec_start_ns` (confirmação → `RUNNING`) e `inference_ns`. Quando `AGENT_CLAIM_PHASES_LOG=1`
+  (opt-in, zero custo sem a variável), o agente emite `target: "claim_phases"` com a contagem bruta `exec_seq` por
+  `(task_id, retry_count)` **antes de qualquer deduplicação**.
+- `AGENT_CLAIM_JITTER_MS` (opt-in, default `0`) injeta atraso determinístico controlado (`0..=max_ms`) antes do write de
+  `ASSIGNED` para exercitar disputa assíncrona entre agentes.
+- Testes em `crates/agent/tests/claim_phases.rs` (`.63`, `c07_chk3_nodds`/`c07_chk4` 0/0, `c07_claim_phases` 3/3 em
+  2,24 s no domínio 223): 3 agentes disputando 18 tasks simultâneas com `CountingEngine` bruto: 18/18 inícios, 0
+  duplicatas.
+
+### 7.2 A/B em release (`t07_ab`, VM `.62`, `b90e0dd`, 33 execuções)
+
+Build `--release` (`b_t07_rel`, `difflinhas=0`, `NEEDED_ddsc=0`, domínio 231, processos novos por rodada;
+`evidence/t07/t07_ab/t07_ab/ANALISE_T07.txt`). Cinco triplas alternadas (`50/25/10`, `25/10/50`, `10/50/25`,
+`50/10/25`, `25/50/10`) em cada condição de carga (6 s medidos, 64 workers, `shared`, `MockEngine` 5×50 ms), mais
+queda abrupta do dono (`kill -9` no agente 1 com 3 agentes + orchestrator, 10 s medidos):
+
+| Grupo / Condição | Delay (ms) | Rodadas | OK med | p50 med (ms) | p99 med (ms) | Dupes brutas (total) | `conf_dly` p50 (ms) | `non_delay` p50 (ms) | `infer` p50 (ms) |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `a1` (1 agente × 64 slots) | 50 | 5 | 1 280 | 309,33 | 313,19 | **0** | 51,206 | **0,121** | 255,60 |
+| `a1` (1 agente × 64 slots) | 25 | 5 | 1 344 | 284,32 | 288,41 | **0** | 26,198 | **0,116** | 255,63 |
+| `a1` (1 agente × 64 slots) | 10 | 5 | 1 408 | 269,29 | 273,29 | **0** | 11,123 | **0,118** | 255,65 |
+| `a3` (3 × 22 slots + jitter 15 ms) | 50 | 5 | 1 107 | 346,28 | 376,97 | **0** | 51,054 | **0,109** | 255,29 |
+| `a3` (3 × 22 slots + jitter 15 ms) | 25 | 5 | 1 259 | 306,22 | 331,39 | **0** | 26,055 | **0,105** | 255,28 |
+| `a3` (3 × 22 slots + jitter 15 ms) | 10 | 5 | 1 311 | 292,77 | 318,83 | **321** | 11,088 | **0,107** | 255,30 |
+| `k9` (3 × 8 slots + orch + `kill -9`, jitter 10 ms) | 50 | 1 | 297 | 313,24 | 322,03 | **0** | 51,079 | **0,112** | 255,38 |
+| `k9` (3 × 8 slots + orch + `kill -9`, jitter 10 ms) | 25 | 1 | 265 | 288,68 | 11 113,92 | **0** | 26,078 | **0,108** | 255,39 |
+| `k9` (3 × 8 slots + orch + `kill -9`, jitter 10 ms) | 10 | 1 | 300 | 273,53 | 11 245,02 | **1** | 11,111 | **0,102** | 255,38 |
+
+Todas as 33 rodadas fecharam com `0` erros e `0` timeouts (incluindo duas rodadas `a1` com cauda alta preservadas sem
+exclusão: `a1_r1_d10` p99 3 607 ms e `a1_r2_d50` p99 2 167 ms). Os p99 de ~11 s em `k9_d25`/`k9_d10` correspondem às
+tasks recuperadas pelo reaper do orchestrator após o `kill -9` do dono e a expiração do lease DDSI de 10 s.
+
+### 7.3 Achados e decisão
+
+1. **Custo real do DDS no claim:** as fases locais fora da espera deliberada (`write_assigned` ~30–39 µs + `readback`
+   ~35–56 µs + `exec_start` ~22–28 µs) somam **0,105–0,121 ms** (~110 µs). A mediana histórica de 51 ms em
+   `t_agent_queue_ns` é 99,8% a espera deliberada de 50 ms.
+2. **Fronteira de segurança sob disputa assíncrona:** com atraso variável controlado de 15 ms entre 3 agentes (`a3`),
+   reduzir `AGENT_CONFIRM_DELAY_MS` para **10 ms** causou **321 execuções duplicadas brutas** (`71, 47, 74, 63, 66` nas
+   5 rodadas, ~4% das tentativas executadas por dois agentes antes de qualquer deduplicação) e **1 duplicata** em
+   `k9_d10` (jitter 10 ms). Quando a janela de confirmação fica menor ou igual à diferença de chegada entre dois claims
+   concorrentes, o primeiro agente confirma a si mesmo antes de o write do rival (com maior strength) chegar ao RHC.
+3. **Decisão:** **manter `AGENT_CONFIRM_DELAY_MS = 50 ms` como default.** Embora `25 ms` tenha zerado duplicatas sob
+   jitter local de 15 ms (reduzindo p50 em ~11,6% em `a3` e ~8,1% em `a1`), ele oferece margem estreita para picos de
+   rede/scheduler em LAN multi-host, onde o precipício comprovado em `10 ms` se manifestaria. O parâmetro permanece
+   configurável via variável de ambiente para cenários com skew estritamente limitado.
