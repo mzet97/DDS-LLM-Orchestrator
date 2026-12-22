@@ -899,6 +899,15 @@ impl TopicCaches {
             }
             return TaskUpsert::Accepted(Arc::clone(e.value()));
         }
+        self.upsert_task_new(task)
+    }
+
+    /// Caminho frio de [`Self::upsert_task`]: chave nova (uma vez por task) e
+    /// evicção sob pressão. Separado com `#[cold] #[inline(never)]` (T-914-20)
+    /// para manter o caminho quente (`get_mut`) compacto e estável sob LTO.
+    #[cold]
+    #[inline(never)]
+    fn upsert_task_new(&self, task: Task) -> TaskUpsert {
         // Só daqui em diante a chave é nova. Cap soft verificado ANTES do
         // entry(): `len()` trava todos os shards e não pode ser chamado
         // segurando o guard de um shard (deadlock) — o `get_mut` acima já
@@ -940,14 +949,15 @@ impl TopicCaches {
     /// cache saturado e a amostra NÃO está legível via `read_agent`
     /// (T-820-06: o chamador/stream não deve entregá-la).
     pub fn upsert_agent(&self, state: AgentState) -> (ArcAgentState, bool) {
+        if let Some(mut e) = self.agents.get_mut(&state.agent_id) {
+            if state.last_update_ns >= e.value().last_update_ns {
+                *e.value_mut() = Arc::new(state);
+            }
+            return (Arc::clone(e.value()), true);
+        }
         if !self.accepts_key(&self.agents, &state.agent_id) {
             return (self.reject(CacheKind::Agents, Arc::new(state)), false);
         }
-        // P2 (review 2026-12-18): antes, `and_modify` clonava o `AgentState`
-        // inteiro (com todas as Strings) a cada heartbeat mais recente. Com o
-        // `Entry` explícito o estado é MOVIDO para dentro do `Arc`, sem clone,
-        // e a atomicidade do `entry()` — que o `get_mut` + `or_insert` perdia —
-        // continua valendo.
         match self.agents.entry(state.agent_id.clone()) {
             Entry::Occupied(mut occupied) => {
                 if state.last_update_ns >= occupied.get().last_update_ns {
@@ -956,8 +966,6 @@ impl TopicCaches {
                 (Arc::clone(occupied.get()), true)
             }
             Entry::Vacant(vacant) => {
-                // `insert` devolve o `RefMut` do shard; o `Arc` é clonado por
-                // deref (o guard é solto no fim do braço).
                 let inserted = vacant.insert(Arc::new(state));
                 (Arc::clone(&inserted), true)
             }
@@ -1380,24 +1388,30 @@ impl TopicCaches {
     /// (T-820-06).
     pub fn upsert_system_metric(&self, metric: SystemMetric) -> (ArcSystemMetric, bool) {
         let key = format!("{}:{}", metric.metric_name, metric.component_id);
+        if let Some(mut cur) = self.system_metrics.get_mut(&key) {
+            if metric.timestamp_ns >= cur.value().timestamp_ns {
+                *cur.value_mut() = Arc::new(metric);
+            }
+            return (Arc::clone(cur.value()), true);
+        }
         if !self.accepts_key(&self.system_metrics, &key) {
             return (
                 self.reject(CacheKind::SystemMetrics, Arc::new(metric)),
                 false,
             );
         }
-        (
-            self.system_metrics
-                .entry(key)
-                .and_modify(|cur| {
-                    if metric.timestamp_ns >= cur.timestamp_ns {
-                        *cur = Arc::new(metric.clone());
-                    }
-                })
-                .or_insert_with(|| Arc::new(metric))
-                .clone(),
-            true,
-        )
+        match self.system_metrics.entry(key) {
+            Entry::Occupied(mut occupied) => {
+                if metric.timestamp_ns >= occupied.get().timestamp_ns {
+                    occupied.insert(Arc::new(metric));
+                }
+                (Arc::clone(occupied.get()), true)
+            }
+            Entry::Vacant(vacant) => {
+                let inserted = vacant.insert(Arc::new(metric));
+                (Arc::clone(&inserted), true)
+            }
+        }
     }
 
     pub fn read_system_metric(
@@ -1412,20 +1426,26 @@ impl TopicCaches {
     /// Upsert de status de servidor (last-write-wins por `server_id`).
     /// Retorna `(Arc, accepted)` — ver nota de admissão em [`TopicCaches::upsert_agent`].
     pub fn upsert_server_status(&self, status: ServerStatus) -> (ArcServerStatus, bool) {
+        if let Some(mut cur) = self.server_status.get_mut(&status.server_id) {
+            *cur.value_mut() = Arc::new(status);
+            return (Arc::clone(cur.value()), true);
+        }
         if !self.accepts_key(&self.server_status, &status.server_id) {
             return (
                 self.reject(CacheKind::ServerStatus, Arc::new(status)),
                 false,
             );
         }
-        (
-            self.server_status
-                .entry(status.server_id.clone())
-                .and_modify(|cur| *cur = Arc::new(status.clone()))
-                .or_insert_with(|| Arc::new(status))
-                .clone(),
-            true,
-        )
+        match self.server_status.entry(status.server_id.clone()) {
+            Entry::Occupied(mut occupied) => {
+                occupied.insert(Arc::new(status));
+                (Arc::clone(occupied.get()), true)
+            }
+            Entry::Vacant(vacant) => {
+                let inserted = vacant.insert(Arc::new(status));
+                (Arc::clone(&inserted), true)
+            }
+        }
     }
 
     pub fn read_server_status(&self, server_id: &str) -> Option<ArcServerStatus> {

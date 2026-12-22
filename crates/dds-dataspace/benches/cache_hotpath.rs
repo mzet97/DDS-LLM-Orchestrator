@@ -77,9 +77,34 @@ fn bench_upsert_and_read_task(c: &mut Criterion) {
     });
 }
 
+/// REQ-914-10 (T10): separa explicitamente 2 048 tarefas distintas (e 1 bloco
+/// por tarefa) de 2 048 blocos de um único ID (`stream_chunks/2048`).
+fn bench_distinct_tasks_2048(c: &mut Criterion) {
+    let ids: Vec<String> = (0..2048u32)
+        .map(|i| format!("distinct-task-{i:04}"))
+        .collect();
+    c.bench_function("topic_caches_2048_distinct_tasks_and_outputs", |b| {
+        b.iter(|| {
+            let caches = TopicCaches::new();
+            for id in &ids {
+                let res = caches.upsert_task(Task {
+                    task_id: id.clone(),
+                    status: 3,
+                    ..Task::default()
+                });
+                debug_assert!(res.is_accepted());
+                let (_, acc) = caches.push_output(make_chunk(id, 0, true));
+                debug_assert!(acc);
+            }
+            black_box(caches.task_cache_stats().tasks_len);
+        });
+    });
+}
+
 criterion_group!(
     benches,
     bench_push_output_stream,
-    bench_upsert_and_read_task
+    bench_upsert_and_read_task,
+    bench_distinct_tasks_2048
 );
 criterion_main!(benches);
