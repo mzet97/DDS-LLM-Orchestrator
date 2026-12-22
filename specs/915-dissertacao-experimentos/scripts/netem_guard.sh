@@ -62,10 +62,6 @@ case "$CMD" in
     ;;
   apply)
     clear_netem
-    # Cria prio root com 3 bandas:
-    # - band 1 (1:1): SSH (TCP sport/dport 22) -> nunca degradado
-    # - band 3 (1:3): UDP (RTPS/DDS) -> recebe netem
-    tc qdisc add dev "$IFACE" root handle 1: prio bands 3 priomap 1 2 2 2 1 2 0 0 1 1 1 1 1 1 1 1
     NETEM_ARGS=()
     if [[ "$DELAY_MS" != "0" ]]; then
       if [[ "$JITTER_MS" != "0" ]]; then
@@ -80,12 +76,17 @@ case "$CMD" in
     if [[ ${#NETEM_ARGS[@]} -eq 0 ]]; then
       NETEM_ARGS+=(delay 0ms)
     fi
-    tc qdisc add dev "$IFACE" parent 1:3 handle 30: netem "${NETEM_ARGS[@]}"
-    # Protege SSH (sport 22 e dport 22) na banda 1:1
-    tc filter add dev "$IFACE" protocol ip parent 1:0 prio 1 u32 match ip protocol 6 0xff match ip sport 22 0xffff flowid 1:1
-    tc filter add dev "$IFACE" protocol ip parent 1:0 prio 1 u32 match ip protocol 6 0xff match ip dport 22 0xffff flowid 1:1
-    # Direciona todo UDP (RTPS/DDS) para a banda 1:3 (netem)
-    tc filter add dev "$IFACE" protocol ip parent 1:0 prio 2 u32 match ip protocol 17 0xff flowid 1:3
+    if [[ "$IFACE" == "lo" ]]; then
+      # Loopback nunca carrega SSH externo: aplica netem diretamente sem prio/u32.
+      tc qdisc add dev lo root netem "${NETEM_ARGS[@]}"
+    else
+      # Interface de rede real: protege SSH (TCP 22) na banda 1:1 e degrada UDP na 1:3.
+      tc qdisc add dev "$IFACE" root handle 1: prio bands 3 priomap 1 2 2 2 1 2 0 0 1 1 1 1 1 1 1 1
+      tc qdisc add dev "$IFACE" parent 1:3 handle 30: netem "${NETEM_ARGS[@]}"
+      tc filter add dev "$IFACE" protocol ip parent 1:0 prio 1 u32 match ip protocol 6 0xff match ip sport 22 0xffff flowid 1:1
+      tc filter add dev "$IFACE" protocol ip parent 1:0 prio 1 u32 match ip protocol 6 0xff match ip dport 22 0xffff flowid 1:1
+      tc filter add dev "$IFACE" protocol ip parent 1:0 prio 2 u32 match ip protocol 17 0xff flowid 1:3
+    fi
 
     # Watchdog automatico de seguranca
     (

@@ -514,7 +514,7 @@ def run_exp12(
                 try:
                     t_probe = time.monotonic()
                     ready = False
-                    while time.monotonic() - t_probe < 5.0:
+                    while time.monotonic() - t_probe < 15.0:
                         try:
                             with urllib.request.urlopen(f"http://127.0.0.1:{port}/version", timeout=1) as resp:
                                 if resp.status == 200:
