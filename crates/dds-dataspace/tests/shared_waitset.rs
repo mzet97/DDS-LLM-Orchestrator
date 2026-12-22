@@ -209,9 +209,15 @@ async fn driver_sobrevive_a_registro_e_liberacao_concorrentes() {
 
     let restarts = ds.shared_waitset().driver_restarts();
     println!(
-        "[regressão] {hammer_rounds} rounds de 10 streams concorrentes; \
-         driver_restarts()={restarts} (>0 confirma que a corrida foi \
-         exercitada de verdade, não só teorizada)"
+        "[regressão] {hammer_rounds} rounds de 10 streams concorrentes; driver_restarts()={restarts}"
+    );
+    // T-914-14: com o próprio WaitSet anexado a si mesmo, o waitset nunca
+    // fica sem entidades — a corrida que devolvia `PRECONDITION_NOT_MET` (ou
+    // um retorno imediato) não tem mais onde acontecer, e o driver não
+    // recupera de nada.
+    assert_eq!(
+        restarts, 0,
+        "o driver se recuperou de {restarts} erros de wait_async: o waitset ficou sem entidades"
     );
 
     // A prova real: depois da martelada, o mecanismo de notificação ainda
@@ -316,6 +322,98 @@ async fn stream_ociosa_nao_faz_o_driver_girar() {
     assert_eq!(wakeups, 0, "driver acordou sem nenhum dado publicado");
 
     drop(hold);
+    ds.shutdown().await.unwrap();
+}
+
+/// T-914-13: sem NENHUM stream registrado, o waitset fica com zero entidades e
+/// `dds_waitset_wait` não espera (`dds_waitset.c`: "Only wait/keep waiting when
+/// we have something to observe"). O driver entra em regime quente e gira a
+/// ~440 wakeups/s parado (em debug) — o CPU ocioso de todo processo que só faz
+/// presença (o `studio-node`: 9% de um núcleo na medição de 2026-12-20, 11,7%
+/// na instância de teste desta fase). Com o próprio WaitSet anexado a si mesmo
+/// (cookie reservado, gatilho inativo), a espera bloqueia e o processo parado
+/// não acorda.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn sem_nenhum_stream_o_driver_nao_gira() {
+    const DOMAIN_EMPTY: u32 = 209;
+    let ds = DataSpace::new(DOMAIN_EMPTY, DataSpace::STRENGTH_ORCHESTRATOR).unwrap();
+    assert_eq!(ds.shared_waitset().registration_count(), 0);
+
+    let wakeups0 = ds.shared_waitset().driver_wakeups();
+    let pauses0 = ds.shared_waitset().driver_hot_pauses();
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let wakeups = ds.shared_waitset().driver_wakeups() - wakeups0;
+    let pauses = ds.shared_waitset().driver_hot_pauses() - pauses0;
+    assert_eq!(
+        wakeups, 0,
+        "driver girou sem nenhuma entidade anexada: {wakeups} wakeups em 500 ms ({pauses} pausas)"
+    );
+
+    ds.shutdown().await.unwrap();
+}
+
+/// T-914-13: depois da ociosidade, um registro novo recebe a primeira amostra
+/// sem atraso, e a remoção do último reader devolve o driver à ociosidade.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn registro_apos_ociosidade_entrega_e_remocao_volta_a_ociosidade() {
+    const DOMAIN_LATE: u32 = 208;
+    let ds = DataSpace::new(DOMAIN_LATE, DataSpace::STRENGTH_ORCHESTRATOR).unwrap();
+    tokio::time::sleep(Duration::from_millis(500)).await; // ocioso, sem stream
+
+    let mut stream = Box::pin(ds.stream_tasks());
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let started = Instant::now();
+    ds.write_task_sync(&make_task("tarde-1"))
+        .expect("write_task_sync");
+    let first = tokio::time::timeout(Duration::from_secs(5), stream.next())
+        .await
+        .expect("primeira amostra em 5 s")
+        .expect("stream não terminou");
+    assert_eq!(first.task_id, "tarde-1");
+    assert!(
+        started.elapsed() < Duration::from_millis(500),
+        "primeira amostra depois da ociosidade levou {:?}",
+        started.elapsed()
+    );
+
+    drop(stream);
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(ds.shared_waitset().registration_count(), 0);
+    let wakeups0 = ds.shared_waitset().driver_wakeups();
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(
+        ds.shared_waitset().driver_wakeups() - wakeups0,
+        0,
+        "driver voltou a girar depois da remoção do último reader"
+    );
+
+    ds.shutdown().await.unwrap();
+}
+
+/// T-914-13: mais registros disparados do que o buffer de resultados do wait
+/// (64 em `wait_async`): os que sobram continuam disparados (a condição é
+/// level-triggered) e vêm na volta seguinte. 70 streams recebem a mesma
+/// amostra.
+#[tokio::test(flavor = "multi_thread", worker_threads = 8)]
+async fn rajada_acima_de_64_registros_entrega_a_todos() {
+    const DOMAIN_BURST: u32 = 207;
+    const STREAMS: usize = 70;
+    let ds = DataSpace::new(DOMAIN_BURST, DataSpace::STRENGTH_ORCHESTRATOR).unwrap();
+    let mut streams: Vec<_> = (0..STREAMS).map(|_| Box::pin(ds.stream_tasks())).collect();
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(ds.shared_waitset().registration_count(), STREAMS);
+
+    ds.write_task_sync(&make_task("rajada-64"))
+        .expect("write_task_sync");
+    for (i, s) in streams.iter_mut().enumerate() {
+        let t = tokio::time::timeout(Duration::from_secs(10), s.next())
+            .await
+            .unwrap_or_else(|_| panic!("stream {i} não recebeu em 10 s"))
+            .expect("stream não terminou");
+        assert_eq!(t.task_id, "rajada-64");
+    }
+
+    drop(streams);
     ds.shutdown().await.unwrap();
 }
 

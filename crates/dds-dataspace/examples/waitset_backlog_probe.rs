@@ -6,20 +6,24 @@
 //! `wait_async` volta imediatamente e o driver gira — um `spawn_blocking` por
 //! volta — mesmo que o consumidor daquele reader esteja apenas processando.
 //!
-//! Mede os wakeups/s do driver em três regimes:
+//! Mede os wakeups/s do driver em quatro regimes:
 //! - `ocioso`: uma stream de `Tasks` registrada e nunca sondada, **nada
 //!   publicado** — deveria dar 0 wakeups (é o que revelou a causa real: um
 //!   reader anexado cru fica "disparado" pelo status `SUBSCRIPTION_MATCHED`
 //!   enquanto houver um writer na malha);
+//! - `vazio`: nenhuma stream — o caso do `studio-node`, que só faz presença
+//!   (T-914-13): com zero entidades o wait não espera e o driver gira;
 //! - `drenado`: uma stream de `Tasks` consumida continuamente, 200 tasks
 //!   publicadas ao longo da janela (o regime saudável);
 //! - `backlog`: a stream nunca sondada com 50 tasks não lidas (o consumidor
 //!   ficou atrás).
 //!
 //! O tempo de CPU do processo é medido fora daqui (quem lança a sonda).
+//! Depois da janela a sonda publica uma task, mede a latência até a primeira
+//! entrega numa stream nova e o tempo de desligamento (T-914-13).
 //!
 //! Rode com:
-//! `CYCLONEDDS_STATIC=1 cargo run -p dds-dataspace --features dds --example waitset_backlog_probe -- [domínio] [janela_ms] [ocioso|drenado|backlog]`
+//! `CYCLONEDDS_STATIC=1 cargo run -p dds-dataspace --features dds --example waitset_backlog_probe -- [domínio] [janela_ms] [vazio|ocioso|drenado|backlog]`
 use dds_contract::generated::dds_llm_orchestrator::Task;
 use dds_dataspace::api::DataSpaceApi;
 use dds_dataspace::DataSpace;
@@ -81,6 +85,7 @@ async fn main() -> anyhow::Result<()> {
     let window = Duration::from_millis(window_ms);
     let backlog = mode == "backlog";
     let idle = mode == "ocioso";
+    let empty = mode == "vazio";
 
     let ds = Arc::new(DataSpace::new(domain, DataSpace::STRENGTH_ORCHESTRATOR)?);
 
@@ -90,7 +95,7 @@ async fn main() -> anyhow::Result<()> {
     } else {
         None
     };
-    let drain = if backlog || idle {
+    let drain = if backlog || idle || empty {
         None
     } else {
         // Consumidor saudável: drena a stream continuamente em task própria.
@@ -123,12 +128,14 @@ async fn main() -> anyhow::Result<()> {
     }
 
     let wakeups0 = ds.shared_waitset().driver_wakeups();
+    let pauses0 = ds.shared_waitset().driver_hot_pauses();
     let restarts0 = ds.shared_waitset().driver_restarts();
+    let registros = ds.shared_waitset().registration_count();
     // Marcadores para quem mede o tempo de CPU do processo por fora.
     eprintln!("WINDOW_START");
     let started = std::time::Instant::now();
 
-    if !backlog && !idle {
+    if !backlog && !idle && !empty {
         // 200 tasks espalhadas pela janela, no MESMO processo do driver
         // medido: é o waitset deste DataSpace que recebe as amostras.
         for i in 0..200 {
@@ -143,16 +150,44 @@ async fn main() -> anyhow::Result<()> {
     let elapsed = started.elapsed().as_secs_f64();
     let wakeups = ds.shared_waitset().driver_wakeups() - wakeups0;
     let restarts = ds.shared_waitset().driver_restarts() - restarts0;
+    let pauses = ds.shared_waitset().driver_hot_pauses() - pauses0;
     if let Some(drain) = drain {
         drain.abort();
     }
+    drop(_hold);
+
+    // Primeira entrega depois do repouso: uma stream nova, o settle do match
+    // e uma task publicada. Loop até a task certa — se o tópico for
+    // transient-local, a stream nova pode receber as amostras anteriores.
+    let mut stream = Box::pin(ds.stream_tasks());
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let t0 = std::time::Instant::now();
+    ds.write_task_sync(&make_task("pos-repouso"))?;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    let mut primeira_us = None;
+    while tokio::time::Instant::now() < deadline {
+        match tokio::time::timeout_at(deadline, stream.next()).await {
+            Ok(Some(t)) if t.task_id == "pos-repouso" => {
+                primeira_us = Some(t0.elapsed().as_micros() as u64);
+                break;
+            }
+            Ok(Some(_)) => {}
+            _ => break,
+        }
+    }
+    drop(stream);
+
+    // O método inerente consome `self`; pelo trait dá para desligar via `Arc`.
+    let t1 = std::time::Instant::now();
+    DataSpaceApi::shutdown(&*ds).await?;
+    let desligamento_us = t1.elapsed().as_micros() as u64;
 
     println!(
         "[waitset_backlog_probe] modo={mode} dominio={domain} janela_ms={window_ms} \
-         wakeups={wakeups} wakeups_por_s={:.0} restarts={restarts}",
-        wakeups as f64 / elapsed
+         wakeups={wakeups} wakeups_por_s={:.0} pausas_quentes={pauses} restarts={restarts} \
+         registros={registros} primeira_entrega_us={} desligamento_us={desligamento_us}",
+        wakeups as f64 / elapsed,
+        primeira_us.map_or("sem_entrega".to_string(), |us| us.to_string())
     );
-    // O método inerente consome `self`; pelo trait dá para desligar via `Arc`.
-    DataSpaceApi::shutdown(&*ds).await?;
     Ok(())
 }

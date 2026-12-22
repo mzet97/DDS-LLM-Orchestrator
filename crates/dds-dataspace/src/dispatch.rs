@@ -51,6 +51,10 @@ const HOT_PAUSE_MAX: Duration = Duration::from_millis(1);
 /// Quantas vezes a pausa cresce antes de bater no teto (1 ms / 250 µs).
 const HOT_PAUSE_MAX_STEPS: u32 = (HOT_PAUSE_MAX.as_micros() / HOT_PAUSE_STEP.as_micros()) as u32;
 
+/// Cookie do próprio WaitSet, anexado a si mesmo (T-914-14). Fora da faixa dos
+/// leitores, que começa em 1.
+const SELF_COOKIE: i64 = 0;
+
 /// WaitSet único por `DataSpace`, compartilhado por todos os `stream_*()`.
 ///
 /// A notificação é *level-triggered* em amostra não lida: a condição de
@@ -92,6 +96,17 @@ impl SharedWaitSet {
     /// blocking-pool ocupada por ciclo de `wait_async`, não por stream).
     pub fn new(participant: &DomainParticipant) -> DdsResult<Arc<Self>> {
         let waitset = Arc::new(WaitSet::new(participant)?);
+        // T-914-14: o próprio WaitSet, anexado a si mesmo, é a entidade
+        // permanente. `dds_waitset_wait` não espera com zero entidades
+        // (`dds_waitset.c`: "Only wait/keep waiting when we have something to
+        // observe and there aren't any triggers yet") — devolve na hora, e o
+        // driver entrava em regime quente parado: ~440 wakeups/s (em debug) em
+        // todo processo sem nenhuma `stream_*` aberta (o `studio-node`, que só
+        // faz presença) e nas janelas entre a saída do último registro e a
+        // entrada do próximo. O gatilho do WaitSet é level-triggered e só é
+        // armado no encerramento (`set_trigger(true)` no `Drop`); até lá ele
+        // nunca aparece entre os cookies, e o driver bloqueia de verdade.
+        waitset.attach(waitset.entity(), SELF_COOKIE)?;
         let notifiers: Arc<DashMap<i64, Arc<Notify>>> = Arc::new(DashMap::new());
         let driver_restarts = Arc::new(AtomicU64::new(0));
         let driver_wakeups = Arc::new(AtomicU64::new(0));
@@ -106,19 +121,23 @@ impl SharedWaitSet {
             // Um `Err` de `wait_async` NÃO implica shutdown intencional: se o
             // WaitSet foi realmente deletado (`Drop for SharedWaitSet`), o
             // `abort()` já teria cancelado esta future no próximo ponto de
-            // suspensão, sem chance de cair neste `match`. Na prática, o `Err`
-            // mais provável aqui é `PRECONDITION_NOT_MET` do CycloneDDS quando
-            // o waitset fica momentaneamente com ZERO entidades anexadas —
-            // uma corrida real sob carga: todos os `Registration`s ativos
-            // podem ser dropados no mesmo instante em que um novo `register()`
-            // ainda não anexou o seu. Antes, esse `Err` matava o driver
-            // silenciosamente para sempre (só `debug!`), o que parava TODO o
-            // fan-out de notificação do processo — o sintoma observado era
-            // caches (`stream_tasks`/`stream_task_outputs`) que "às vezes
-            // param de atualizar" e o endpoint `/sync` "travando"
-            // intermitentemente sob carga concorrente. Agora: nunca desiste
-            // sozinho, só espera um pouco (backoff) e tenta de novo — a única
-            // forma de parar esta task é `abort()` externo, em `Drop`.
+            // suspensão, sem chance de cair neste `match`. Antes da T-914-14
+            // o `Err` mais provável era `PRECONDITION_NOT_MET` do CycloneDDS
+            // quando o waitset ficava momentaneamente com ZERO entidades
+            // anexadas — uma corrida real sob carga: todos os
+            // `Registration`s ativos podiam ser dropados no mesmo instante em
+            // que um novo `register()` ainda não anexava o seu. Antes, esse
+            // `Err` matava o driver silenciosamente para sempre (só
+            // `debug!`), o que parava TODO o fan-out de notificação do
+            // processo — o sintoma observado era caches
+            // (`stream_tasks`/`stream_task_outputs`) que "às vezes param de
+            // atualizar" e o endpoint `/sync` "travando"
+            // intermitentemente sob carga concorrente. Com o próprio WaitSet
+            // anexado a si mesmo (T-914-14) essa corrida não tem mais onde
+            // acontecer; a recuperação fica como rede de segurança: nunca
+            // desiste sozinho, só espera um pouco (backoff) e tenta de novo
+            // — a única forma de parar esta task é `abort()` externo, em
+            // `Drop`. `driver_restarts()` deve ficar em 0.
             let base_backoff = Duration::from_millis(5);
             let max_backoff = Duration::from_millis(500);
             let mut backoff = base_backoff;
@@ -130,6 +149,12 @@ impl SharedWaitSet {
                         backoff = base_backoff; // reseta após qualquer sucesso
                         driver_wakeups_task.fetch_add(1, Ordering::Relaxed);
                         for cookie in cookies {
+                            // O cookie do próprio WaitSet (T-914-14) não tem
+                            // registro: só aparece com o gatilho armado, no
+                            // encerramento.
+                            if cookie == SELF_COOKIE {
+                                continue;
+                            }
                             if let Some(n) = driver_notifiers.get(&cookie) {
                                 n.notify_one();
                             }
