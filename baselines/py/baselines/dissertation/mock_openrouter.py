@@ -162,10 +162,15 @@ def make_handler(state: MockOpenRouterState):
     return Handler
 
 
+class _HighBacklogHTTPServer(ThreadingHTTPServer):
+    request_queue_size = 512
+    allow_reuse_address = True
+
+
 class MockOpenRouterServer:
     def __init__(self, state: MockOpenRouterState | None = None) -> None:
         self.state = state or MockOpenRouterState()
-        self._srv = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(self.state))
+        self._srv = _HighBacklogHTTPServer(("127.0.0.1", 0), make_handler(self.state))
         self.port = self._srv.server_address[1]
         self.base_url = f"http://127.0.0.1:{self.port}/v1"
         self._thread = threading.Thread(target=self._srv.serve_forever, daemon=True)
