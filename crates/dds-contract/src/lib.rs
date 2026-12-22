@@ -195,7 +195,7 @@ pub mod generated {
     /// código nosso para reformatar.
     pub mod llm {
         #![allow(unused_imports, dead_code, non_camel_case_types, non_snake_case)]
-        #![allow(clippy::empty_line_after_outer_attr, clippy::redundant_closure)]
+        #![allow(clippy::empty_line_after_outer_attr)]
         include!(concat!(env!("OUT_DIR"), "/OrchestratorDDS.rs"));
     }
 
@@ -203,7 +203,7 @@ pub mod generated {
     /// sobre código gerado no módulo `llm` acima.
     pub mod v4 {
         #![allow(unused_imports, dead_code, non_camel_case_types, non_snake_case)]
-        #![allow(clippy::empty_line_after_outer_attr, clippy::redundant_closure)]
+        #![allow(clippy::empty_line_after_outer_attr)]
         include!(concat!(env!("OUT_DIR"), "/OrchestratorV4.rs"));
     }
 
@@ -220,7 +220,7 @@ pub mod generated {
 #[cfg(feature = "dds")]
 pub mod workflow {
     #![allow(unused_imports, dead_code, non_camel_case_types, non_snake_case)]
-    #![allow(clippy::empty_line_after_outer_attr, clippy::redundant_closure)]
+    #![allow(clippy::empty_line_after_outer_attr)]
 
     include!(concat!(env!("OUT_DIR"), "/WorkflowPlanning.rs"));
 }
@@ -244,7 +244,7 @@ pub mod workflow {
 #[cfg(feature = "dds")]
 pub mod workflow_v2 {
     #![allow(unused_imports, dead_code, non_camel_case_types, non_snake_case)]
-    #![allow(clippy::empty_line_after_outer_attr, clippy::redundant_closure)]
+    #![allow(clippy::empty_line_after_outer_attr)]
 
     include!(concat!(env!("OUT_DIR"), "/WorkflowPlanningV2.rs"));
 }
@@ -263,7 +263,7 @@ pub mod workflow_v2 {
 #[cfg(feature = "dds")]
 pub mod workflow_v3 {
     #![allow(unused_imports, dead_code, non_camel_case_types, non_snake_case)]
-    #![allow(clippy::empty_line_after_outer_attr, clippy::redundant_closure)]
+    #![allow(clippy::empty_line_after_outer_attr)]
 
     include!(concat!(env!("OUT_DIR"), "/WorkflowPlanningV3.rs"));
 }
@@ -281,7 +281,7 @@ pub mod workflow_v3 {
 #[cfg(feature = "dds")]
 pub mod cloud_inference {
     #![allow(unused_imports, dead_code, non_camel_case_types, non_snake_case)]
-    #![allow(clippy::empty_line_after_outer_attr, clippy::redundant_closure)]
+    #![allow(clippy::empty_line_after_outer_attr)]
 
     include!(concat!(env!("OUT_DIR"), "/CloudInferenceV2.rs"));
 }

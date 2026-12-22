@@ -698,9 +698,12 @@ impl DataSpace {
             return Ok(None);
         }
 
-        let samples = self.tasks_reader.read_instance(handle).map_err(err)?;
-        let samples = samples.to_vec().map_err(err)?;
-        Ok(samples.into_iter().rev().map(|sample| sample.data).next())
+        // P1-7 (review de 2026-12-18): converte só a última amostra do loan.
+        // `read_instance` devolve o histórico inteiro da instância (KeepLast 50)
+        // a cada chamada, e `to_vec()` convertia tudo -- cada amostra com as
+        // suas strings -- para devolver uma.
+        let loan = self.tasks_reader.read_instance(handle).map_err(err)?;
+        last_of(loan)
     }
 
     pub fn read_tool_call_mesh(
@@ -715,9 +718,9 @@ impl DataSpace {
         if handle == 0 {
             return Ok(None);
         }
-        let samples = self.tool_call_reader.read_instance(handle).map_err(err)?;
-        let samples = samples.to_vec().map_err(err)?;
-        Ok(samples.into_iter().rev().map(|sample| sample.data).next())
+        // P1-7: o mesmo de `read_task_mesh` -- só a última amostra é convertida.
+        let loan = self.tool_call_reader.read_instance(handle).map_err(err)?;
+        last_of(loan)
     }
 
     /// Aplica os knobs online do decisor de QoS no writer de `Tasks` (REQ-405).
@@ -852,6 +855,20 @@ impl DataSpace {
 #[cfg(feature = "dds")]
 fn err(e: cyclonedds::DdsError) -> api::DataSpaceError {
     api::DataSpaceError::Dds(e.to_string())
+}
+
+/// A última amostra com dados de um empréstimo do reader, já convertida -- e só
+/// ela é convertida (P1-7, review de 2026-12-18). É a mesma amostra que
+/// `loan.to_vec().into_iter().rev().next()` devolvia: `Loan::last` pula o que
+/// não traz dados, como `Loan::iter` pula.
+#[cfg(feature = "dds")]
+fn last_of<T: cyclonedds::DdsType>(
+    loan: cyclonedds::Loan<'_, T>,
+) -> Result<Option<T>, api::DataSpaceError> {
+    loan.last()
+        .map(|sample| sample.map(|sample| sample.data))
+        .transpose()
+        .map_err(err)
 }
 
 // ── Streams por evento (T-304, REQ-302/303) ────────────────────────────────

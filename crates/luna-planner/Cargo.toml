@@ -7,11 +7,11 @@ license.workspace = true
 description = "Planejador de fronteira (Frontier DAG): parser de tags, WorkflowRequest, gate de politica, projecoes DDS v1/v2 e compilador de plano."
 
 [dependencies]
-dds-contract = { version = "=0.1.0", path = "../dds-contract" }
-frontier-openai = { version = "=0.1.0", path = "../frontier-openai", optional = true }
-openrouter = { version = "=0.1.0", path = "../openrouter" }
+dds-contract = { version = "=0.2.0", path = "../dds-contract" }
+frontier-openai = { version = "=0.2.0", path = "../frontier-openai", optional = true }
+openrouter = { version = "=0.2.0", path = "../openrouter" }
 async-trait = "0.1"
-workflow-engine = { version = "=0.1.0", path = "../workflow-engine" }
+workflow-engine = { version = "=0.2.0", path = "../workflow-engine" }
 serde = { workspace = true }
 serde_json = { workspace = true }
 sha2 = "0.10"

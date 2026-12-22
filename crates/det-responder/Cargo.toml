@@ -8,9 +8,9 @@ description = "Respondedor determinístico de benchmark: consome LLM.InferenceRe
 
 [dependencies]
 cyclonedds = { workspace = true }
-dds-contract = { version = "=0.1.0", path = "../dds-contract", features = ["dds"] }
-dds-dataspace = { version = "=0.1.0", path = "../dds-dataspace", features = ["dds"] }
-orch-common = { version = "=0.1.0", path = "../orch-common" }
+dds-contract = { version = "=0.2.0", path = "../dds-contract", features = ["dds"] }
+dds-dataspace = { version = "=0.2.0", path = "../dds-dataspace", features = ["dds"] }
+orch-common = { version = "=0.2.0", path = "../orch-common" }
 tokio = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

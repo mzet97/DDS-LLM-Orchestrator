@@ -35,16 +35,16 @@ members = [
 ]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 rust-version = "1.89"
 authors = ["Matheus Zeitune <matheus.zeitune.developer@gmail.com>"]
 license = "MIT"
 
 [workspace.dependencies]
-cyclonedds = { version = "=3.1.2" }
-cyclonedds-rust-sys = { version = "=1.2.2" }
-cyclonedds-build = { version = "=3.1.2" }
+cyclonedds = { version = "=3.2.0" }
+cyclonedds-rust-sys = { version = "=1.2.3" }
+cyclonedds-build = { version = "=3.2.0" }
 # T-890-05: persistência relacional do journal do nó (bundled = sqlite3 C
 # embutido, sem depender do sqlite do sistema — requer CC p/ cross musl).
 rusqlite = { version = "0.41", features = ["bundled"] }

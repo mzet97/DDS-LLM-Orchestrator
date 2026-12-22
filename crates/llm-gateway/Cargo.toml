@@ -7,11 +7,11 @@ license.workspace = true
 description = "Cloud Inference Plane Gateway: media requisições LLM sobre DDS para provedores cloud (OpenRouter) com governança fail-closed, rate-limit, circuit breaker e ledger."
 
 [dependencies]
-dds-dataspace = { version = "=0.1.0", path = "../dds-dataspace" }
-dds-contract = { version = "=0.1.0", path = "../dds-contract" }
-orch-common = { version = "=0.1.0", path = "../orch-common" }
-openrouter = { version = "=0.1.0", path = "../openrouter" }
-policy-engine = { version = "=0.1.0", path = "../policy-engine" }
+dds-dataspace = { version = "=0.2.0", path = "../dds-dataspace" }
+dds-contract = { version = "=0.2.0", path = "../dds-contract" }
+orch-common = { version = "=0.2.0", path = "../orch-common" }
+openrouter = { version = "=0.2.0", path = "../openrouter" }
+policy-engine = { version = "=0.2.0", path = "../policy-engine" }
 cyclonedds = { workspace = true, optional = true }
 tokio = { workspace = true }
 tracing = { workspace = true }

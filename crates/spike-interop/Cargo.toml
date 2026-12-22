@@ -8,8 +8,8 @@ description = "Spike de interoperabilidade Rust↔Python↔C++ via DDS (Fase 0b)
 
 [dependencies]
 cyclonedds = { workspace = true, optional = true }
-dds-contract = { version = "=0.1.0", path = "../dds-contract" }
-dds-dataspace = { version = "=0.1.0", path = "../dds-dataspace" }
+dds-contract = { version = "=0.2.0", path = "../dds-contract" }
+dds-dataspace = { version = "=0.2.0", path = "../dds-dataspace" }
 futures = { workspace = true }
 tokio = { workspace = true }
 serde = { workspace = true }
