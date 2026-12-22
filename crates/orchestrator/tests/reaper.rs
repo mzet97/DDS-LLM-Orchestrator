@@ -269,3 +269,179 @@ async fn t403b_agente_morto_nao_republica_violacao_a_cada_ciclo() {
          não {count} — reaper voltou a republicar a cada ciclo (regressão do fix de last_seen)"
     );
 }
+
+/// T-914-11: PENDING sem dono com prazo vencido recebe FAILED(DEADLINE_EXCEEDED)
+/// visível ao cliente; `deadline_ns == 0` continua isento. Antes o orquestrador
+/// só publicava `QoS.Violation("requested_deadline_missed")` e a task ficava
+/// PENDING para sempre — o cliente esperava até o próprio timeout.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn t914_pending_com_deadline_vencido_expira_com_causa_visivel() {
+    const DOMAIN_D: u32 = 232; // maior domínio válido; próprio deste teste
+    let orch = Arc::new(
+        OrchestratorDds::new(DOMAIN_D, Arc::new(qos_nfcm::Nfcm::qos_default()), None).unwrap(),
+    );
+    let _feeders = orch.spawn_cache_feeders();
+    let _mon = orch.spawn_registry_monitor(Duration::from_secs(2), Duration::from_millis(300));
+
+    // O cliente publica as duas tasks e é quem espera o terminal.
+    let client = DataSpace::new(DOMAIN_D, DataSpace::STRENGTH_CLIENT).unwrap();
+    let mut vencida = make_task("t914-expira", "", 0);
+    vencida.created_at_ns = now_ns() - 2_000_000_000;
+    vencida.deadline_ns = now_ns() - 1_000_000_000;
+    client.write_task(vencida).await.unwrap();
+    let mut isenta = make_task("t914-isenta", "", 0);
+    isenta.deadline_ns = 0;
+    client.write_task(isenta).await.unwrap();
+
+    let mut stream = Box::pin(client.stream_tasks());
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
+    let mut terminal = None;
+    while terminal.is_none() && tokio::time::Instant::now() < deadline {
+        match tokio::time::timeout(Duration::from_secs(2), stream.next()).await {
+            Ok(Some(t)) if t.task_id == "t914-expira" && t.status == 4 => {
+                terminal = Some((*t).clone())
+            }
+            _ => continue,
+        }
+    }
+    let t = terminal.expect("PENDING vencido não chegou a FAILED em 20 s");
+    assert_eq!(t.finish_reason, "DEADLINE_EXCEEDED");
+    assert!(t.completed_at_ns > 0, "terminal sem instante de conclusão");
+
+    let isenta = client
+        .read_task("t914-isenta")
+        .await
+        .unwrap()
+        .expect("task isenta continua no mesh");
+    assert_eq!(isenta.status, 0, "deadline_ns == 0 não expira");
+}
+
+/// T-914-12: a nova tentativa foi tomada pelo MESMO agente que o reaper
+/// considerou morto (o writer dele nunca deixou de existir — por isso a
+/// reatribuição não ganhou a arbitragem). O republisher tem que tirar a
+/// entrada sem publicar terminal por cima: antes, aos 60 s, saía
+/// FAILED(REASSIGN_NOT_VISIBLE) com ownership e matava a tentativa viva.
+///
+/// O agente que voltou mantém o heartbeat. A observação cobre as duas
+/// entradas que o reaper cria: a da reatribuição por agente morto (que vira
+/// `Taken`) e a da reatribuição por progresso estagnado, 60 s depois do
+/// RUNNING (que estoura o TTL com o dono vivo — o terminal não pode sair).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn t914_tentativa_tomada_nao_vira_terminal() {
+    const DOMAIN_E: u32 = 231;
+    const TASK: &str = "t914-tomada";
+    let orch = Arc::new(
+        OrchestratorDds::new(DOMAIN_E, Arc::new(qos_nfcm::Nfcm::qos_default()), None).unwrap(),
+    );
+    let _feeders = orch.spawn_cache_feeders();
+    let _mon = orch.spawn_registry_monitor(Duration::from_millis(500), Duration::from_millis(200));
+
+    let agent = Arc::new(DataSpace::new(DOMAIN_E, DataSpace::STRENGTH_AGENT).unwrap());
+    agent
+        .write_agent_state(make_agent("agent-t914"))
+        .await
+        .unwrap();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    agent
+        .write_task(make_task(TASK, "agent-t914", 1))
+        .await
+        .unwrap();
+
+    // Heartbeat para: depois de `stale_after` (500 ms) o reaper considera o
+    // agente morto e reatribui (PENDING, retry 1) em strength 10 — descartado
+    // pelo RHC, porque o writer do agente (strength 100) continua vivo. A
+    // entrada fica no republisher.
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+
+    // O agente reaparece e mantém o heartbeat: claim da NOVA tentativa (retry
+    // 1), que o RHC aceita por ser o mesmo writer, e depois RUNNING.
+    let hb_agent = Arc::clone(&agent);
+    let heartbeat = tokio::spawn(async move {
+        loop {
+            let _ = hb_agent.write_agent_state(make_agent("agent-t914")).await;
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    });
+    let mut claimed = make_task(TASK, "agent-t914", 1);
+    claimed.retry_count = 1;
+    claimed.assigned_at_ns = now_ns();
+    agent.write_task(claimed).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let mut running = make_task(TASK, "agent-t914", 2);
+    running.retry_count = 1;
+    running.started_at_ns = now_ns();
+    agent.write_task(running).await.unwrap();
+
+    // Observa 124 s: o TTL da primeira entrada estoura aos ~60 s; a segunda
+    // (progresso estagnado aos 60 s de RUNNING) estoura aos ~120 s.
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(124);
+    let mut terminal = None;
+    while tokio::time::Instant::now() < deadline && terminal.is_none() {
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        if let Ok(Some(t)) = orch.dataspace().read_task_mesh(TASK) {
+            if t.status == 3 || t.status == 4 {
+                terminal = Some(t);
+            }
+        }
+    }
+    heartbeat.abort();
+
+    assert!(
+        terminal.is_none(),
+        "tentativa tomada não pode virar terminal: {:?}",
+        terminal.map(|t| (t.status, t.finish_reason))
+    );
+    let mesh = orch
+        .dataspace()
+        .read_task_mesh(TASK)
+        .unwrap()
+        .expect("task no mesh");
+    assert_eq!(mesh.status, 2, "a tentativa viva continua RUNNING");
+    assert_eq!(mesh.retry_count, 1);
+    assert_eq!(mesh.assigned_agent, "agent-t914");
+}
+
+/// T-914-12: duração de um ciclo de reaper com 5 000 tasks no cache. Não é um
+/// gate de desempenho: imprime o tempo e só barra um valor que indique
+/// travamento. O ciclo é o do monitor: agentes mortos, progresso estagnado,
+/// republicação das reatribuições e expiração.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn t914_ciclo_de_reaper_com_5000_tasks_medido() {
+    const DOMAIN_F: u32 = 228;
+    const N: usize = 5000;
+    std::env::set_var("DDS_MAX_TASKS_IN_CACHE", "8192");
+    let orch = Arc::new(
+        OrchestratorDds::new(DOMAIN_F, Arc::new(qos_nfcm::Nfcm::qos_default()), None).unwrap(),
+    );
+    let _feeders = orch.spawn_cache_feeders();
+    let client = DataSpace::new(DOMAIN_F, DataSpace::STRENGTH_CLIENT).unwrap();
+
+    for i in 0..N {
+        let mut t = make_task(&format!("t914-carga-{i}"), "agent-carga", 1);
+        t.assigned_at_ns = now_ns() - 120_000_000_000; // estagnada há 120 s
+        client.write_task(t).await.unwrap();
+    }
+    // O cache do orquestrador é alimentado pelas streams.
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
+    loop {
+        let len = orch.dataspace().caches().task_cache_stats().tasks_len;
+        if len >= N || tokio::time::Instant::now() >= deadline {
+            assert_eq!(len, N, "o cache do orquestrador deveria ter as {N} tasks");
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+
+    let t0 = std::time::Instant::now();
+    orch.run_reaper_cycle(Duration::from_secs(2)).await;
+    let elapsed = t0.elapsed();
+    let stats = orch.dataspace().caches().task_cache_stats();
+    println!(
+        "[T-914-12] ciclo de reaper com {N} tasks estagnadas: {elapsed:?} (tasks_len={} evictadas={})",
+        stats.tasks_len, stats.tasks_evicted
+    );
+    assert!(
+        elapsed < Duration::from_secs(60),
+        "ciclo de reaper travou: {elapsed:?}"
+    );
+}

@@ -32,6 +32,39 @@ fn now_ns() -> u64 {
         .as_nanos() as u64
 }
 
+/// O que uma iteração da republicação do terminal deve fazer (T-914-12).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Republish {
+    /// Terminal de outro dono no mesh: encerrar.
+    Stop,
+    /// Terminal deste agente no mesh, e a chave já saiu do cache local sob
+    /// pressão: não reescrever. A reescrita recriaria a chave no cache e
+    /// evictaria outra terminal, sem mudar o que o mesh já mostra — era por
+    /// isso que `tasks_evicted` passava do número de tarefas (achado da
+    /// T-914-08b, `REPORT.md` §2.9). Se o writer morrer depois, a leitura
+    /// seguinte não acha a task no mesh e a reescrita acontece.
+    Skip,
+    /// Reescrever o terminal.
+    Rewrite,
+}
+
+/// Regra pura da republicação: `mesh` é a releitura da task, `own_agent` é o
+/// dono da tentativa que este agente publicou, `cached` diz se a chave ainda
+/// está no cache local.
+fn republish_decision(mesh: Option<&Task>, own_agent: &str, cached: bool) -> Republish {
+    let Some(current) = mesh else {
+        return Republish::Rewrite;
+    };
+    let terminal = current.status == 3 || current.status == 4;
+    if terminal && current.assigned_agent != own_agent {
+        return Republish::Stop;
+    }
+    if terminal && !cached {
+        return Republish::Skip;
+    }
+    Republish::Rewrite
+}
+
 /// Janela de propagação para a confirmação de ownership (readback).
 /// O-2: parametrizável por env (AGENT_CONFIRM_DELAY_MS). Default 50 ms desde
 /// O-2: a segurança contra dupla-execução vem da REVALIDAÇÃO pré-claim no
@@ -1398,6 +1431,7 @@ impl AgentDds {
         tokio::spawn(async move {
             let task_id = task.task_id.clone();
             let mut attempts = 0u32;
+            let mut skipped = 0u32;
             while Instant::now() < deadline {
                 // Espera antes da primeira reescrita: o terminal acabou de ser
                 // escrito e cada reescrita é uma amostra nova na malha.
@@ -1405,26 +1439,33 @@ impl AgentDds {
                 if Instant::now() >= deadline {
                     break;
                 }
-                if let Ok(Some(current)) = dataspace.read_task_mesh(&task_id) {
-                    let terminal = current.status == 3 || current.status == 4;
-                    if terminal && current.assigned_agent != task.assigned_agent {
+                let mesh = dataspace.read_task_mesh(&task_id).ok().flatten();
+                let cached = dataspace.caches().read_task(&task_id).is_some();
+                match republish_decision(mesh.as_ref(), &task.assigned_agent, cached) {
+                    Republish::Stop => {
                         tracing::info!(
                             task_id,
-                            status = current.status,
+                            status = mesh.as_ref().map(|t| t.status),
                             "terminal publicado por outro dono; republish encerrado"
                         );
                         return;
                     }
+                    Republish::Skip => {
+                        skipped += 1;
+                        continue;
+                    }
+                    Republish::Rewrite => {}
                 }
                 attempts += 1;
                 if let Err(e) = dataspace.write_task(task.clone()).await {
                     tracing::warn!(task_id, error = %e, "republish do terminal falhou");
                 }
             }
-            if attempts > 0 {
+            if attempts > 0 || skipped > 0 {
                 tracing::info!(
                     task_id,
                     attempts,
+                    skipped,
                     "terminal republicado dentro da janela do lease"
                 );
             }
@@ -1473,5 +1514,42 @@ mod tests {
         });
 
         assert!(result.is_err());
+    }
+
+    /// T-914-12: a republicação não recria chave de terminal que já saiu do
+    /// cache local sob pressão; e continua reescrevendo nos outros casos.
+    #[test]
+    fn republish_pula_quando_o_terminal_ja_saiu_do_cache_local() {
+        let terminal = Task {
+            status: 3,
+            assigned_agent: "agente".into(),
+            ..Task::default()
+        };
+        assert_eq!(
+            republish_decision(Some(&terminal), "agente", false),
+            Republish::Skip,
+            "terminal no mesh e fora do cache local: reescrever só recriaria a chave"
+        );
+        assert_eq!(
+            republish_decision(Some(&terminal), "agente", true),
+            Republish::Rewrite
+        );
+        assert_eq!(
+            republish_decision(Some(&terminal), "outro", true),
+            Republish::Stop
+        );
+        assert_eq!(
+            republish_decision(None, "agente", false),
+            Republish::Rewrite
+        );
+        let pending = Task {
+            status: 0,
+            assigned_agent: "agente".into(),
+            ..Task::default()
+        };
+        assert_eq!(
+            republish_decision(Some(&pending), "agente", false),
+            Republish::Rewrite
+        );
     }
 }

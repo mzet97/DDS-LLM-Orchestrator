@@ -63,6 +63,14 @@ const RUNNING_STALL_AFTER: Duration = Duration::from_secs(60);
 /// `stale_after` do chamador).
 const OWNER_ALIVE_WINDOW: Duration = Duration::from_secs(5);
 
+/// T-914-11: por quanto tempo o FAILED(DEADLINE_EXCEEDED) sem ownership é
+/// republicado antes de subir para o terminal com ownership. O agente não
+/// claima task vencida (`claim::is_eligible`), então o risco de sobrescrever
+/// um claim válido é só o desvio de relógio entre os dois processos; a
+/// releitura do mesh a cada tick fecha a janela e o TTL dá tempo para um
+/// ASSIGNED em trânsito aparecer.
+const EXPIRY_VISIBILITY_TTL: Duration = Duration::from_secs(5);
+
 /// Runtime do orchestrator sobre o DataSpace real.
 pub struct OrchestratorDds {
     dataspace: Arc<DataSpace>,
@@ -99,6 +107,10 @@ pub struct OrchestratorDds {
     /// real isso leva o lease do DDSI). O republisher re-publica a cada tick
     /// até o mesh refletir o PENDING (ver `republishe_reatribuicoes_pendentes`).
     pending_reassignment: dashmap::DashMap<String, (Task, std::time::Instant)>,
+    /// T-914-11: expirações aguardando visibilidade no mesh — mesma mecânica
+    /// de `pending_reassignment`, para o FAILED(DEADLINE_EXCEEDED) publicado
+    /// sem ownership.
+    pending_expiration: dashmap::DashMap<String, (Task, std::time::Instant)>,
     /// EXP1b (dissertação §3.7.4): `--dispatch-mode` — despacho central
     /// emulado via `target_agent` (quem decide a atribuição passa a ser o
     /// orquestrador; claim+readback do agente permanecem).
@@ -158,6 +170,7 @@ impl OrchestratorDds {
             reported_deadlines: dashmap::DashSet::new(),
             qos_last_publish_ns: std::sync::atomic::AtomicU64::new(now_ns()),
             pending_reassignment: dashmap::DashMap::new(),
+            pending_expiration: dashmap::DashMap::new(),
             dispatch_mode: std::sync::atomic::AtomicBool::new(false),
         })
     }
@@ -493,15 +506,8 @@ impl OrchestratorDds {
                         }
                     }
                     _ = interval.tick() => {
-                        this.reap_dead_agents(stale_after).await;
-                        // T-820-03: reaper de progresso no MESMO tick — as
-                        // janelas (30s/60s) são ordens de grandeza maiores
-                        // que o ciclo típico (`check_every` = 2s), então o
-                        // custo extra é uma varredura de cache por tick.
-                        this.reap_stalled_tasks().await;
-                        // T-820-03: republisher de reatribuições ainda não
-                        // visíveis no mesh (relinquish de ownership pendente).
-                        this.republishe_reatribuicoes_pendentes().await;
+                        // T-914-12: um ciclo completo dos reapers por tick.
+                        this.run_reaper_cycle(stale_after).await;
                     }
                 }
             }
@@ -694,6 +700,164 @@ impl OrchestratorDds {
         }
     }
 
+    /// T-914-12: um ciclo completo dos reapers — agentes mortos, progresso
+    /// estagnado, republicação das reatribuições e expiração de PENDING
+    /// vencido. O monitor chama isto a cada tick; é público para medir o ciclo
+    /// com muitas tasks sem o laço do monitor.
+    pub async fn run_reaper_cycle(&self, stale_after: Duration) {
+        self.reap_dead_agents(stale_after).await;
+        // T-820-03: reaper de progresso no MESMO tick — as janelas (30s/60s)
+        // são ordens de grandeza maiores que o ciclo típico (`check_every` =
+        // 2s), então o custo extra é uma varredura de cache por tick.
+        self.reap_stalled_tasks().await;
+        // T-820-03: republisher de reatribuições ainda não visíveis no mesh
+        // (relinquish de ownership pendente).
+        self.republishe_reatribuicoes_pendentes().await;
+        // T-914-11: PENDING sem dono com prazo vencido.
+        self.expire_pending_tasks(EXPIRY_VISIBILITY_TTL).await;
+    }
+
+    /// T-914-11: expira as tasks PENDING sem dono com prazo vencido.
+    ///
+    /// Para cada uma: releitura do mesh ([`decide_expiry`]) e, se continua
+    /// PENDING e vencida, `FAILED(DEADLINE_EXCEEDED)` publicado SEM ownership
+    /// (strength de cliente) — um claim de agente (strength 100+) sempre
+    /// vence. A visibilidade é conferida a cada tick
+    /// ([`Self::republish_expirations`]); só depois do TTL sem visibilidade, e
+    /// com o mesh ainda em PENDING, o terminal sobe com ownership.
+    /// `deadline_ns == 0` é isento. Devolve quantas tasks entraram em
+    /// expiração neste ciclo.
+    pub async fn expire_pending_tasks(&self, ttl: Duration) -> usize {
+        let now = now_ns();
+        let mut started = 0usize;
+        for t in self.dataspace.caches().all_tasks() {
+            if t.status != 0 || t.deadline_ns == 0 || now <= t.deadline_ns {
+                continue;
+            }
+            if self.pending_expiration.contains_key(&t.task_id) {
+                continue;
+            }
+            let fresh = self.dataspace.read_task_mesh(&t.task_id).ok().flatten();
+            let base = match crate::state_machine::decide_expiry(&t, fresh.as_ref(), now) {
+                crate::state_machine::ExpiryDecision::Expire(base) => *base,
+                other => {
+                    tracing::debug!(
+                        task_id = %t.task_id,
+                        decision = ?other,
+                        "reaper: expiração descartada"
+                    );
+                    continue;
+                }
+            };
+            let mut expired = base;
+            if let Err(e) = crate::state_machine::expire(&mut expired) {
+                tracing::warn!(
+                    task_id = %t.task_id,
+                    error = %e,
+                    "reaper: transição de expiração inválida — task intocada"
+                );
+                continue;
+            }
+            tracing::warn!(
+                task_id = %expired.task_id,
+                deadline_ns = expired.deadline_ns,
+                "reaper: PENDING vencido sem dono — FAILED(DEADLINE_EXCEEDED) sem ownership"
+            );
+            self.pending_expiration.insert(
+                expired.task_id.clone(),
+                (expired, std::time::Instant::now()),
+            );
+            started += 1;
+        }
+        self.republish_expirations(ttl).await;
+        started
+    }
+
+    /// T-914-11: republica as expirações ainda não visíveis e confere o mesh.
+    async fn republish_expirations(&self, ttl: Duration) {
+        use crate::state_machine::ExpiryVisibility;
+
+        let mut done: Vec<String> = Vec::new();
+        for e in self.pending_expiration.iter() {
+            let (task_id, (expired, since)) = (e.key().clone(), e.value());
+            let mesh = self.dataspace.read_task_mesh(&task_id).ok().flatten();
+            match crate::state_machine::decide_expiry_visibility(
+                mesh.as_ref(),
+                expired,
+                since.elapsed(),
+                ttl,
+            ) {
+                ExpiryVisibility::Visible => {
+                    tracing::info!(
+                        task_id = %task_id,
+                        "reaper: expiração visível no mesh — entrada removida"
+                    );
+                    done.push(task_id);
+                }
+                ExpiryVisibility::Taken => {
+                    tracing::info!(
+                        task_id = %task_id,
+                        "reaper: task saiu de PENDING por outro caminho — expiração cancelada"
+                    );
+                    done.push(task_id);
+                }
+                ExpiryVisibility::Pending => {
+                    if let Err(err) = self
+                        .dataspace
+                        .write_task_without_ownership(expired.clone())
+                        .await
+                    {
+                        tracing::debug!(
+                            task_id = %task_id,
+                            error = %err,
+                            "reaper: falha ao republicar a expiração"
+                        );
+                    }
+                }
+                ExpiryVisibility::Expired => {
+                    // Valida de novo antes do terminal com ownership: só sobre
+                    // uma task ainda PENDING (ou ausente do mesh). Se ela virou
+                    // terminal ou foi reivindicada entre a leitura e agora, não
+                    // há nada a publicar.
+                    let mut terminal = match self.dataspace.read_task_mesh(&task_id) {
+                        Ok(Some(mesh)) if mesh.status == 0 => mesh,
+                        Ok(Some(_)) => {
+                            done.push(task_id);
+                            continue;
+                        }
+                        _ => expired.clone(),
+                    };
+                    if terminal.status == 0 {
+                        if let Err(err) = crate::state_machine::expire(&mut terminal) {
+                            tracing::warn!(
+                                task_id = %task_id,
+                                error = %err,
+                                "reaper: transição de expiração inválida — task intocada"
+                            );
+                            done.push(task_id);
+                            continue;
+                        }
+                    }
+                    match self.dataspace.write_task(terminal).await {
+                        Ok(()) => tracing::warn!(
+                            task_id = %task_id,
+                            "reaper: expiração sem visibilidade — terminal FAILED(DEADLINE_EXCEEDED) publicado com ownership"
+                        ),
+                        Err(err) => tracing::warn!(
+                            task_id = %task_id,
+                            error = %err,
+                            "reaper: falha ao publicar o terminal de expiração"
+                        ),
+                    }
+                    done.push(task_id);
+                }
+            }
+        }
+        for task_id in done {
+            self.pending_expiration.remove(&task_id);
+        }
+    }
+
     /// T-820-03: republisher das reatribuições ainda não visíveis no mesh.
     ///
     /// O write de reatribuição sai em strength de CLIENTE (10); sob Exclusive
@@ -721,6 +885,20 @@ impl OrchestratorDds {
                     done.push(task_id);
                     continue;
                 }
+                crate::state_machine::ReassignVisibility::Taken => {
+                    // T-914-12: a nova tentativa já foi tomada (mesmo
+                    // `retry_count`, fora de PENDING) — inclusive pelo mesmo
+                    // agente que o reaper considerou morto e reapareceu. A
+                    // entrada sai sem terminal: publicar FAILED aqui mataria
+                    // uma execução viva.
+                    tracing::info!(
+                        task_id = %task_id,
+                        retry = pending.retry_count,
+                        "republisher: nova tentativa já tomada — entrada removida sem terminal (T-914-12)"
+                    );
+                    done.push(task_id);
+                    continue;
+                }
                 crate::state_machine::ReassignVisibility::Pending => {}
                 crate::state_machine::ReassignVisibility::Expired => {
                     // O-4b: o requeue NAO ganhou visibilidade (o writer do dono
@@ -728,10 +906,36 @@ impl OrchestratorDds {
                     // o cliente fica pendurado ate o timeout. Publica-se entao um
                     // TERMINAL FAILED **com ownership** (strength do orquestrador),
                     // para que o cliente receba estado terminal tipado.
+                    //
+                    // T-914-12: o terminal só sai sobre uma task que continua
+                    // PENDING (a tentativa antiga que não chegou a ser tomada) ou
+                    // ausente do mesh. Uma task já terminal é deixada como está;
+                    // a mesma tentativa fora de PENDING é `Taken` (acima). Uma
+                    // tentativa ANTIGA ainda ASSIGNED/RUNNING, de dono com
+                    // heartbeat parado, recebe o terminal, como antes.
                     let mut terminal = match self.dataspace.read_task_mesh(&task_id) {
                         Ok(Some(mesh)) => mesh,
                         _ => pending.clone(),
                     };
+                    // T-914-12: dono vivo de novo (o heartbeat voltou) com a
+                    // task em andamento — não publicar terminal por cima. A
+                    // reatribuição sem ownership não ganhou a arbitragem
+                    // porque o writer do dono nunca morreu; se o dono está
+                    // vivo, a execução é dele, e o terminal com ownership
+                    // mataria uma execução sadia (uma inferência longa, por
+                    // exemplo). O dono que não progride continua com o reaper
+                    // de progresso, que tenta de novo a cada janela.
+                    if (terminal.status == 1 || terminal.status == 2)
+                        && self.owner_is_alive(&terminal.assigned_agent, OWNER_ALIVE_WINDOW)
+                    {
+                        tracing::info!(
+                            task_id = %task_id,
+                            owner = %terminal.assigned_agent,
+                            "republisher: dono vivo com a task em andamento — terminal não publicado (T-914-12)"
+                        );
+                        done.push(task_id);
+                        continue;
+                    }
                     match crate::state_machine::fail(&mut terminal, "REASSIGN_NOT_VISIBLE") {
                         Ok(()) => match self.dataspace.write_task(terminal).await {
                             Ok(()) => tracing::warn!(
