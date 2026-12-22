@@ -1,8 +1,9 @@
 # Relatório da fase 914 — correções e testes do DDS-LLM em Rust nas VMs
 
-**Estado:** em andamento. Seções fechadas até aqui: §1 (T01), §2 (T02: T-914-06, T-914-07, T-914-08, T-914-08b e
+**Estado:** concluído (2026-12-22). Todas as seções fechadas: §1 (T01), §2 (T02: T-914-06, T-914-07, T-914-08, T-914-08b e
 T-914-08c), §3 (T04: T-914-09 e T-914-10), §4 (T03: T-914-11 e T-914-12), §5 (T05: T-914-13 e T-914-14), §6 (T06:
-T-914-15 e T-914-16), §7 (T07: T-914-17), §8 (T08: T-914-18), §9 (T09: T-914-19) e §10 (T10: T-914-20). Cada seção
+T-914-15 e T-914-16), §7 (T07: T-914-17), §8 (T08: T-914-18), §9 (T09: T-914-19), §10 (T10: T-914-20), §11 (testes finais
+T-914-21) e §12 (matriz de medição em release T-914-22 e conclusão). Cada seção
 só entra com evidência rodada; previsão e resultado histórico são identificados como tal. Caminhos de evidência são relativos a esta
 pasta (`evidence/`); os logs e JSONL brutos ficam nas VMs, em `~/dds-e2-2026-12-21/runs/<rótulo>/`, identificados por
 soma SHA-256 no `SHA256SUMS.txt` de cada execução. Nas cópias versionadas, `<HOME>` substitui o diretório pessoal do
@@ -93,12 +94,25 @@ usuário da VM e `<LAN>` os endereços da rede local.
   Separado explicitamente `2 048` tarefas distintas + saída (`4,595 ms`, 4,2× mais pesado que 2 048 blocos de 1 ID).
   Candidato de pular terminais não vistos no cliente foi **descartado por segurança** (arriscaria perder `DONE` quando
   estados intermediários não foram observados).
-- **Aberto a partir da T02:** a republicação do terminal recria chave de tarefa que já saiu do cache, e cada recriação
-  custa uma varredura (§2.9). No agente a T03 fechou o caso (§4.3); no cliente as recriações continuam, só que menos
-  (§4.5) — candidato a T10. A diferença de vazão no E2 de debug entre o diagnóstico e a correção de 08b (4 302 contra
-  3 996 tarefas na mesma célula) é de uma rodada por commit; a comparação de vazão fica para a matriz em release
-  (T-914-22).
-- As seções seguintes são preenchidas à medida que cada tarefa fecha.
+- **Testes finais no código entregue (`9dde636`, T-914-21)** (§11). Na `.61`, todos os 7 comandos do Prompt Master
+  passaram (`rc=0`), com `WS_CLIPPY_FAIL=0`, `WS_CLIPPY_ENV_BLOCKED=0`, `WS_TEST_FAIL=0`, `WS_TEST_ENV_BLOCKED=0`
+  (**1 754 aprovados, 0 falhas, 2 ignorados** em 326 blocos). Na `.63`, todas as 7 suítes novas da fase 914 (**28/0/0**)
+  e os 5 caminhos `--features security` passaram (`rc=0`). Na `.64`, `tools/ws_tsan.sh` passou **23/23 crates** (**706
+  aprovados, 0 corridas, 0 relatórios**), ASan estático (sem novas supressões) passou **33/0** nos 4 cenários DDS/FFI,
+  e Miri passou `instrument_t06` (6/0), `state_machine` (21/0) e `claim` (4/0), encontrando bloqueio exclusivamente em
+  dependência upstream (`parking_lot_core 0.9.12` `SYS_futex` variádico sob Miri nightly) em `budget_tests`.
+- **Matriz em `--release` (T-914-22)** (§12). No A/B principal na `.62` (5 pares alternados `993c269` vs `9dde636`,
+  mesmo instrumento `dds-bench` v2, 12 s, `shared`): `w=16` empate técnico (`51,6/s`, `p50=308,0 ms`); `w=64` sobe de
+  `50,6/s` (64 timeouts) para **`199,6/s`** (0 timeouts, `p99=313,2 ms`, CPU/ok `−31%`); `w=128` sobe de `57,9/s` (128
+  timeouts) para **`390,7/s`** (0 timeouts, mas com dispersão de cauda `p99` entre `314` e `1 248 ms` em 8 vCPUs). No
+  sustentado de 95 s (`23 614` IDs a 64w; `47 074` IDs a 128w), houve progresso contínuo e `0` erros/timeouts, **mas o
+  crescimento de RSS entre 30 s e 90 s reprovou a meta do pré-registro (`+195%` / `+492 MB` a 64w; `+190%` / `+777 MB`
+  a 128w)** — com `TopicCaches` provado fixo em `tasks_len=2 048`, a causa raiz é o WHC `TransientLocal` do CycloneDDS
+  retendo todas as instâncias chaveadas `Tasks`/`TaskOutput` sem `dispose`/`unregister_instance` (~40 kB/task no agente,
+  ~16 kB/task no bench). O mesmo WHC `TransientLocal` no cliente provocou **192 reexecuções zumbi** de tarefas já
+  concluídas quando um novo agente entrou após `kill -9` do anterior (`ov_kill9_restart`). Em repouso/retomada (`--release`,
+  `.63`, 30 s estabilização + 3×60 s), `studio-noded` e a sonda `SharedWaitSet` atingiram **`0,000%` de CPU** sem DDS,
+  com DDS e 0 streams (`1,4–1,5` ctxt/s, shutdown `4 ms`), e com 1 stream ocioso (`0` wakeups, 1ª entrega `96–146 µs`).
 
 ## 1. T01 — a barreira de 2.048 tarefas
 
@@ -1213,3 +1227,93 @@ Baseline `t10_ctrl` salva sobre `ws` (`993c269`) com Criterion (`--save-baseline
      amostra observada e não pode ser descartado.
   2. **Troca de hasher ou reescrita de FFI:** descartadas por ausência de evidência de gargalo (DHAT e Criterion mostram
      `ahash` e `write_loan` já estáveis e rápidos).
+
+## 11. Testes finais no código entregue (T-914-21)
+
+Todos os testes finais do workspace rodaram sobre o commit limpo **`9dde636`** (`difflinhas=0`, `CYCLONEDDS_STATIC=1`,
+`rustc 1.95.0`, nightly `1.103.0-nightly (1e69bab43 2026-12-19)` nos sanitizers/Miri), pela fila única `lan_coord.py`.
+Evidências empacotadas em `evidence/t11_final/{final_61,final_63,final_64_nodds,final_64_asan}/` e `evidence/t09/`
+(biblioteca `edf3751` e integração experimental).
+
+### 11.1 Matriz consolidada por VM
+
+| VM | Escopo / Árvore | Comando | `rc` | Aprov. | Falhos | Ignor. | Bloq. | Observações / Evidência |
+|---|---|---|---:|---:|---:|---:|---:|---|
+| `.61` | Oficial (`9dde636`, `=3.1.2`) | `cargo fmt --all -- --check` | 0 | — | 0 | 0 | 0 | 2 s (`final_61/01_fmt_log.txt`) |
+| `.61` | Oficial (`9dde636`, `=3.1.2`) | `cargo test --locked -p dds-contract --test t809_reproducibility` | 0 | 3 | 0 | 0 | 0 | 12 s (`final_61/02_t809_log.txt`) |
+| `.61` | Oficial (`9dde636`, `=3.1.2`) | `cargo test --locked -p dds-dataspace --features dds --test writer_pool -- --test-threads=1` | 0 | 19 | 0 | 0 | 0 | 100 s (`final_61/03_wpool_log.txt`) |
+| `.61` | Oficial (`9dde636`, `=3.1.2`) | `cargo test --locked -p dds-dataspace --features dds --test shared_waitset -- --test-threads=1` | 0 | 10 | 0 | 0 | 0 | 15 s (`final_61/04_waitset_log.txt`) |
+| `.61` | Oficial (`9dde636`, `=3.1.2`) | `cargo test --locked -p agent --features dds --test output_ghost_final -- --test-threads=1` | 0 | 2 | 0 | 0 | 0 | 36 s (`final_61/05_ghost_log.txt`) |
+| `.61` | Oficial (`9dde636`, `=3.1.2`) | `bash tools/ws_clippy.sh` | 0 | — | 0 | 0 | 0 | 450 s; **`WS_CLIPPY_FAIL=0`**, **`WS_CLIPPY_ENV_BLOCKED=0`** (`final_61/06_ws_clippy_log.txt`) |
+| `.61` | Oficial (`9dde636`, `=3.1.2`) | `bash tools/ws_test.sh` | 0 | **1 754** | 0 | 2 | 0 | 1 538 s (326 blocos); **`WS_TEST_FAIL=0`**, **`WS_TEST_ENV_BLOCKED=0`** (`final_61/07_ws_test_log.txt`) |
+| `.63` | Oficial (`9dde636`, `=3.1.2`) | 7 suítes novas da fase 914 (`cache_admission_dds`, `output_cache_flow`, `reaper`, `claim_phases`, `instrument_t06`, `dds_loopback`, `qos_burst_dds`) | 0 | **28** | 0 | 0 | 0 | 2+1+6+3+6+8+2 (`final_63/01_*..07_*_log.txt`) |
+| `.63` | Oficial (`9dde636`, `=3.1.2`) | `cargo check --locked -p <crate> --all-targets --features security` (5 crates afetadas) | 0 | 5/5 | 0 | 0 | 0 | `dds-contract`, `dds-dataspace`, `agent`, `orchestrator`, `llm-gateway` (`final_63/08_sec_*`) |
+| `.63` | Lib (`edf3751`, `3.1.3`) | Gates CI da lib (`fmt`, `check-unsafe-contracts.sh`, `clippy --all-features`, `test --workspace --all-features`, `no_std`, `security`, `async`, MSRV `1.85.0`) | 0 | **679** | 0 | 4 | 0 | `evidence/t09/t09_lib`; `doctests` `rc=101` (20/0/1 em `cyclonedds`, 1 falha em comentário C gerado pelo `bindgen` em `cyclonedds-rust-sys`) |
+| `.63` | Experimental (`[patch]` `3.1.3`) | `mesh_last`, `dds-dataspace --lib`, `writer_pool`, `shared_waitset`, `t809` | 0 / 101* | 74 (+2) | 0 (+1*) | 1 | 0 | Origem local comprovada por `cargo tree`+`metadata`+build log; `*t809` falha esperada (2/1) registrada sem mascarar (`evidence/t09/`) |
+| `.64` | Oficial (`9dde636`, sem DDS) | `bash tools/ws_tsan.sh` | 0 | **706** | 0 | 0 | 0 | 1 129 s; **`WS_TSAN_OK=23`**, **`WS_TSAN_RACE=0`**, **`WS_TSAN_FAIL=0`**, **`WS_TSAN_RELATORIOS=0`** (`final_64_nodds/01_ws_tsan_log.txt`) |
+| `.64` | Oficial (`9dde636`, Rust puro) | `cargo +nightly miri test` (`instrument_t06`, `state_machine`, `claim::tests`) | 0 | **31** | 0 | 0 | 0 | 6+21+4, `MIRIFLAGS=-Zmiri-disable-isolation` (`final_64_nodds/02..04_miri_*`) |
+| `.64` | Oficial (`9dde636`, Rust puro) | `cargo +nightly miri test -p dds-dataspace --lib -- budget_tests` | 1 | 0 | 0 | 0 | 1 | Bloqueado por dependência upstream: `parking_lot_core 0.9.12` (`linux.rs:112`, `SYS_futex` variádico recebe `&Atomic<i32>` vs `*mut u32` no Miri nightly); 0 UB no código do projeto; coberto por `ws_tsan` (0 corridas) |
+| `.64` | Oficial (`9dde636`, DDS estático) | ASan estático (`-Zsanitizer=address`, `detect_leaks=0`, **0 novas supressões**) em `writer_pool`, `shared_waitset`, `cache_admission_dds`, `output_ghost_final` | 0 | **33** | 0 | 0 | 0 | 19+10+2+2 em 306 s (`final_64_asan/01..04_asan_*`) |
+| `.64` | Lib (`edf3751`, `3.1.3`) | Miri `error::tests` + ASan estático `loan_last` | 0 | **13** | 0 | 0 | 0 | 10+3 (`evidence/t09/t09_san`) |
+
+*Nota sobre não executados:* `tokio-console`, `heaptrack`, `iai-callgrind`, `Loom` e fuzzing não compõem os gates desta fase (já documentados em `CODE_REVIEW_RUST_2026-12-18.md` §10.4; substituídos por Criterion+DHAT, `/proc` RSS/CPU, TSan 23/23, ASan estático e Miri).
+
+## 12. Matriz de medição em release (T-914-22) e conclusão
+
+Todas as medições abaixo rodaram em **`--release`** com ligação estática comprovada (`NEEDED_ddsc=0` em todos os binários no manifest: `agent` `4209464b…`, `dds-bench` `4aee9e5e…`, `orchestrator` `cc02c7d6…`, controle `993c269` `agent` `a90ff728…`/`dds-bench` `2626f231…`, e na `.63` `studio-noded` `f9292218…`/`probe` `1a619b31…`), domínio `231`, fila única `lan_coord.py`, nenhuma execução lenta descartada. Evidências em `evidence/t12_matrix/`.
+
+### 12.1 A/B principal em release (`.62`, 12 s, `shared`, 5 pares alternados, mesmo instrumento `dds-bench` v2)
+
+População das latências: requisições `ok` fora do aquecimento (`!warmup`). Vazão útil = `ok_total / wall_s` (janela de envio + dreno).
+
+| Nível | Variante | `ok` / `timeout` (mediana; faixa) | Vazão útil (`/s`, med. [faixa]) | `p50` (ms) | `p99` (ms) | CPU total/ok (ms) | RSS pico agente / bench (MB) | Veredito (`PREREG` §3.2) |
+|---|---|---|---:|---:|---:|---:|---:|---|
+| `16 w` | Controle (`993c269`) | 752 / 0 | 51,60 [51,55–51,62] | 308,07 | 311,39 | 3,10 [2,90–3,16] | 39,9 / 23,2 | — (`ctrl_full`: 51,5/s, p99 310,9) |
+| `16 w` | Entregue (`9dde636`) | 752 / 0 | 51,57 [49,86–51,66] | 308,04 | 311,68 | 2,95 [2,89–3,14] | 40,0 / 23,3 | **Empate técnico** (Δ CPU −4,8% 4/5 neg., dentro do span ctrl 0,27 ms) |
+| `64 w` | Controle (`993c269`) | 2 048 / **64** | 50,56 [50,52–51,08] | 309,34 | 312,76 | 3,17 [3,06–3,41] | 109,1 / 51,8 | — (`ctrl_full`: 51,1/s, 64 to) |
+| `64 w` | Entregue (`9dde636`) | **3 008 / 0** | **199,59** [198,92–199,67] | 309,40 | 313,23 | **2,19** [2,15–2,39] | 121,3 / 60,2 | **Ganho claro** (+294,8% vazão, 5/5; −30,9% CPU/ok, 5/5; sem regressão de p99; +12 MB RSS por completar +47% tarefas) |
+| `128 w` | Controle (`993c269`) | 2 048 / **128** | 57,89 [57,77–58,32] | 309,93 | 313,97 | 2,45 [2,34–2,66] | 111,0 / 53,1 | — (`ctrl_full`: 55,2/s, 128 to, p99 671,3) |
+| `128 w` | Entregue (`9dde636`) | **5 890 / 0** [5 513–6 016] | **390,67** [364,59–399,40] | 310,25 | **426,09** [314,0–1 248,0] | **1,77** [1,68–1,80] | 198,8 / 96,4 | **Barreira removida (+574,8% vazão, 0 timeouts, 5/5)**, mas com **ressalva de cauda (`p99` > 10% sobre ctrl em r3–r5)** e RSS proporcional a ~3× mais instâncias publicadas |
+
+*Nota sobre `w=128`:* no controle `993c269`, o sistema travava em `t = 5 s` ao atingir 2 048 tarefas (e o `ctrl_full` registrou `p99 = 671,3 ms`); no entregue `9dde636`, os 128 workers sustentaram ~400 tasks/s por toda a janela de 15 s em 8 vCPUs (gerando picos pontuais de agendamento em r3 `1 248 ms`, r4 `535,7 ms` e r5 `426,1 ms`, enquanto r1 `314,4 ms` e r2 `314,0 ms` ficaram colados ao piso; todas as rodadas preservadas sem exclusão).
+
+### 12.2 Sustentado em release (`.62`, `shared`, 95 s medidos, ≥ 10 000 IDs distintos por nível)
+
+| Nível | Total / IDs distintos / `ok` / falhas | Parede / Vazão | `p50` / `p95` / `p99` (ms) | Progresso 10 s (`w0..w11`) | RSS agente `t30 → t90` (pico) | RSS bench `t30 → t90` (pico) | Meta `PREREG` §2 |
+|---|---|---:|---:|---|---|---|--|
+| `64 w` | 23 614 / **23 614** / 23 614 / **0** | 115,24 s / **204,9/s** | 309,2 / 311,8 / **313,1** | 2 048–2 112 / janela (100%) | `253,0 → 745,4 MB` (**+492,4 MB / +194,6%**, pico 936,6 MB) | `113,2 → 311,2 MB` (**+198,0 MB / +174,9%**, pico 392,1 MB) | Progresso **PASS** · RSS **FAIL** |
+| `128 w` | 47 074 / **47 074** / 47 074 / **0** | 116,24 s / **405,0/s** | 309,9 / 312,9 / **321,3** | 4 096–4 224 / janela (100%) | `408,5 → 1 185,6 MB` (**+777,1 MB / +190,2%**, pico 1 494,3 MB) | `190,9 → 534,9 MB` (**+344,1 MB / +180,3%**, pico 783,4 MB) | Progresso **PASS** · RSS **FAIL** |
+
+**Diagnóstico comprovado da reprovação no critério de estabilização de RSS (`< 20%` e `< 200 MB` entre 30 s e 90 s):**
+A telemetria `DDS_CACHE_STATS_EVERY_MS=10000` em `sust_w64_d95/agent.log` prova que os caches em Rust ficaram **100% limitados e constantes** ao longo de toda a corrida (`tasks_len=2048`, `tasks_rejected=0`, `tasks_evicted=1 920 → 20 644`, `outputs_len=0`, `output_bytes=0`), enquanto o RSS do processo cresceu de forma estritamente linear a **`+81,5 MB / 10 s` (~40,3 kB por tarefa concluída)** no agente e **`+33,2 MB / 10 s` (~16,0 kB por tarefa)** no `dds-bench`. A causa raiz está na camada C do CycloneDDS (`crates/dds-dataspace/src/qos.rs:29-85`): os tópicos chaveados `Tasks` (`Durability::TransientLocal`, `History::KeepLast(50)` por instância) e `TaskOutput` (`Durability::TransientLocal`, `History::KeepLast(64)` por chave `(task_id, seq_num)`, 5 instâncias por tarefa) **não chamam `dispose`/`unregister_instance` nem impõem `ResourceLimits.max_instances`** — logo o Writer History Cache (WHC) e o RHC nativos do CycloneDDS retêm todas as instâncias chaveadas criadas durante a vida do processo (235 370 instâncias de `TaskOutput` + 47 074 de `Tasks` em `sust_w128_d95`). Alterar QoS estrutural ou semântica de `TransientLocal` está fora do escopo congelado desta fase (`spec.md` §Não-objetivos) e fica registrado como **achado bloqueante para processos de longa duração (> 20k–50k tarefas sem reinício)**.
+
+### 12.3 Sobrecarga e falha em release (`.62`, domínio `231`, `shared`)
+
+| Cenário | Configuração | Desfechos (mutuamente exclusivos) | Verificação / Achado |
+|---|---|---|---|
+| Recusa controlada (`ov_cap_reject`) | `DDS_MAX_TASKS_IN_CACHE=16`, 64w, 6 s, timeout 5 s | `384 ok`, `96 timeout` (480 IDs) | Contabilidade 1:1 exata: `tasks_len=16`, `tasks_evicted=368`, **`tasks_rejected=96`** (`rejections_by_kind=Tasks=96`), 0 tarefas ativas evictadas |
+| Leitor lento (`ov_slow_reader`) | 16w, 18 s; `SIGSTOP` no `dds-bench` em `t=5 s` por 10 s → `SIGCONT` | **`624 ok`, `0 timeout`, `0 erro`** (21,89 s) | Recuperação integral após pausa de 10 s do leitor sem travamento nem perda silenciosa |
+| Prazo vencido (`ov_deadline_expired`) | Sem agente, `orchestrator` ativo, 4w, 4 s, timeout 3 s | `8 timeout` (8 IDs) | Orquestrador expirou **8/8** tarefas `PENDING` com `DEADLINE_EXCEEDED` (e `reaper` em `final_63` comprova entrega `FAILED(DEADLINE_EXCEEDED)` ao cliente quando prazo do cliente > deadline da task) |
+| Dono interrompido (`ov_kill9_restart`) | `orchestrator` + `ov-k9-a1` (16 slots), `kill -9` em `t=4 s`, sobe `ov-k9-a2` em `t=5 s` | `325 ok`, `9 timeout` (334 IDs); `39` reatribuições do reaper | **Achado crítico ligado ao WHC `TransientLocal`:** ao morrer `ov-k9-a1`, suas 192 amostras `DONE` sumiram da malha, mas o writer `TransientLocal` do cliente manteve os 192 `PENDING` históricos vivos; quando `ov-k9-a2` entrou, o CycloneDDS entregou todos os 192 `PENDING` antigos, gerando **192 reexecuções zumbi** (`ov-k9-a1: 192`, `ov-k9-a2: 334`, `same_attempt_dups=192`) e atrasando 9 tarefas vivas até o timeout |
+| Ack final de 1 ms (`ov_ack_1ms`) | `AGENT_FINAL_WRITE_ACK_TIMEOUT_MS=1`, 16w, `--e2-observe stream`, 6 s | `384 ok`, `0 timeout`, `0 erro` (7,45 s) | Em `--release` loopback local, o `dds_write` do final completa em < 1 ms (sem estourar o ack); o caminho de cancelamento forçado (1 ms estourado → `FAILED` com `0` chunk final na malha) é comprovado em `output_ghost_final` (2/0 em `.61` e sob ASan em `.64`) |
+
+### 12.4 Repouso e retomada do Studio em release (`.63`, `9dde636`, 30 s estabilização + 3×60 s)
+
+| Condição | CPU nas 3 janelas de 60 s | Trocas de contexto (`/s`) | Wakeups / Pausas / Restarts | 1ª entrega pós-repouso | Desligamento | Meta `PREREG` §2 |
+|---|---|---:|---:|---:|---:|---|
+| `studio-noded` sem DDS | **0,000% · 0,000% · 0,000%** | 0,0 · 0,0 · 0,0 | — | — | **3 ms** (SIGTERM) | **PASS** |
+| `studio-noded` com DDS (0 streams) | **0,000% · 0,000% · 0,000%** | **1,5 · 1,4 · 1,5** | — | — | **4 ms** (SIGTERM) | **PASS** (< 1%) |
+| Sonda `SharedWaitSet` `vazio` (0 streams) | **0,000% · 0,000% · 0,000%** | 0,5 · 0,5 · 0,5 | **0 / 0 / 0** | **103–146 µs** | **32–56 µs** | **PASS** (< 1%) |
+| Sonda `SharedWaitSet` `ocioso` (1 stream) | **0,000% · 0,000% · 0,000%** | 0,5 · 0,5 · 0,5 | **0 / 0 / 0** | **96–146 µs** | **20–73 µs** | **PASS** (< 3%) |
+
+Comparado ao estado de referência (`.61`, `studio-noded` de outubro em `63%` de um núcleo; branch pré-T05 em `9%`–`11,7%` e ~1 760 ctxt/s), o `studio-noded` entregue em `--release` opera em **`0,000%` de CPU** e `1,5` troca/s.
+
+### 12.5 Decisão fundamentada sobre os experimentos da dissertação e reversão
+
+- **O que pode prosseguir imediatamente (com o código entregue `9dde636`, `=3.1.2`):**
+  - **EXP0, EXP1, EXP2 (E1/E2/E4/E5) e campanhas curtas/médias (< 10 000 tarefas por vida de processo, ~10–60 s por run independente com reinício de processos entre runs):** **LIBERADOS.** A barreira de 2 048 foi eliminada, os 1 754 testes do workspace + 23/23 TSan + 33/0 ASan estático estão verdes, `dds-bench` v2 mede sem dupla contagem, E4 aplica QoS real no writer com registro efetivo, `SharedWaitSet` zerou CPU ociosa (`0,000%`), e não há final fantasma nem perda silenciosa sob carga normal admitida (`0` timeouts em 3 008–47 074 tarefas).
+- **O que exige correção prévia ou mitigação explícita antes de rodar:**
+  1. **Campanhas de longa duração sem reinício de processo (> 20 000 tarefas no mesmo `agent`/`client`) e experimentos de `kill -9` + ingresso de novo agente (EXP3/failover com cliente contínuo):** **COM RESSALVA / BLOQUEADO PARA LONG-RUN CONTÍNUO** até implementar ciclo de vida de instâncias DDS (`dispose` + `unregister_instance` após confirmação terminal / TTL, ou revisão de `Durability`/`ResourceLimits` em `qos.rs` em lockstep com Python). Sem isso, o WHC `TransientLocal` cresce linearmente (~40 kB/task no agente, ~16 kB/task no cliente) e reenvia `PENDING` históricos quando um agente novo entra após a morte do anterior.
+  2. **Rajadas de inferência > 10 simultâneas no `llm-gateway`:** aplicar a proposta da T08 (`KeepLast(128) + ResourceLimits(128,1,128) + Volatile` em `profiles::llm()`) em lockstep antes de campanhas cloud/gateway com rajada > 10.
+  3. **Upgrade para `cyclonedds-rust` `3.1.3`/`3.2.0` + `p1_7_loan_last.patch`:** aguarda publicação manual pelo autor no crates.io (`cyclonedds-src` → `cyclonedds-derive` → `cyclonedds-build` → `cyclonedds-rust-sys` → `cyclonedds`).
+- **Instruções de reversão:** nenhuma tarefa alterou IDL, esquema XCDR ou migração de banco. Qualquer correção individual é reversível via `git revert <commit>` na branch `fix/review-2026-12-18` (ou `git checkout 993c269` para restaurar integralmente o estado pré-914). Para reativar o `studio-noded` de produção nas VMs `.61`/`.62`/`.64`, ver `PROGRESS.md` (recomenda-se substituir antes o binário de outubro pelo binário `--release` da branch).

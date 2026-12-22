@@ -1,0 +1,21 @@
+label=final_64_asan
+inicio_utc=2026-12-22T12:12:49.270Z
+descricao=T-914-21 ASan estatico nos cenarios DDS/FFI afetados (VM .64)
+dominio_dds=231
+vm_kernel=Linux 6.8.0-155-generic
+vm_cpu=QEMU Virtual CPU version 2.5+ nproc=8
+vm_mem_mb=14272 disco_livre=11G
+rustc_vm_default=rustc 1.100.1 (20ddd0171 2026-11-25)
+cargo_vm_default=cargo 1.100.1 (3acc79c0c 2026-11-05)
+cmake=cmake version 3.28.3
+cc=cc (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0
+src=<HOME>/dds-e2-2026-12-21/ws-dev
+git_head=9dde63676cc2000dbda91f9411debcf6584c99a5
+git_branch=HEAD
+diff_sha256=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+diff_linhas=0
+lockfile_sha256=c3b085676edd6c3a94b3067f5ca11e0cd57bbf044a807c44bab8af207768102a
+rustc_na_arvore=rustc 1.95.0 (59807616e 2026-04-14) rustc_nightly=rustc 1.103.0-nightly (1e69bab43 2026-12-19)
+fim_utc=2026-12-22T12:17:39.004Z
+rc=0
+resultado=T-914-21 final_64_asan rc=0

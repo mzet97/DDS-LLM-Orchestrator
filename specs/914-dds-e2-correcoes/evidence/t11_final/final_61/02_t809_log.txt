@@ -1,0 +1,64 @@
+   Compiling proc-macro2 v1.0.107
+   Compiling unicode-ident v1.0.24
+   Compiling quote v1.0.47
+   Compiling serde_core v1.0.230
+   Compiling libc v0.2.189
+   Compiling zmij v1.0.23
+   Compiling memchr v2.8.3
+   Compiling version_check v0.9.5
+   Compiling regex-syntax v0.8.11
+   Compiling serde_json v1.0.157
+   Compiling generic-array v0.14.7
+   Compiling anyhow v1.0.104
+   Compiling itoa v1.0.18
+   Compiling serde v1.0.230
+   Compiling aho-corasick v1.1.5
+   Compiling typenum v1.20.1
+   Compiling parking_lot_core v0.9.12
+   Compiling pin-project-lite v0.2.19
+   Compiling cfg-if v1.0.4
+   Compiling syn v3.0.3
+   Compiling futures-core v0.3.34
+   Compiling futures-sink v0.3.34
+   Compiling syn v2.0.119
+   Compiling futures-channel v0.3.34
+   Compiling thiserror v1.0.69
+   Compiling smallvec v1.15.2
+   Compiling futures-task v0.3.34
+   Compiling slab v0.4.12
+   Compiling scopeguard v1.2.0
+   Compiling futures-io v0.3.34
+   Compiling lock_api v0.4.14
+   Compiling regex-automata v0.4.18
+   Compiling crypto-common v0.1.7
+   Compiling block-buffer v0.10.4
+   Compiling errno v0.3.14
+   Compiling signal-hook-registry v1.4.8
+   Compiling digest v0.10.7
+   Compiling parking_lot v0.12.5
+   Compiling socket2 v0.6.5
+   Compiling mio v1.2.2
+   Compiling bytes v1.12.1
+   Compiling cpufeatures v0.2.17
+   Compiling sha2 v0.10.9
+   Compiling thiserror-impl v1.0.69
+   Compiling regex v1.13.1
+   Compiling serde_derive v1.0.230
+   Compiling futures-macro v0.3.34
+   Compiling tokio-macros v2.7.2
+   Compiling futures-util v0.3.34
+   Compiling tokio v1.54.2
+   Compiling cyclonedds-build v3.1.2
+   Compiling dds-contract v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/dds-contract)
+   Compiling futures-executor v0.3.34
+   Compiling futures v0.3.34
+    Finished `test` profile [unoptimized] target(s) in 12.22s
+     Running tests/t809_reproducibility.rs (<HOME>/dds-e2-2026-12-21/target/final61/debug/deps/t809_reproducibility-44eeee74c3d50fa7)
+
+running 3 tests
+test candidate_dependencies_use_exact_crates_io_versions ... ok
+test contract_inputs_are_repository_local ... ok
+test lockfile_records_registry_sources ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

@@ -1,0 +1,19 @@
+   Compiling dds-contract v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/dds-contract)
+   Compiling dds-dataspace v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/dds-dataspace)
+   Compiling client v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/client)
+   Compiling workflow-engine v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/workflow-engine)
+   Compiling benchmarks v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/benchmarks)
+   Compiling agent v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/agent)
+    Finished `test` profile [unoptimized] target(s) in 7.72s
+     Running tests/instrument_t06.rs (<HOME>/dds-e2-2026-12-21/target/chk/debug/deps/instrument_t06-d1fe320fff324e49)
+
+running 6 tests
+test classificacao_mutuamente_exclusiva_de_desfechos ... ok
+test defaults_e_resolucao_de_bracos_e4 ... ok
+test direct_reader_conta_uma_vez_sem_roteamento ... ok
+test e5_stream_timing_tracker_isola_tentativa_vencedora_e_finished_at_ns ... ok
+test jsonl_antigo_legivel_e_instrument_version_presente ... ok
+test task_event_bus_contadores_exatos_sem_dupla_contagem ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+

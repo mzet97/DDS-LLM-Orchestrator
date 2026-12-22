@@ -1,0 +1,14 @@
+   Compiling dds-contract v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/dds-contract)
+   Compiling dds-dataspace v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/dds-dataspace)
+   Compiling workflow-engine v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/workflow-engine)
+   Compiling agent v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/agent)
+    Finished `test` profile [unoptimized] target(s) in 12.89s
+     Running tests/claim_phases.rs (<HOME>/dds-e2-2026-12-21/target/chk/debug/deps/claim_phases-e3647e999c9b8e87)
+
+running 3 tests
+test claim_phase_timings_separa_espera_deliberada_do_overhead_real ... ok
+test controlled_claim_jitter_zero_e_delimitado ... ok
+test dds_tests::tres_agentes_em_disputa_contam_inicios_brutos_sem_duplicacao ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.23s
+

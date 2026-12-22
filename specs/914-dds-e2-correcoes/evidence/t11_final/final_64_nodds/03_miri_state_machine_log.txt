@@ -1,0 +1,82 @@
+warning: unused workspace dependency `russh-keys`
+  --> Cargo.toml:61:1
+   |
+61 | russh-keys = "0.49"
+   | ^^^^^^^^^^
+   |
+   = note: `cargo::unused_workspace_dependencies` is set to `warn` by default
+help: consider removing the workspace dependency `russh-keys`
+warning: workspace (manifest) generated 1 warning
+   Compiling serde_core v1.0.230
+   Compiling slab v0.4.12
+   Compiling tracing v0.1.44
+   Compiling serde_json v1.0.157
+   Compiling httpdate v1.0.3
+   Compiling subtle v2.6.1
+   Compiling bitflags v2.13.1
+   Compiling dds-contract v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/dds-contract)
+   Compiling autocfg v1.5.1
+   Compiling futures-util v0.3.34
+   Compiling hyper v1.11.0
+   Compiling rustls v0.23.46
+   Compiling rustversion v1.0.23
+   Compiling tokio-util v0.7.19
+   Compiling rusqlite v0.41.1
+   Compiling num-traits v0.2.19
+   Compiling iana-time-zone v0.1.65
+   Compiling matchit v0.7.3
+   Compiling chrono v0.4.45
+   Compiling serde v1.0.230
+   Compiling serde_path_to_error v0.1.20
+   Compiling hyper-util v0.1.20
+   Compiling tower v0.5.3
+   Compiling serde_urlencoded v0.7.1
+   Compiling toml_datetime v0.6.11
+   Compiling serde_spanned v0.6.9
+   Compiling futures-executor v0.3.34
+   Compiling tracing-serde v0.2.0
+   Compiling toml_edit v0.22.27
+   Compiling futures v0.3.34
+   Compiling axum-core v0.4.5
+   Compiling tokio-rustls v0.26.4
+   Compiling tower-http v0.6.11
+   Compiling orch-common v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/orch-common)
+   Compiling tracing-subscriber v0.3.23
+   Compiling qos-nfcm v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/qos-nfcm)
+   Compiling hyper-rustls v0.27.9
+   Compiling reqwest v0.12.28
+   Compiling dds-dataspace v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/dds-dataspace)
+   Compiling axum v0.7.9
+   Compiling toml v0.8.23
+   Compiling openrouter v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/openrouter)
+   Compiling policy-engine v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/policy-engine)
+   Compiling llm-gateway v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/llm-gateway)
+   Compiling orchestrator v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/orchestrator)
+    Finished `test` profile [unoptimized + partial debuginfo] target(s) in 10.91s
+     Running unittests src/lib.rs (<HOME>/dds-e2-2026-12-21/target/final64-miri/miri/x86_64-unknown-linux-gnu/debug/build/orchestrator/59f3762e4f0309b6/out/orchestrator-59f3762e4f0309b6)
+
+running 21 tests
+test state_machine::tests::expire_so_a_partir_de_pending ... ok
+test state_machine::tests::expiry_decisions ... ok
+test state_machine::tests::expiry_visibility ... ok
+test state_machine::tests::reassign_expires_after_the_ttl_and_requires_a_terminal_outcome ... ok
+test state_machine::tests::reassign_is_visible_when_mesh_matches_the_pending_requeue ... ok
+test state_machine::tests::reassign_stays_pending_while_the_previous_owner_holds_the_instance ... ok
+test state_machine::tests::reassign_tomada_nao_vira_terminal ... ok
+test state_machine::tests::test_complete_emits_canonical_finish_reason ... ok
+test state_machine::tests::test_dead_other_owner_requeues_from_fresh ... ok
+test state_machine::tests::test_invalid_transition_rejected ... ok
+test state_machine::tests::test_live_other_owner_blocks_requeue ... ok
+test state_machine::tests::test_mesh_terminal_blocks_requeue ... ok
+test state_machine::tests::test_no_fresh_falls_back_to_stale ... ok
+test state_machine::tests::test_reassign_increments_retry ... ok
+test state_machine::tests::test_reassign_limpa_target_agent ... ok
+test state_machine::tests::test_reassign_max_retries_fails ... ok
+test state_machine::tests::test_reassign_renova_created_at_ns ... ok
+test state_machine::tests::test_reclaim_after_reassign_full_cycle ... ok
+test state_machine::tests::test_unknown_wire_status_rejected ... ok
+test state_machine::tests::test_valid_transitions ... ok
+test state_machine::tests::transicao_de_expiracao_pending_para_failed ... ok
+
+test result: ok. 21 passed; 0 failed; 0 ignored; 0 measured; 14 filtered out; finished in 3.82s
+

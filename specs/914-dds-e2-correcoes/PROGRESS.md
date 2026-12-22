@@ -10,14 +10,15 @@ VM_HOSTS=… VM_USER=… VM_PW=… python lan_coord.py status
 VM_HOSTS=… VM_USER=… VM_PW=… python lan_coord.py run --vm 62 --label <rótulo> --timeout 1800 --dds --wait -- <script> <args>
 ```
 
-## Estado (2026-12-22, UTC)
+## Estado (2026-12-22, UTC — CONCLUÍDA)
 
-- Repos: workspace abriu a campanha em `993c269` e a lib em `edf3751` (ambos iguais ao `origin`). **Enviados:**
-  `05a7c2c` (Marco 1: T01 e T02 T-914-06/07), `72505cf` (Marco 2: T-914-08, 08b, 08c e fechamento da T02) e o Marco 3
-  ("instrumento e CPU": T04, T03, T05 e T06, incluindo `191aa95` e o fechamento da T06) em `origin/fix/review-2026-12-18`.
-- VMs `.61`–`.64` ligadas; campanha em `~/dds-e2-2026-12-21/`. `ws` = `993c269` (referência); `ws-dev` = `72e04e3`
-  (limpo, sem `wip.patch`) nas quatro. Na `.62`: binários release em `target/rel/release/` (`b_t07_rel`, a atualizar
-  para a matriz final em release); ≈ 5,3 GB livres. Na `.63`: alvo `chk` e `bin/t05-antes/`, `bin/t05-depois/`.
+- **Fase 914 CONCLUÍDA (T-914-01..23 todas `[x]`)** na branch `fix/review-2026-12-18` (enviada para `origin`).
+- Repos: workspace abriu a campanha em `993c269` e a lib em `edf3751` (ambos iguais ao `origin`). Código entregue
+  validado nos testes finais e na matriz em release em **`9dde636`** (+ commit de fechamento T-914-23 com evidências e
+  relatórios finais).
+- VMs `.61`–`.64` ligadas; campanha em `~/dds-e2-2026-12-21/`. `ws` = `993c269` (referência); `ws-dev` sincronizado com
+  o HEAD final (limpo, sem `wip.patch`) nas quatro. Binários `--release` (`NEEDED_ddsc=0`) em `.62` (`target/rel/release`
+  e `target/rel-ctrl/release`) e `.63` (`bin/t12-studio-rel/`).
 - `studio-noded`: parado e **desabilitado** na `.61`, `.62` (unidade de sistema e de usuário) e `.64` (unidade de
   usuário), por decisão do autor. Reabilitar: `sudo systemctl enable --now studio-noded.service` e
   `XDG_RUNTIME_DIR=/run/user/1000 systemctl --user enable --now studio-noded.service`. **Nunca executar
@@ -88,17 +89,26 @@ VM_HOSTS=… VM_USER=… VM_PW=… python lan_coord.py run --vm 62 --label <rót
   `topic_caches_2048_distinct_tasks_and_outputs` (`4,595 ms` vs `1,090 ms` para 2 048 blocos de 1 ID). Criterion contra
   `993c269`: `push_output` −9,7% a −16,6%, `upsert_and_read_task` −6,9%, `write_loan` −4,9%; DHAT neutro. Evidência em
   `evidence/t10/`.
-- **Candidatos abertos:** no cliente, a admissão de terminais repetidos (T10); na lib, expor o status de ownership
-  perdido do writer (`dds_get_ownership_lost_status`, P1-11) para o agente só republicar o terminal que perdeu a
-  arbitragem; um strength entre o do cliente e o do agente para a expiração (§4.5).
+- **T-914-21 fechada** (`REPORT.md` §11, sobre `9dde636` limpo): `.61` 7/7 `rc=0` (`WS_CLIPPY_FAIL=0`,
+  `WS_CLIPPY_ENV_BLOCKED=0`, `WS_TEST_FAIL=0`, `WS_TEST_ENV_BLOCKED=0`, **1 754/0/2**); `.63` 7 suítes novas **28/0/0**
+  + 5 checks `--features security`; `.64` `ws_tsan.sh` **23/23** (`706/0`, `0` relatórios), ASan estático **33/0** (0
+  novas supressões), Miri **31/0** (`budget_tests` bloqueado em upstream `parking_lot_core 0.9.12` `SYS_futex`).
+- **T-914-22 fechada** (`REPORT.md` §12, `--release`, `NEEDED_ddsc=0`): A/B 5 pares (`16w` empate `51,6/s`, `64w`
+  `50,6 → 199,6/s` e `0` timeouts, `128w` `57,9 → 390,7/s` e `0` timeouts com p99 `314–1 248 ms`); sustentado 95 s
+  (`23 614`/`47 074` IDs, `0` erros, RSS FAIL `+195%`/`+190%` por WHC `TransientLocal` do CycloneDDS com `TopicCaches`
+  fixo em 2 048); sobrecarga/falha 5/5 (incl. 192 reexecuções zumbi em `ov_kill9_restart` pelo mesmo WHC do cliente);
+  Studio + sonda em release (`.63`, 30 s + 3×60 s): **`0,000%` CPU** em todas as condições.
+- **T-914-23 fechada:** `REPORT.md` §§0–12, `tasks.md`, `PROGRESS.md`, `notes.md` §I.0d, ponteiros `AGENTS.md`/`CLAUDE.md`,
+  `sweep914.py` = 0 achados e push final.
 
-## Próximos comandos
+## Próximas decisões do autor (fora do escopo da fase 914)
 
-1. **Testes finais no código entregue (T-914-21):** VM `.61` (7 comandos do prompt master, verificando
-   `WS_CLIPPY_FAIL=0`, `WS_CLIPPY_ENV_BLOCKED=0`, `WS_TEST_FAIL=0`, `WS_TEST_ENV_BLOCKED=0`), VM `.63` (testes novos e
-   caminhos de `security`), VM `.64` (`tools/ws_tsan.sh`, Miri em `benchmarks::instrument`, ASan estático).
-2. **Matriz de medição em release (T-914-22, `.62`/`.63`):** A/B principal (`993c269` vs HEAD, 16/64/128 workers × 12 s,
-   ≥ 5 pares alternados), sustentado (`64` e `128` `shared`, ≥ 90 s e ≥ 10 mil IDs distintos), sobrecarga e falha,
-   repouso e retomada do Studio em release.
-3. **Fechamento (T-914-23):** atualizar `REPORT.md`, `notes.md` §I.0c, ponteiros `AGENTS.md`/`CLAUDE.md`, push final e
-   resposta em cinco partes.
+1. **Ciclo de vida de instâncias `TransientLocal` (`Tasks`/`TaskOutput`):** implementar `dispose`/`unregister_instance`
+   após confirmação terminal (ou revisão de `Durability`/`ResourceLimits` em lockstep) antes de campanhas longas
+   (> 20k tarefas/processo) ou failover com cliente contínuo (`REPORT.md` §12.2–§12.3).
+2. **QoS do `llm-gateway` (T08):** aplicar `KeepLast(128) + ResourceLimits(128,1,128) + Volatile` em lockstep antes de
+   campanhas cloud com rajadas > 10.
+3. **Publicação de `cyclonedds-rust` `edf3751` (T09):** decidir `3.1.3` vs `3.2.0` (`is_transient`), publicar os 5
+   crates em ordem e aplicar `evidence/t09/p1_7_loan_last.patch`.
+4. **Produção `studio-noded`:** substituir o binário de outubro nas VMs `.61`/`.62`/`.64` pelo binário `--release` da
+   branch (`0,000%` CPU vs `63%`) e manter apenas uma unidade systemd ativa.

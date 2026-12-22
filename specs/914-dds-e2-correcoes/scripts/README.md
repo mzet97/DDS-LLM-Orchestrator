@@ -49,6 +49,11 @@ Regras que valem para todos:
 | `t09_lib.sh` / `t09_apply_exp.py` | T09 na `.63`: ensaio reprodutível (`=3.1.2`), cópia descartável experimental (`=3.1.3` + `[patch.crates-io]` + `Loan::last()` + falha de conversão) e os gates de CI/MSRV/doctests da biblioteca |
 | `t09_san.sh` | T09 na `.64`: Miri em `cyclonedds::error::tests` e ASan estático em `cyclonedds --test loan_last` |
 | `t10_prof.sh` | T10 na `.62`: Criterion (`cache_hotpath`, `cache_hasher`, `write_loan` com `--save-baseline`/`--baseline`) e DHAT (`dhat_cache_profile`) comparando `ws` (`993c269`) vs `ws-dev` |
+| `t11_final_61.sh` | T-914-21 na `.61`: os 7 comandos finais do Prompt Master (`fmt`, `t809`, `writer_pool`, `shared_waitset`, `output_ghost_final`, `tools/ws_clippy.sh`, `tools/ws_test.sh`) no commit entregue |
+| `t11_final_63.sh` | T-914-21 na `.63`: 7 suítes novas da fase 914 + 5 checks `--features security` + build `--release` do `studio-noded` e sonda do WaitSet |
+| `t11_final_64_nodds.sh` / `t11_final_64_asan.sh` | T-914-21 na `.64`: `tools/ws_tsan.sh` + Miri (caminhos Rust puros modificados) e ASan estático (sem novas supressões) nos 4 cenários DDS/FFI afetados |
+| `t12_matrix.sh` / `analyze_t12.py` | T-914-22 na `.62` (`--release`, domínio 231): A/B 5 pares alternados (16/64/128w × 12 s, mesmo instrumento `v2`) + controles ponta-a-ponta `993c269`, sustentado 95 s (64/128w) e 5 cenários de sobrecarga/falha |
+| `t12_studio_rel.sh` | T-914-22 na `.63` (`--release`, domínio 231): `studio-noded` sem/com DDS (30 s estabilização + 3×60 s + SIGTERM) e sonda `vazio`/`ocioso` (3×60 s) |
 
 ## Como reproduzir a T01 (`REPORT.md` §1)
 

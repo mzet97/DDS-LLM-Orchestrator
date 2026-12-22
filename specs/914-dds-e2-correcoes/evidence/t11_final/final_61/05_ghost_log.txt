@@ -1,0 +1,165 @@
+   Compiling smallvec v1.15.2
+   Compiling syn v3.0.3
+   Compiling syn v2.0.119
+   Compiling stable_deref_trait v1.2.1
+   Compiling find-msvc-tools v0.1.11
+   Compiling shlex v2.0.1
+   Compiling futures-sink v0.3.34
+   Compiling tracing-core v0.1.36
+   Compiling writeable v0.6.4
+   Compiling futures-channel v0.3.34
+   Compiling parking_lot_core v0.9.12
+   Compiling cc v1.4.3
+   Compiling litemap v0.8.3
+   Compiling utf8_iter v1.0.4
+   Compiling icu_properties_data v2.3.0
+   Compiling parking_lot v0.12.5
+   Compiling icu_normalizer_data v2.3.0
+   Compiling http v1.5.0
+   Compiling zeroize v1.9.0
+   Compiling foldhash v0.2.0
+   Compiling percent-encoding v2.3.2
+   Compiling hashbrown v0.17.1
+   Compiling rustls-pki-types v1.15.1
+   Compiling getrandom v0.2.17
+   Compiling untrusted v0.9.0
+   Compiling httparse v1.10.1
+   Compiling vcpkg v0.2.15
+   Compiling try-lock v0.2.5
+   Compiling rustls v0.23.46
+   Compiling pkg-config v0.3.34
+   Compiling http-body v1.1.0
+   Compiling tower-service v0.3.3
+   Compiling want v0.3.1
+   Compiling form_urlencoded v1.2.3
+   Compiling utf8parse v0.2.2
+   Compiling subtle v2.6.1
+   Compiling bitflags v2.13.1
+   Compiling atomic-waker v1.1.2
+   Compiling regex-automata v0.4.18
+   Compiling anstyle-parse v1.0.0
+   Compiling sync_wrapper v1.0.2
+   Compiling log v0.4.33
+   Compiling equivalent v1.0.2
+   Compiling colorchoice v1.0.5
+   Compiling ring v0.17.14
+   Compiling libsqlite3-sys v0.39.1
+   Compiling anstyle-query v1.1.5
+   Compiling ipnet v2.12.1
+   Compiling is_terminal_polyfill v1.70.2
+   Compiling tower-layer v0.3.3
+   Compiling base64 v0.22.1
+   Compiling anstream v1.0.0
+   Compiling indexmap v2.14.0
+   Compiling hashlink v0.12.3
+   Compiling webpki-roots v1.0.12
+   Compiling fallible-streaming-iterator v0.1.9
+   Compiling winnow v0.7.15
+   Compiling fallible-iterator v0.3.0
+   Compiling toml_write v0.1.2
+   Compiling heck v0.5.0
+   Compiling strsim v0.11.1
+   Compiling ryu v1.0.23
+   Compiling clap_builder v4.6.6
+   Compiling dashmap v6.2.1
+   Compiling http-body-util v0.1.5
+   Compiling synstructure v0.13.2
+   Compiling lazy_static v1.5.0
+   Compiling sharded-slab v0.1.7
+   Compiling matchers v0.2.0
+   Compiling tracing-log v0.2.0
+   Compiling thread_local v1.1.10
+   Compiling nu-ansi-term v0.50.3
+   Compiling hostname v0.4.2
+   Compiling regex v1.13.1
+   Compiling serde_derive v1.0.230
+   Compiling tokio-macros v2.7.2
+   Compiling zerofrom-derive v0.1.7
+   Compiling yoke-derive v0.8.2
+   Compiling zerovec-derive v0.11.5
+   Compiling tokio v1.54.2
+   Compiling displaydoc v0.2.7
+   Compiling futures-macro v0.3.34
+   Compiling zerocopy-derive v0.8.56
+   Compiling tracing-attributes v0.1.31
+   Compiling zerofrom v0.1.8
+   Compiling yoke v0.8.3
+   Compiling zerovec v0.11.7
+   Compiling zerotrie v0.2.5
+   Compiling futures-util v0.3.34
+   Compiling tinystr v0.8.4
+   Compiling potential_utf v0.1.6
+   Compiling icu_locale_core v2.3.0
+   Compiling icu_collections v2.3.0
+   Compiling tracing v0.1.44
+   Compiling thiserror-impl v1.0.69
+   Compiling rustls-webpki v0.103.16
+   Compiling zerocopy v0.8.56
+   Compiling serde v1.0.230
+   Compiling icu_provider v2.3.0
+   Compiling icu_normalizer v2.3.0
+   Compiling icu_properties v2.3.0
+   Compiling thiserror v1.0.69
+   Compiling async-stream-impl v0.3.6
+   Compiling thiserror-impl v2.0.20
+   Compiling cyclonedds-build v3.1.2
+   Compiling async-stream v0.3.6
+   Compiling cyclonedds-derive v3.1.2
+   Compiling idna_adapter v1.2.2
+   Compiling idna v1.1.0
+   Compiling dds-contract v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/dds-contract)
+   Compiling futures-executor v0.3.34
+   Compiling thiserror v2.0.20
+   Compiling hyper v1.11.0
+   Compiling url v2.5.9
+   Compiling tower v0.5.3
+   Compiling toml_datetime v0.6.11
+   Compiling serde_spanned v0.6.9
+   Compiling hyper-util v0.1.20
+   Compiling cyclonedds v3.1.2
+   Compiling async-trait v0.1.92
+   Compiling tower-http v0.6.11
+   Compiling toml_edit v0.22.27
+   Compiling futures v0.3.34
+   Compiling tokio-util v0.7.19
+   Compiling ahash v0.8.12
+   Compiling rusqlite v0.41.1
+   Compiling orch-common v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/orch-common)
+   Compiling serde_urlencoded v0.7.1
+   Compiling clap_derive v4.6.4
+   Compiling half v2.7.1
+   Compiling tracing-serde v0.2.0
+   Compiling tinytemplate v1.2.1
+   Compiling tracing-subscriber v0.3.23
+   Compiling ciborium-ll v0.2.2
+   Compiling ciborium v0.2.2
+   Compiling tokio-rustls v0.26.4
+   Compiling hyper-rustls v0.27.9
+   Compiling reqwest v0.12.28
+   Compiling toml v0.8.23
+   Compiling clap v4.6.6
+   Compiling criterion v0.5.1
+   Compiling openrouter v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/openrouter)
+   Compiling dds-dataspace v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/dds-dataspace)
+   Compiling workflow-engine v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/workflow-engine)
+   Compiling agent v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/agent)
+    Finished `test` profile [unoptimized] target(s) in 26.44s
+     Running tests/output_ghost_final.rs (<HOME>/dds-e2-2026-12-21/target/final61/debug/deps/output_ghost_final-2effcfdee8b81bd8)
+
+running 2 tests
+test ack_do_final_esgotado_publica_failed_sem_final_fantasma ... 2026-12-22T10:24:48.277813Z  INFO dds_dataspace: DataSpace iniciado com 19 tópicos domain_id=117 ownership_strength=10
+2026-12-22T10:24:48.793709Z  INFO dds_dataspace: DataSpace iniciado com 19 tópicos domain_id=117 ownership_strength=100
+2026-12-22T10:24:48.795628Z  INFO agent::dds: claim loop iniciado agent_id=agent-p1-10 queue_cap=16
+2026-12-22T10:24:51.354540Z ERROR agent::dds: processamento falhou task_id="p1-10-ghost" error=timeout (1ms) aguardando ack do write final; cancelado antes de o worker iniciar
+2026-12-22T10:24:51.404144Z  WARN dds_dataspace::writer_pool: writer_pool: write final cancelado pelo produtor antes de iniciar — chunk final NÃO escrito task_id=p1-10-ghost
+2026-12-22T10:24:52.950229Z  INFO dds_dataspace: DataSpace encerrando
+ok
+test com_prazos_normais_a_task_vai_a_done_com_um_unico_final ... 2026-12-22T10:24:52.985316Z  INFO dds_dataspace: DataSpace iniciado com 19 tópicos domain_id=117 ownership_strength=10
+2026-12-22T10:24:53.501722Z  INFO dds_dataspace: DataSpace iniciado com 19 tópicos domain_id=117 ownership_strength=100
+2026-12-22T10:24:53.503682Z  INFO agent::dds: claim loop iniciado agent_id=agent-p1-10 queue_cap=16
+2026-12-22T10:24:56.105154Z  INFO agent::dds: task concluída task_id="t04-normal" latency_ms=2
+2026-12-22T10:24:57.608780Z  INFO dds_dataspace: DataSpace encerrando
+ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.37s
+

@@ -1,0 +1,13 @@
+   Compiling dds-contract v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/dds-contract)
+   Compiling dds-dataspace v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/dds-dataspace)
+   Compiling policy-engine v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/policy-engine)
+   Compiling llm-gateway v0.1.0 (<HOME>/dds-e2-2026-12-21/ws-dev/crates/llm-gateway)
+    Finished `test` profile [unoptimized] target(s) in 10.46s
+     Running tests/qos_burst_dds.rs (<HOME>/dds-e2-2026-12-21/target/chk/debug/deps/qos_burst_dds-6218c91c498cbaa5)
+
+running 2 tests
+test t08_gateway_real_com_http_falso_e_qos_atual ... ok
+test t08_varredura_qos_rajadas_leitor_atrasado_e_ingresso_tardio ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 32.73s
+
