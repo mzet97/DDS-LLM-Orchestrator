@@ -70,6 +70,7 @@ def _run_dds_bench_once(
     workers: int,
     qos_override: dict[str, Any] | None,
     out_dir: Path,
+    settle_s: float = 0.8,
 ) -> dict[str, Any]:
     """Sobe `agent --engine mock` + `dds-bench` sob a política QoS especificada."""
     env = os.environ.copy()
@@ -89,7 +90,7 @@ def _run_dds_bench_once(
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
     )
-    time.sleep(0.8)
+    time.sleep(settle_s)
     try:
         t0 = time.monotonic()
         proc = subprocess.run(
@@ -239,7 +240,15 @@ def run_exp5(
             try:
                 for r_idx in range(min(n_runs, 10) if mode == "full" else n_runs):
                     if use_real and bin_dir is not None:
-                        res = _run_dds_bench_once(bin_dir, dds_domain, duration_s, 8, {"topic": "both", "profile": "QoS_Balanced"}, out_dir / "raw")
+                        res = _run_dds_bench_once(
+                            bin_dir,
+                            dds_domain,
+                            max(duration_s, 3),
+                            8,
+                            {"topic": "both", "profile": "QoS_Balanced"},
+                            out_dir / "raw",
+                            settle_s=2.5 if netem_applied else 0.8,
+                        )
                     else:
                         res = {"rc": 0, "submitted": 50, "ok": 50, "errors": 0, "timeouts": 0, "throughput_rps": 95.0, "delivery_rate": 1.0, "elapsed_s": 0.5}
                     tps.append(res["throughput_rps"])

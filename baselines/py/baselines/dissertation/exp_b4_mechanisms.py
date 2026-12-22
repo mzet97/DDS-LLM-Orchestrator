@@ -501,8 +501,14 @@ def run_exp12(
             refresh_s = 0.25
             if mode != "dry-run" and sn_bin is not None:
                 port = 18910 + ex_i
+                sn_env = os.environ.copy()
+                sn_env["STUDIO_NODE_BIND"] = "127.0.0.1"
+                sn_env["STUDIO_NODE_PORT"] = str(port)
+                sn_env["STUDIO_NODE_DDS_DOMAIN"] = str(dds_domain)
+                sn_env["STUDIO_NODE_DB"] = str(out_dir / f"studio_ops_{ex_i}.db")
                 sn_proc = subprocess.Popen(
-                    [str(sn_bin), "--bind", f"127.0.0.1:{port}", "--dds-domain", str(dds_domain)],
+                    [str(sn_bin)],
+                    env=sn_env,
                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                 )
                 try:
@@ -510,7 +516,7 @@ def run_exp12(
                     ready = False
                     while time.monotonic() - t_probe < 5.0:
                         try:
-                            with urllib.request.urlopen(f"http://127.0.0.1:{port}/health", timeout=1) as resp:
+                            with urllib.request.urlopen(f"http://127.0.0.1:{port}/version", timeout=1) as resp:
                                 if resp.status == 200:
                                     ready = True
                                     break
@@ -518,10 +524,14 @@ def run_exp12(
                             time.sleep(0.05)
                     t_r = time.monotonic()
                     if ready:
-                        with urllib.request.urlopen(f"http://127.0.0.1:{port}/health", timeout=2) as r1:
-                            _ = r1.read()
-                        with urllib.request.urlopen(f"http://127.0.0.1:{port}/health", timeout=2) as r2:
-                            _ = r2.read()
+                        with urllib.request.urlopen(f"http://127.0.0.1:{port}/services", timeout=2) as r1:
+                            b1 = r1.read()
+                        with urllib.request.urlopen(f"http://127.0.0.1:{port}/operations", timeout=2) as r2:
+                            b2 = r2.read()
+                        # Idempotência de leitura de estado
+                        with urllib.request.urlopen(f"http://127.0.0.1:{port}/services", timeout=2) as r3:
+                            b3 = r3.read()
+                        step_ok = (b1 == b3) and len(b2) >= 2
                         refresh_s = time.monotonic() - t_r
                     else:
                         step_ok = False
