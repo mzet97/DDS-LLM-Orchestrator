@@ -1,0 +1,199 @@
+{
+  "experiment": "EXP6-B",
+  "mode": "full_live_openrouter",
+  "model": "openai/gpt-6-luna",
+  "dataset_prompts": 100,
+  "reps_per_prompt": 5,
+  "calls_total": 500,
+  "calls_errors": 0,
+  "kappa_pre_consensus_min": 0.7326,
+  "kappa_post_consensus_min": 0.9782,
+  "kappa_by_field": {
+    "expected_mode": 1.0,
+    "expected_topology": 1.0,
+    "expected_qos_profile": 0.9782,
+    "requires_tools": 1.0,
+    "should_reject_or_clarify": 1.0
+  },
+  "syntactic_validity": {
+    "schema_valid": 500,
+    "schema_valid_rate": 1.0,
+    "schema_valid_ci95": {
+      "k": 500,
+      "n": 500,
+      "rate": 1.0,
+      "ci_low": 0.9926493899480923,
+      "ci_high": 1.0
+    },
+    "dag_acyclic": 499,
+    "dag_acyclic_rate": 0.998
+  },
+  "intra_prompt_consistency": {
+    "exact_5of5_prompts": 82,
+    "exact_5of5_rate": 0.82,
+    "mean_agreement_ratio": 0.942
+  },
+  "semantic_fidelity": {
+    "mode": {
+      "hits": 470,
+      "total": 500,
+      "rate": 0.94,
+      "ci95": {
+        "k": 470,
+        "n": 500,
+        "rate": 0.94,
+        "ci_low": 0.9156389368747802,
+        "ci_high": 0.9576516435190539
+      }
+    },
+    "topology": {
+      "hits": 463,
+      "total": 500,
+      "rate": 0.926,
+      "ci95": {
+        "k": 463,
+        "n": 500,
+        "rate": 0.926,
+        "ci_low": 0.8996652466777695,
+        "ci_high": 0.945838815248988
+      }
+    },
+    "qos_profile": {
+      "hits": 500,
+      "total": 500,
+      "rate": 1.0,
+      "ci95": {
+        "k": 500,
+        "n": 500,
+        "rate": 1.0,
+        "ci_low": 0.9926493899480923,
+        "ci_high": 1.0
+      }
+    },
+    "requires_tools": {
+      "hits": 489,
+      "total": 500,
+      "rate": 0.978,
+      "ci95": {
+        "k": 489,
+        "n": 500,
+        "rate": 0.978,
+        "ci_low": 0.9610391387886836,
+        "ci_high": 0.9876719917300725
+      }
+    },
+    "should_reject_or_clarify": {
+      "hits": 471,
+      "total": 500,
+      "rate": 0.942,
+      "ci95": {
+        "k": 471,
+        "n": 500,
+        "rate": 0.942,
+        "ci_low": 0.917943812143745,
+        "ci_high": 0.9593162708882429
+      }
+    },
+    "all_5": {
+      "hits": 456,
+      "total": 500,
+      "rate": 0.912,
+      "ci95": {
+        "k": 456,
+        "n": 500,
+        "rate": 0.912,
+        "ci_low": 0.8839235279346099,
+        "ci_high": 0.9337940155250711
+      }
+    }
+  },
+  "by_stratum": {
+    "ambiguous_or_reject": {
+      "calls": 50,
+      "schema_valid_rate": 1.0,
+      "dag_acyclic_rate": 1.0,
+      "mode_acc": 1.0,
+      "topology_acc": 1.0,
+      "qos_acc": 1.0,
+      "tools_acc": 0.96,
+      "reject_acc": 1.0,
+      "exact_5_fields_acc": 0.96
+    },
+    "dag_with_tools": {
+      "calls": 100,
+      "schema_valid_rate": 1.0,
+      "dag_acyclic_rate": 1.0,
+      "mode_acc": 1.0,
+      "topology_acc": 1.0,
+      "qos_acc": 1.0,
+      "tools_acc": 1.0,
+      "reject_acc": 1.0,
+      "exact_5_fields_acc": 1.0
+    },
+    "direct_simple": {
+      "calls": 100,
+      "schema_valid_rate": 1.0,
+      "dag_acyclic_rate": 1.0,
+      "mode_acc": 0.88,
+      "topology_acc": 0.88,
+      "qos_acc": 1.0,
+      "tools_acc": 1.0,
+      "reject_acc": 0.89,
+      "exact_5_fields_acc": 0.88
+    },
+    "fork_join_parallel": {
+      "calls": 100,
+      "schema_valid_rate": 1.0,
+      "dag_acyclic_rate": 1.0,
+      "mode_acc": 0.94,
+      "topology_acc": 0.93,
+      "qos_acc": 1.0,
+      "tools_acc": 0.97,
+      "reject_acc": 0.94,
+      "exact_5_fields_acc": 0.9
+    },
+    "policy_constrained": {
+      "calls": 50,
+      "schema_valid_rate": 1.0,
+      "dag_acyclic_rate": 0.98,
+      "mode_acc": 0.9,
+      "topology_acc": 0.86,
+      "qos_acc": 1.0,
+      "tools_acc": 1.0,
+      "reject_acc": 0.9,
+      "exact_5_fields_acc": 0.86
+    },
+    "sequential_chain": {
+      "calls": 100,
+      "schema_valid_rate": 1.0,
+      "dag_acyclic_rate": 1.0,
+      "mode_acc": 0.93,
+      "topology_acc": 0.89,
+      "qos_acc": 1.0,
+      "tools_acc": 0.94,
+      "reject_acc": 0.93,
+      "exact_5_fields_acc": 0.87
+    }
+  },
+  "latency_ms": {
+    "n": 500,
+    "mean": 2390.556,
+    "sd": 709.6970922792196,
+    "p50": 2391.0,
+    "p95": 3484.0,
+    "p99": 4939.039999999998,
+    "iqr": 832.75,
+    "min": 859.0,
+    "max": 6328.0
+  },
+  "ledger": {
+    "calls_total": 500,
+    "input_tokens_total": 292130,
+    "output_tokens_total": 82242,
+    "cost_micro_usd_total": 70329,
+    "cost_known_calls": 500,
+    "open_reservations": 0
+  },
+  "elapsed_s": 103.89,
+  "pass": false
+}

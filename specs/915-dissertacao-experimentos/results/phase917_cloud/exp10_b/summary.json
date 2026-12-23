@@ -1,0 +1,90 @@
+{
+  "experiment": "EXP10-B",
+  "mode": "full_live_openrouter",
+  "model": "deepseek/deepseek-v4.1-flash-1017",
+  "dds_domain": 195,
+  "calls_planned": 30,
+  "calls_succeeded": 30,
+  "calls_failed": 0,
+  "exact_math_answers": 30,
+  "latency_ms": {
+    "n": 30,
+    "mean": 1603.2594359043287,
+    "sd": 789.9423375711942,
+    "p50": 1540.8023919881089,
+    "p95": 2939.2839478998208,
+    "p99": 4090.8968415416907,
+    "iqr": 734.0021502459422,
+    "min": 649.3507940031122,
+    "max": 4519.458486000076
+  },
+  "ttfc_ms": {
+    "n": 30,
+    "mean": 1602.1333333333334,
+    "sd": 789.9095859799327,
+    "p50": 1539.5,
+    "p95": 2937.8499999999995,
+    "p99": 4089.380000000001,
+    "iqr": 734.0,
+    "min": 648.0,
+    "max": 4518.0
+  },
+  "fail_closed_budget_1uusd_rejected": true,
+  "fail_closed_error": "submit-daemon falhou: {'error': 'task falhou: inferência falhou: openrouter (402/budget_exceeded): orcamento excedido antes da chamada', 'req_id': 'r1', 'success': False}",
+  "ledger": {
+    "tables": [
+      "campaigns",
+      "authorizations",
+      "reservations",
+      "incidents",
+      "calls"
+    ],
+    "res_cols": [
+      "reservation_id",
+      "campaign_id",
+      "profile",
+      "process_id",
+      "holder",
+      "reserved_micro_usd",
+      "state",
+      "created_at_ns",
+      "settled_at_ns",
+      "evidence"
+    ],
+    "reservations_by_state": [
+      {
+        "state": "reconciled",
+        "count": 30,
+        "reserved_micro_usd": 1500000
+      }
+    ],
+    "call_cols": [
+      "call_id",
+      "reservation_id",
+      "framework",
+      "requested_model",
+      "resolved_model",
+      "provider",
+      "endpoint",
+      "input_tokens",
+      "output_tokens",
+      "reasoning_tokens",
+      "cached_tokens",
+      "cost_micro_usd",
+      "cost_status",
+      "retry_index",
+      "started_at_ns",
+      "ended_at_ns",
+      "status",
+      "error_class"
+    ],
+    "calls_total": 30,
+    "input_tokens_total": 0,
+    "output_tokens_total": 0,
+    "cost_micro_usd_total": 351,
+    "cost_known_calls": 30
+  },
+  "gateway_log_events": 1,
+  "errors": [],
+  "pass": true
+}
