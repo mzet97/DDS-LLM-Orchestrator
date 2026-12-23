@@ -122,7 +122,7 @@ where
 }
 
 async fn index() -> Json<Value> {
-    Json(json!({"service": "dds-control-panel-supervisor", "version": "0.2.0", "runtime": "rust"}))
+    Json(json!({"service": "dds-control-panel-supervisor", "version": "0.3.0", "runtime": "rust"}))
 }
 
 pub fn router(state: Arc<AppState>) -> Router {

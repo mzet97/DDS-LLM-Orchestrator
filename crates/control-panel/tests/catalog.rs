@@ -20,8 +20,6 @@ fn catalog_contains_rust_core_services() {
         "mcp_gateway",
         "observability",
         "studio_node",
-        "submit_daemon",
-        "workflow_engine",
         "det_responder",
     ] {
         let svc = catalog.get(name).expect("servico no catalogo");
@@ -36,6 +34,16 @@ fn catalog_contains_rust_core_services() {
     assert!(
         !catalog.contains_key("llama_server"),
         "llama_server foi descontinuado na arquitetura cloud-native"
+    );
+    let det = catalog.get("det_responder").expect("det_responder");
+    assert!(
+        det.command.iter().any(|a| a == "--domain"),
+        "det-responder usa --domain: {:?}",
+        det.command
+    );
+    assert!(
+        !det.command.iter().any(|a| a == "--dds-domain"),
+        "det-responder rejeita --dds-domain"
     );
 }
 
@@ -75,7 +83,7 @@ fn resolve_cloud_openrouter_preset_has_gateway_and_agents() {
     assert!(resolved.contains_key("orchestrator"));
     assert!(resolved.contains_key("policy_engine"));
     assert!(resolved.contains_key("llm_gateway"));
-    assert!(resolved.contains_key("submit_daemon"));
+    assert!(resolved.contains_key("observability"));
 }
 
 #[test]

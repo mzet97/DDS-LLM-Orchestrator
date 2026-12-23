@@ -109,3 +109,17 @@ fn start_is_noop_while_busy() {
     poll_until_idle(&mut state);
     assert_eq!(spawned.load(Ordering::SeqCst), 1);
 }
+
+#[test]
+fn qos_profile_maps_to_task_priority_and_stream() {
+    let mut cfg = WorkflowConfig::default();
+    assert_eq!(cfg.qos_task_params(), (5, false));
+    cfg.qos_profile = String::from("Critical");
+    assert_eq!(cfg.qos_task_params(), (9, false));
+    cfg.qos_profile = String::from("Failover");
+    assert_eq!(cfg.qos_task_params(), (8, false));
+    cfg.qos_profile = String::from("StreamLike");
+    assert_eq!(cfg.qos_task_params(), (6, true));
+    cfg.qos_profile = String::from("LowCost");
+    assert_eq!(cfg.qos_task_params(), (2, false));
+}

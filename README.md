@@ -2,7 +2,7 @@
 
 A data-centric, low-latency orchestration framework for LLM agents built in **Rust** over **OMG DDS (CycloneDDS `=3.2.0`)** instead of point-to-point HTTP hops.
 
-> **Version:** `0.2.0` · **Workspace:** 26 Rust crates (Edition 2021, Rust ≥ 1.89) · **DDS Contract:** 19 canonical topics (`OrchestratorV4.idl` + `OrchestratorDDS.idl`) + opt-in Workflow Planning topics (`v1`/`v2`/`v3`) · **Semantics:** *at-least-once* with Rendezvous HRW Fast-Confirm & `Ownership::Exclusive`.
+> **Version:** `0.3.0` · **Workspace:** 26 Rust crates (Edition 2021, Rust ≥ 1.89) · **DDS Contract:** 19 canonical topics (`OrchestratorV4.idl` + `OrchestratorDDS.idl`) + opt-in Workflow Planning topics (`v1`/`v2`/`v3`) · **Semantics:** *at-least-once* with Rendezvous HRW Fast-Confirm & `Ownership::Exclusive`.
 
 ## Architectural Highlights
 

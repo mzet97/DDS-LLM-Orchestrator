@@ -1,7 +1,7 @@
 # `baselines/` — Comparação Justa (MAF × LangGraph × DDS-LLM-Orchestrator)
 
 Baselines **canônicos no repositório** para a avaliação experimental da dissertação:
-os frameworks completos (**Microsoft Agent Framework `1.18.0`** e **LangGraph `1.2.11`**) comparados contra o **DDS-LLM-Orchestrator (Rust `0.2.0`, `cyclonedds =3.2.0`, HRW Fast-Confirm + `submit-daemon`)**, usando os **mesmos prompts congelados**, o **mesmo modelo cloud OpenRouter M1** (`deepseek/deepseek-v4.1-flash-1017` em `EXT2`) e a **mesma instrumentação T1–T6**.
+os frameworks completos (**Microsoft Agent Framework `1.18.0`** e **LangGraph `1.2.11`**) comparados contra o **DDS-LLM-Orchestrator (Rust `0.3.0`, `cyclonedds =3.2.0`, HRW Fast-Confirm + `submit-daemon`)**, usando os **mesmos prompts congelados**, o **mesmo modelo cloud OpenRouter M1** (`deepseek/deepseek-v4.1-flash-1017` em `EXT2`) e a **mesma instrumentação T1–T6**.
 
 ## Resultados Consolidados (Fases 915–917 — Todos Concluídos)
 

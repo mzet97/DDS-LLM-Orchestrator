@@ -44,6 +44,21 @@ pub struct WorkflowConfig {
     pub timeout_ms: u64,
 }
 
+impl WorkflowConfig {
+    /// Mapeia o perfil de QoS escolhido pelo chamador (ADR-01) para
+    /// `(priority, stream)` da Task DDS.
+    #[must_use]
+    pub fn qos_task_params(&self) -> (i32, bool) {
+        match self.qos_profile.as_str() {
+            "Critical" => (9, false),
+            "Failover" => (8, false),
+            "StreamLike" => (6, true),
+            "LowCost" => (2, false),
+            _ => (5, false),
+        }
+    }
+}
+
 impl Default for WorkflowConfig {
     fn default() -> Self {
         Self {

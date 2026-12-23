@@ -163,53 +163,6 @@ fn studio_node(cfg: &PanelConfig) -> ServiceDefinition {
     }
 }
 
-fn submit_daemon(cfg: &PanelConfig) -> ServiceDefinition {
-    ServiceDefinition {
-        name: "submit_daemon".into(),
-        display_name: "Submit Daemon (Persistente)".into(),
-        description: "Daemon DDS persistente com participante pre-aquecido (submissao <1ms)."
-            .into(),
-        category: "core".into(),
-        command: vec![
-            bin("submit-daemon", "CP_SUBMIT_DAEMON_BIN"),
-            "--dds-domain".into(),
-            cfg.default_dds_domain.to_string(),
-        ],
-        cwd: rust_cwd(cfg),
-        env: BTreeMap::new(),
-        auto_restart: false,
-        depends_on: vec!["orchestrator".into()],
-        tags: vec!["dds".into(), "client".into(), "rust".into()],
-        overridable_args: BTreeMap::from([(
-            "dds_domain".into(),
-            OverrideValue::Int(cfg.default_dds_domain as i64),
-        )]),
-    }
-}
-
-fn workflow_engine(cfg: &PanelConfig) -> ServiceDefinition {
-    ServiceDefinition {
-        name: "workflow_engine".into(),
-        display_name: "Workflow Engine (wf-run)".into(),
-        description: "Executor DAG e sequencial A->B->C sobre o barramento DDS.".into(),
-        category: "orchestration".into(),
-        command: vec![
-            bin("wf-run", "CP_WF_RUN_BIN"),
-            "--dds-domain".into(),
-            cfg.default_dds_domain.to_string(),
-        ],
-        cwd: rust_cwd(cfg),
-        env: BTreeMap::new(),
-        auto_restart: false,
-        depends_on: vec!["orchestrator".into()],
-        tags: vec!["dds".into(), "workflow".into(), "rust".into()],
-        overridable_args: BTreeMap::from([(
-            "dds_domain".into(),
-            OverrideValue::Int(cfg.default_dds_domain as i64),
-        )]),
-    }
-}
-
 fn det_responder(cfg: &PanelConfig) -> ServiceDefinition {
     ServiceDefinition {
         name: "det_responder".into(),
@@ -220,7 +173,7 @@ fn det_responder(cfg: &PanelConfig) -> ServiceDefinition {
         category: "benchmark".into(),
         command: vec![
             bin("det-responder", "CP_DET_RESPONDER_BIN"),
-            "--dds-domain".into(),
+            "--domain".into(),
             cfg.default_dds_domain.to_string(),
         ],
         cwd: rust_cwd(cfg),
@@ -229,7 +182,7 @@ fn det_responder(cfg: &PanelConfig) -> ServiceDefinition {
         depends_on: vec![],
         tags: vec!["dds".into(), "benchmark".into(), "rust".into()],
         overridable_args: BTreeMap::from([(
-            "dds_domain".into(),
+            "domain".into(),
             OverrideValue::Int(cfg.default_dds_domain as i64),
         )]),
     }
@@ -388,7 +341,7 @@ pub fn agent_service_with_model(
     }
 }
 
-/// Catálogo base de serviços singleton (arquitetura cloud-native DDS-first).
+/// Catálogo base de serviços singleton (daemons persistentes da arquitetura cloud-native DDS-first).
 pub fn get_service_catalog(cfg: &PanelConfig) -> BTreeMap<String, ServiceDefinition> {
     let mut map = BTreeMap::new();
     for svc in [
@@ -398,8 +351,6 @@ pub fn get_service_catalog(cfg: &PanelConfig) -> BTreeMap<String, ServiceDefinit
         mcp_gateway(cfg),
         observability(cfg),
         studio_node(cfg),
-        submit_daemon(cfg),
-        workflow_engine(cfg),
         det_responder(cfg),
     ] {
         map.insert(svc.name.clone(), svc);

@@ -121,6 +121,22 @@ pub fn discover_rust_crates(rust_root: &Path) -> Vec<TestItem> {
     items
 }
 
+/// Particiona seleções mistas em `(cargo_crates, python_files)` preservando a ordem.
+pub fn partition_items(item_ids: &[String]) -> (Vec<String>, Vec<String>) {
+    let mut cargo_pkgs = Vec::new();
+    let mut py_items = Vec::new();
+    for id in item_ids {
+        if let Some(pkg) = id.strip_prefix("cargo:") {
+            if !pkg.trim().is_empty() {
+                cargo_pkgs.push(pkg.to_string());
+            }
+        } else {
+            py_items.push(id.clone());
+        }
+    }
+    (cargo_pkgs, py_items)
+}
+
 /// Executa itens Rust (`cargo test -p ...`) ou pytest e registra o histórico em JSONL.
 pub struct TestRunner {
     rust_root: Option<PathBuf>,
@@ -169,45 +185,59 @@ impl TestRunner {
         items
     }
 
-    /// Executa os itens e devolve o registro (também anexado ao JSONL).
+    /// Executa os itens (particionando seleções mistas Cargo + pytest) e devolve o registro.
     pub fn run(&self, item_ids: &[String]) -> Result<TestRunRecord, String> {
         if item_ids.is_empty() {
             return Err("nenhum item selecionado".into());
         }
-        let all_cargo = item_ids.iter().all(|id| id.starts_with("cargo:"));
-        let (command, cwd) = if all_cargo {
-            let mut cmd = vec!["cargo".to_string(), "test".to_string()];
-            for id in item_ids {
-                if let Some(pkg) = id.strip_prefix("cargo:") {
-                    cmd.push("-p".into());
-                    cmd.push(pkg.into());
+        let (cargo_pkgs, py_items) = partition_items(item_ids);
+        let mut commands_run: Vec<String> = Vec::new();
+        let mut combined_lines: Vec<String> = Vec::new();
+        let mut final_rc: Option<i32> = Some(0);
+
+        let mut exec =
+            |program: &str, args: &[String], cwd: Option<&PathBuf>| -> Result<(), String> {
+                let mut proc = std::process::Command::new(program);
+                proc.args(args);
+                if let Some(dir) = cwd {
+                    proc.current_dir(dir);
                 }
+                if !commands_run.is_empty() {
+                    commands_run.push("&&".into());
+                }
+                commands_run.push(program.to_string());
+                commands_run.extend(args.iter().cloned());
+                let output = proc.output().map_err(|e| e.to_string())?;
+                let rc = output.status.code();
+                if rc != Some(0) && final_rc == Some(0) {
+                    final_rc = rc;
+                }
+                combined_lines.push(format!("$ {program} {}", args.join(" ")));
+                for line in String::from_utf8_lossy(&output.stdout).lines() {
+                    combined_lines.push(line.to_string());
+                }
+                for line in String::from_utf8_lossy(&output.stderr).lines() {
+                    combined_lines.push(line.to_string());
+                }
+                Ok(())
+            };
+
+        if !cargo_pkgs.is_empty() {
+            let mut args = vec!["test".to_string()];
+            for pkg in &cargo_pkgs {
+                args.push("-p".into());
+                args.push(pkg.clone());
             }
-            (cmd, self.rust_root.clone())
-        } else {
-            let py = if cfg!(windows) { "python" } else { "python3" };
-            let mut cmd = vec![
-                py.to_string(),
-                "-m".to_string(),
-                "pytest".to_string(),
-                "-q".to_string(),
-            ];
-            cmd.extend(item_ids.iter().cloned());
-            (cmd, None)
-        };
-        let Some((program, args)) = command.split_first() else {
-            return Err("comando vazio".into());
-        };
-        let mut proc = std::process::Command::new(program);
-        proc.args(args);
-        if let Some(dir) = cwd {
-            proc.current_dir(dir);
+            exec("cargo", &args, self.rust_root.as_ref())?;
         }
-        let output = proc.output().map_err(|e| e.to_string())?;
-        let mut text = String::from_utf8_lossy(&output.stdout).to_string();
-        text.push_str(&String::from_utf8_lossy(&output.stderr));
-        let lines: Vec<String> = text.lines().map(|l| l.to_string()).collect();
-        let tail_start = lines.len().saturating_sub(50);
+        if !py_items.is_empty() {
+            let py = if cfg!(windows) { "python" } else { "python3" };
+            let mut args = vec!["-m".to_string(), "pytest".to_string(), "-q".to_string()];
+            args.extend(py_items.iter().cloned());
+            exec(py, &args, None)?;
+        }
+
+        let tail_start = combined_lines.len().saturating_sub(50);
         let record = TestRunRecord {
             id: format!(
                 "test-run-{}",
@@ -215,9 +245,9 @@ impl TestRunner {
                     .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
             ),
             items: item_ids.to_vec(),
-            command,
-            return_code: output.status.code(),
-            output_tail: lines[tail_start..].to_vec(),
+            command: commands_run,
+            return_code: final_rc,
+            output_tail: combined_lines[tail_start..].to_vec(),
         };
         if let Some(parent) = self.history_file.parent() {
             let _ = std::fs::create_dir_all(parent);

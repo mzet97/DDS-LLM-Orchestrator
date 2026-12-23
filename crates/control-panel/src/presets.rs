@@ -18,20 +18,19 @@ pub fn get_presets() -> Vec<Preset> {
         Preset {
             id: "cloud-openrouter".into(),
             name: "Cloud OpenRouter M1".into(),
-            description: "policy-engine + llm-gateway + orchestrator + observability + submit-daemon + 2 agentes dds-gateway (8 slots).".into(),
+            description: "policy-engine + llm-gateway + orchestrator + observability + 2 agentes dds-gateway (8 slots).".into(),
             services: vec![
                 "policy_engine".into(),
                 "llm_gateway".into(),
                 "orchestrator".into(),
                 "observability".into(),
-                "submit_daemon".into(),
             ],
             agent_ids: vec!["agent-cloud-1".into(), "agent-cloud-2".into()],
         },
         Preset {
             id: "full-rust".into(),
             name: "Full Cloud-Native Rust".into(),
-            description: "Stack completo: orchestrator + policy-engine + llm-gateway + mcp-gateway + observability + studio-node + submit-daemon + 2 agentes.".into(),
+            description: "Stack completo: orchestrator + policy-engine + llm-gateway + mcp-gateway + observability + studio-node + 2 agentes.".into(),
             services: vec![
                 "orchestrator".into(),
                 "policy_engine".into(),
@@ -39,7 +38,6 @@ pub fn get_presets() -> Vec<Preset> {
                 "mcp_gateway".into(),
                 "observability".into(),
                 "studio_node".into(),
-                "submit_daemon".into(),
             ],
             agent_ids: vec!["agent-full-1".into(), "agent-full-2".into()],
         },

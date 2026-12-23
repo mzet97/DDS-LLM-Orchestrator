@@ -1,6 +1,6 @@
 # Manual de Operação do Workspace Rust (`src/rust/`)
 
-> **Atualizado:** 2026-12-23 · **Workspace:** `v0.2.0` · **26 crates** · **Rust ≥ 1.89** (`egui_kittest` ≥ 1.95) · **`cyclonedds = "=3.2.0"`** (`cyclonedds-rust-sys = "=1.2.3"`).
+> **Atualizado:** 2026-12-23 · **Workspace:** `v0.3.0` · **26 crates** · **Rust ≥ 1.89** (`egui_kittest` ≥ 1.95) · **`cyclonedds = "=3.2.0"`** (`cyclonedds-rust-sys = "=1.2.3"`).
 
 Este manual define as convenções de desenvolvimento, testes e gates de qualidade para qualquer contribuidor ou agente operando neste workspace.
 

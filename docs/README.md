@@ -1,6 +1,6 @@
 # Documentação Oficial dos Projetos Rust
 
-> Workspace: `src/rust/` (`v0.2.0`, resolver 2, edition 2021, Rust ≥ 1.89, `cyclonedds = "=3.2.0"`, `warnings = deny`).
+> Workspace: `src/rust/` (`v0.3.0`, resolver 2, edition 2021, Rust ≥ 1.89, `cyclonedds = "=3.2.0"`, `warnings = deny`).
 > Idioma desta documentação: português (PT-BR). O [`README.md`](../README.md) da raiz (em inglês) é a referência rápida do repositório GitHub.
 
 Esta é a documentação oficial de todos os **26 crates Rust** do **DDS-LLM-Orchestrator** — plano de dados DDS, orquestração com HRW Fast-Confirm, inferência cloud OpenRouter M1 com governança fail-closed e ledger SQLite, planejamento de fronteira (Luna DAG), benchmarks e interfaces nativas Linux/Windows (`orchestrator-studio` e `control-panel`) — mais o **[Manual do Usuário do Studio](studio-manual.md)**.
@@ -83,7 +83,7 @@ qos-nfcm ──▶ orchestrator, benchmarks      det-responder, spike-interop: h
 - **Build DDS em SMB/CIFS:** prefixar `CYCLONEDDS_STATIC=1` e apontar `CARGO_TARGET_DIR` para disco local (`$HOME/.cache/tese-rust-target` ou `%LOCALAPPDATA%\tese-rust-target`).
 - **Testes DDS:** sempre serializar com `-- --test-threads=1` em domínio isolado (`≤ 232`).
 - **Gates por crate:** usar `bash tools/ws_clippy.sh` e `bash tools/ws_test.sh` (ou `tools/ws_test.ps1` no Windows) para evitar unificação de features entre pacotes.
-- **Versões pinadas:** workspace em `0.2.0`; `cyclonedds = "=3.2.0"`, `cyclonedds-rust-sys = "=1.2.3"`, `cyclonedds-build = "=3.2.0"`.
+- **Versões pinadas:** workspace em `0.3.0`; `cyclonedds = "=3.2.0"`, `cyclonedds-rust-sys = "=1.2.3"`, `cyclonedds-build = "=3.2.0"`.
 - **MSRV:** produção em Rust `≥ 1.89`; testes `egui_kittest` de `orchestrator-studio` exigem toolchain `≥ 1.95`.
 
 ## Fluxo Operacional Mínimo

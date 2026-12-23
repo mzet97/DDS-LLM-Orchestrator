@@ -111,10 +111,11 @@ impl InferenceState {
             max_tokens: self.max_tokens,
         };
         let url = self.server_url.clone();
+        let qos_profile = self.qos_profile.clone();
         let (tx, rx) = mpsc::channel();
         std::thread::spawn(move || {
             let started = std::time::Instant::now();
-            let result = chat_completion_with_stats(&url, &chat)
+            let result = chat_completion_with_stats_and_qos(&url, &chat, Some(&qos_profile))
                 .map(|(content, usage)| (content, usage, started.elapsed().as_millis() as u64))
                 .map_err(|err| err.to_string());
             let _ = tx.send(InferMsg::Reply(result));

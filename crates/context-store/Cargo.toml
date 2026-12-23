@@ -7,9 +7,9 @@ license.workspace = true
 description = "Context Store: persiste contexto conversacional (Context.Snapshot/Context.Update). Substitui context_store/ (Python)."
 
 [dependencies]
-dds-contract = { version = "=0.2.0", path = "../dds-contract" }
-dds-dataspace = { version = "=0.2.0", path = "../dds-dataspace" }
-orch-common = { version = "=0.2.0", path = "../orch-common" }
+dds-contract = { version = "=0.3.0", path = "../dds-contract" }
+dds-dataspace = { version = "=0.3.0", path = "../dds-dataspace" }
+orch-common = { version = "=0.3.0", path = "../orch-common" }
 cyclonedds = { workspace = true, optional = true }
 tokio = { workspace = true }
 tracing = { workspace = true }

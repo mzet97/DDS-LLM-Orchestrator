@@ -7,11 +7,11 @@ license.workspace = true
 description = "Runtime do caminho de fronteira: liga o engine ao planejador Luna sem ciclo de pacotes (wf-run permanece para o caminho legado)."
 
 [dependencies]
-dds-contract = { version = "=0.2.0", path = "../dds-contract" }
-dds-dataspace = { version = "=0.2.0", path = "../dds-dataspace" }
-workflow-engine = { version = "=0.2.0", path = "../workflow-engine" }
-luna-planner = { version = "=0.2.0", path = "../luna-planner" }
-openrouter = { version = "=0.2.0", path = "../openrouter" }
+dds-contract = { version = "=0.3.0", path = "../dds-contract" }
+dds-dataspace = { version = "=0.3.0", path = "../dds-dataspace" }
+workflow-engine = { version = "=0.3.0", path = "../workflow-engine" }
+luna-planner = { version = "=0.3.0", path = "../luna-planner" }
+openrouter = { version = "=0.3.0", path = "../openrouter" }
 tokio = { workspace = true }
 futures = { workspace = true }
 tracing = { workspace = true }

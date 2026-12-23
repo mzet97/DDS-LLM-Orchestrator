@@ -31,7 +31,7 @@ Servidor padrão: `http://127.0.0.1:8150` (ou `CP_SUPERVISOR_HOST` / `CP_SUPERVI
 | Página | Rota | Função |
 |---|---|---|
 | Dashboard | `GET /` | Presets rápidos, CPU/RAM/GPU reais (Linux `/proc` + Windows CIM), resumo do Catálogo Cloud M1 e processos |
-| Serviços | `GET /services` | Catálogo de 9 binários Rust (`orchestrator`, `policy_engine`, `llm_gateway`, `mcp_gateway`, `observability`, `studio_node`, `submit_daemon`, `workflow_engine`, `det_responder`), spawn de agentes (`dds-gateway`/`cloud`/`mock`/`dds`/`http`, 8 slots, modelo M1) e logs com export `.log` |
+| Serviços | `GET /services` | Catálogo de 7 daemons persistentes Rust (`orchestrator`, `policy_engine`, `llm_gateway`, `mcp_gateway`, `observability`, `studio_node`, `det_responder`), spawn de agentes (`dds-gateway`/`cloud`/`mock`/`dds`/`http`, 8 slots, modelo M1) e logs com export `.log` |
 | Testes | `GET /tests` | Descoberta automática dos 26 crates Rust (`cargo test -p <crate>`) + testes de dissertação (`baselines/py/tests/`), histórico JSONL |
 | Chat | `GET /chat` | Envio SSE (`POST /api/chat/send`) com seletor de modelo Cloud M1 e **Perfil QoS definido pelo chamador** |
 | Cluster | `GET /vms` | Status TCP dos hosts do inventário Ansible (sem vazar segredos) e stream SSE de playbooks (Linux) |
@@ -47,7 +47,7 @@ Servidor padrão: `http://127.0.0.1:8150` (ou `CP_SUPERVISOR_HOST` / `CP_SUPERVI
 
 ## Variáveis de Ambiente (`CP_*`)
 
-`CP_PROJECT_ROOT`, `CP_SUPERVISOR_HOST`, `CP_SUPERVISOR_PORT`, `CP_LOG_DIR`, `CP_USER_CONFIG`, `CP_MODEL_CATALOG`, `CP_AGENT_ENGINE`, `CP_ANSIBLE_INVENTORY`, `DDS_DOMAIN`, além de overrides por binário (`CP_ORCHESTRATOR_BIN`, `CP_AGENT_BIN`, `CP_LLM_GATEWAY_BIN`, `CP_POLICY_ENGINE_BIN`, `CP_MCP_GATEWAY_BIN`, `CP_OBSERVABILITY_BIN`, `CP_STUDIO_NODE_BIN`, `CP_SUBMIT_DAEMON_BIN`, `CP_WF_RUN_BIN`, `CP_DET_RESPONDER_BIN`).
+`CP_PROJECT_ROOT`, `CP_SUPERVISOR_HOST`, `CP_SUPERVISOR_PORT`, `CP_LOG_DIR`, `CP_USER_CONFIG`, `CP_MODEL_CATALOG`, `CP_AGENT_ENGINE`, `CP_ANSIBLE_INVENTORY`, `DDS_DOMAIN`, além de overrides por binário (`CP_ORCHESTRATOR_BIN`, `CP_AGENT_BIN`, `CP_LLM_GATEWAY_BIN`, `CP_POLICY_ENGINE_BIN`, `CP_MCP_GATEWAY_BIN`, `CP_OBSERVABILITY_BIN`, `CP_STUDIO_NODE_BIN`, `CP_DET_RESPONDER_BIN`).
 
 ## Testes
 
