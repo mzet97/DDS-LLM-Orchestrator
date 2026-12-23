@@ -1,0 +1,46 @@
+{
+  "schema_version": "dissertation-manifest.v1",
+  "created_utc": "2026-12-22T23:43:36.767998+00:00",
+  "experiment_id": "EXP5",
+  "block_id": "B2",
+  "mode": "full",
+  "host": "pc",
+  "platform": "Windows-11-10.0.26300-SP0",
+  "python": "3.12.10",
+  "dds_domain": 190,
+  "seed_base": 2000,
+  "runs_planned": 870,
+  "paid_api": false,
+  "git": {
+    "sha": "3f90e146ee526fa29e04d983d25448757f13da34",
+    "branch": "feat/dissertation-experiments-915",
+    "dirty": true
+  },
+  "binaries": [],
+  "params": {
+    "multi_host": true,
+    "hosts": [
+      "vm61",
+      "vm62",
+      "vm63"
+    ],
+    "netem_iface": "ens18",
+    "step1_count": 19,
+    "step2_profiles": [
+      "QoS_LowCost",
+      "QoS_Balanced",
+      "QoS_Critical",
+      "QoS_Failover",
+      "QoS_StreamLike"
+    ],
+    "step3_degradations": [
+      "baseline_0ms_0pct",
+      "netem_20ms_5ms_0pct",
+      "netem_50ms_10ms_2pct",
+      "netem_50ms_10ms_5pct",
+      "netem_50ms_10ms_5pct_best_effort"
+    ],
+    "n_runs": 30,
+    "duration_s": 1.0
+  }
+}

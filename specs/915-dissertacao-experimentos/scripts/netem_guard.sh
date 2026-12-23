@@ -80,8 +80,12 @@ case "$CMD" in
       # Loopback nunca carrega SSH externo: aplica netem diretamente sem prio/u32.
       tc qdisc add dev lo root netem "${NETEM_ARGS[@]}"
     else
-      # Interface de rede real: protege SSH (TCP 22) na banda 1:1 e degrada UDP na 1:3.
-      tc qdisc add dev "$IFACE" root handle 1: prio bands 3 priomap 1 2 2 2 1 2 0 0 1 1 1 1 1 1 1 1
+      # Interface de rede real:
+      # - priomap todo em 1 (banda 1:2, limpa) garante que nenhum TCP/ICMP (mesmo com TOS != 0)
+      #   caia acidentalmente na banda 1:3 (netem).
+      # - SSH (TCP 22) vai explicitamente para a banda prioritaria 1:1 (limpa).
+      # - Apenas trafego experimental UDP/RTPS (ip protocol 17) vai para a banda 1:3 (netem).
+      tc qdisc add dev "$IFACE" root handle 1: prio bands 3 priomap 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1
       tc qdisc add dev "$IFACE" parent 1:3 handle 30: netem "${NETEM_ARGS[@]}"
       tc filter add dev "$IFACE" protocol ip parent 1:0 prio 1 u32 match ip protocol 6 0xff match ip sport 22 0xffff flowid 1:1
       tc filter add dev "$IFACE" protocol ip parent 1:0 prio 1 u32 match ip protocol 6 0xff match ip dport 22 0xffff flowid 1:1

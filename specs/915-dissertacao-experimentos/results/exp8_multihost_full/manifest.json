@@ -1,0 +1,48 @@
+{
+  "schema_version": "dissertation-manifest.v1",
+  "created_utc": "2026-12-23T00:43:29.304860+00:00",
+  "experiment_id": "EXP8",
+  "block_id": "B2",
+  "mode": "full",
+  "host": "pc",
+  "platform": "Windows-11-10.0.26300-SP0",
+  "python": "3.12.10",
+  "dds_domain": 191,
+  "seed_base": 2100,
+  "runs_planned": 330,
+  "paid_api": false,
+  "git": {
+    "sha": "3f90e146ee526fa29e04d983d25448757f13da34",
+    "branch": "feat/dissertation-experiments-915",
+    "dirty": true
+  },
+  "binaries": [],
+  "params": {
+    "multi_host": true,
+    "hosts": [
+      "vm61",
+      "vm62",
+      "vm63"
+    ],
+    "agent_counts": [
+      2,
+      4,
+      8,
+      16
+    ],
+    "machine_configs": [
+      "m1_vm63",
+      "m1_vm61_swap",
+      "m2_vm63_vm62",
+      "m2_vm61_vm62_swap",
+      "m3_vm61_vm62_vm63"
+    ],
+    "dynamic_join_leave": true,
+    "heterogeneous_slots": [
+      2,
+      4,
+      8
+    ],
+    "n_runs": 30
+  }
+}

@@ -46,6 +46,7 @@ def run_experiment(
     mode: str,
     bin_dir: Path | None,
     gate: PaidApiGate,
+    multi_host: bool = False,
 ) -> dict[str, Any]:
     out = out_root / exp.lower()
     out.mkdir(parents=True, exist_ok=True)
@@ -64,9 +65,9 @@ def run_experiment(
     if exp == "EXT-C":
         return run_ext_c(out, mode=mode, bin_dir=bin_dir, repo_dir=repo)
     if exp == "EXP5":
-        return run_exp5(out, mode=mode, bin_dir=bin_dir, repo_dir=repo)
+        return run_exp5(out, mode=mode, bin_dir=bin_dir, repo_dir=repo, multi_host=multi_host)
     if exp == "EXP8":
-        return run_exp8(out, mode=mode, bin_dir=bin_dir, repo_dir=repo)
+        return run_exp8(out, mode=mode, bin_dir=bin_dir, repo_dir=repo, multi_host=multi_host)
     if exp == "EXP6":
         return run_exp6(out, gate=gate, dataset_dir=_dataset_dir(), mode=mode, bin_dir=bin_dir, repo_dir=repo)
     if exp == "EXP7":
@@ -106,6 +107,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--approve-paid-block", default="")
     p.add_argument("--budget-cap-microusd", type=int, default=DEFAULT_BUDGET_CAP_MICROUSD)
     p.add_argument("--ledger", type=Path, default=None)
+    p.add_argument("--multi-host", action="store_true", help="Executa EXP5/EXP8 em modo multi-host nas VMs .61-.63")
     args = p.parse_args(argv)
 
     exps = [args.exp] if args.exp else BLOCKS[args.block]
@@ -123,7 +125,7 @@ def main(argv: list[str] | None = None) -> int:
             if (not args.exp and args.block == "ALL_FREE" and exp in ("EXT2", "EXP13") and not args.allow_paid_api)
             else args.mode
         )
-        all_summaries[exp] = run_experiment(exp, args.out, eff_mode, args.bin_dir, gate)
+        all_summaries[exp] = run_experiment(exp, args.out, eff_mode, args.bin_dir, gate, multi_host=args.multi_host)
 
     args.out.mkdir(parents=True, exist_ok=True)
     (args.out / "campaign_index.json").write_text(
