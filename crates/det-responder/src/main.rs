@@ -10,6 +10,7 @@
 //!
 //! Uso: `det-responder -- --domain 78 --delay-ms 5 --capacity 4 --log resp.jsonl`
 
+mod cloud;
 mod endpoint;
 mod fixture;
 
@@ -32,23 +33,35 @@ use std::time::{Duration, Instant};
 const DRAIN_GRACE_S: u64 = 30;
 
 struct Config {
+    protocol: String,
     domain: u32,
     delay_ms: u64,
     capacity: usize,
     queue: usize,
     model_only: Option<String>,
     log_path: String,
+    chunks: u32,
+    chunk_delay_ms: u64,
+    fail_after_chunks: u32,
+    fail_every: u64,
+    fail_code: i32,
 }
 
 fn parse_args() -> Result<Config, String> {
     let args: Vec<String> = std::env::args().collect();
     let mut cfg = Config {
+        protocol: String::from("legacy"),
         domain: 78,
         delay_ms: 5,
         capacity: 4,
         queue: 64,
         model_only: None,
         log_path: String::from("det-responder.jsonl"),
+        chunks: 2,
+        chunk_delay_ms: 0,
+        fail_after_chunks: 0,
+        fail_every: 0,
+        fail_code: 500,
     };
     let mut i = 1;
     while i < args.len() {
@@ -58,12 +71,30 @@ fn parse_args() -> Result<Config, String> {
                 .ok_or_else(|| format!("{} exige valor", args[i]))
         };
         match args[i].as_str() {
+            "--protocol" => cfg.protocol = val(i)?,
             "--domain" => cfg.domain = val(i)?.parse().map_err(|e| format!("domain: {e}"))?,
             "--delay-ms" => cfg.delay_ms = val(i)?.parse().map_err(|e| format!("delay: {e}"))?,
             "--capacity" => cfg.capacity = val(i)?.parse().map_err(|e| format!("capacity: {e}"))?,
             "--queue" => cfg.queue = val(i)?.parse().map_err(|e| format!("queue: {e}"))?,
             "--model" => cfg.model_only = Some(val(i)?),
             "--log" => cfg.log_path = val(i)?,
+            "--chunks" => cfg.chunks = val(i)?.parse().map_err(|e| format!("chunks: {e}"))?,
+            "--chunk-delay-ms" => {
+                cfg.chunk_delay_ms = val(i)?
+                    .parse()
+                    .map_err(|e| format!("chunk-delay-ms: {e}"))?
+            }
+            "--fail-after-chunks" => {
+                cfg.fail_after_chunks = val(i)?
+                    .parse()
+                    .map_err(|e| format!("fail-after-chunks: {e}"))?
+            }
+            "--fail-every" => {
+                cfg.fail_every = val(i)?.parse().map_err(|e| format!("fail-every: {e}"))?
+            }
+            "--fail-code" => {
+                cfg.fail_code = val(i)?.parse().map_err(|e| format!("fail-code: {e}"))?
+            }
             other => return Err(format!("argumento desconhecido: {other}")),
         }
         i += 2;
@@ -71,14 +102,36 @@ fn parse_args() -> Result<Config, String> {
     if cfg.capacity == 0 {
         return Err("capacity deve ser >= 1".to_string());
     }
+    if cfg.protocol != "legacy" && cfg.protocol != "cloud" {
+        return Err(format!(
+            "protocolo invalido: '{}' (use legacy ou cloud)",
+            cfg.protocol
+        ));
+    }
     Ok(cfg)
 }
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let cfg = parse_args().map_err(|e| {
-        format!("uso: det-responder -- --domain N [--delay-ms D --capacity C --queue Q --model M --log F]\n{e}")
+        format!("uso: det-responder -- [--protocol legacy|cloud] --domain N [--delay-ms D --capacity C --queue Q --model M --log F --chunks K --chunk-delay-ms Ms --fail-after-chunks K --fail-every N --fail-code C]\n{e}")
     })?;
+    if cfg.protocol == "cloud" {
+        return cloud::run_cloud(cloud::CloudConfig {
+            domain: cfg.domain,
+            delay_ms: cfg.delay_ms,
+            capacity: cfg.capacity,
+            queue: cfg.queue,
+            model_only: cfg.model_only,
+            log_path: cfg.log_path,
+            chunks: cfg.chunks,
+            chunk_delay_ms: cfg.chunk_delay_ms,
+            fail_after_chunks: cfg.fail_after_chunks,
+            fail_every: cfg.fail_every,
+            fail_code: cfg.fail_code,
+        })
+        .await;
+    }
     let t0 = Instant::now();
 
     let participant = DomainParticipant::new(cfg.domain)?;

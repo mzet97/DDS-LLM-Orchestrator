@@ -1,0 +1,31 @@
+{
+  "schema_version": "dissertation-manifest.v1",
+  "created_utc": "2026-12-23T03:31:50.872015+00:00",
+  "experiment_id": "EXT3",
+  "block_id": "B1",
+  "mode": "full",
+  "host": "agent",
+  "platform": "Linux-6.8.0-155-generic-x86_64-with-glibc2.39",
+  "python": "3.12.3",
+  "dds_domain": 186,
+  "seed_base": 1300,
+  "runs_planned": 240,
+  "paid_api": false,
+  "git": {
+    "sha": "67e99334b9aa0eb73a08799f64d3ac1f76c316c6",
+    "branch": "feat/dissertation-experiments-915",
+    "dirty": true
+  },
+  "binaries": [],
+  "params": {
+    "levels": [
+      1,
+      2,
+      4,
+      8
+    ],
+    "n_runs": 30,
+    "mei_throughput_pct": 15.0,
+    "mei_p95_pct": 20.0
+  }
+}

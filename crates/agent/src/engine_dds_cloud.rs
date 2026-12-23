@@ -236,7 +236,7 @@ mod dds_impl {
             let subscriber = Subscriber::new(&participant).map_err(err)?;
             let shared_waitset = SharedWaitSet::new(&participant).map_err(err)?;
 
-            let qos = profiles::llm().map_err(err)?;
+            let qos = profiles::cloud_request().map_err(err)?;
             let qos_result = profiles::llm_result().map_err(err)?;
 
             let req_topic = Topic::<CloudInferenceRequest>::with_qos(

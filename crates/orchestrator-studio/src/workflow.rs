@@ -45,9 +45,15 @@ pub struct WorkflowConfig {
 impl Default for WorkflowConfig {
     fn default() -> Self {
         Self {
-            domain: 170, // laboratório (T-890-03: mesmo default da descoberta)
-            entry: String::new(),
-            model: String::from("qwen3.5-0.8b"),
+            domain: std::env::var("STUDIO_DDS_DOMAIN")
+                .ok()
+                .and_then(|d| d.trim().parse().ok())
+                .unwrap_or(170), // laboratório (T-890-03: mesmo default da descoberta)
+            entry: std::env::var("STUDIO_WF_ENTRY").unwrap_or_default(),
+            model: std::env::var("STUDIO_WF_MODEL")
+                .ok()
+                .filter(|m| !m.trim().is_empty())
+                .unwrap_or_else(|| String::from("qwen3.5-0.8b")),
             timeout_ms: 120_000,
         }
     }
@@ -63,13 +69,18 @@ pub struct WorkflowState {
     pub total_ms: Option<u64>,
     pub error: Option<String>,
     pub last_workflow_id: u64,
+    /// Opt-in via `STUDIO_WF_AUTORUN=1` (capturas automatizadas de verificação).
+    pub autorun_pending: bool,
     rx: Option<Receiver<WorkflowEvent>>,
 }
 
 impl WorkflowState {
     #[must_use]
     pub fn new() -> Self {
-        Self::default()
+        Self {
+            autorun_pending: std::env::var("STUDIO_WF_AUTORUN").is_ok_and(|v| v == "1"),
+            ..Self::default()
+        }
     }
 
     /// Despacha o fluxo para a thread de trabalho. `runner` recebe o canal e

@@ -71,6 +71,8 @@ impl HttpEngine {
         }
         let client = reqwest::Client::builder()
             .redirect(reqwest::redirect::Policy::none())
+            .tcp_nodelay(true)
+            .pool_max_idle_per_host(64)
             .build()
             .map_err(|error| EngineError::InferenceFailed(error.to_string()))?;
         Ok(Self {

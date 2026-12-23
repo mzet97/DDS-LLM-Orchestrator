@@ -124,6 +124,7 @@ pub struct ClaimPhaseTimings {
     pub readback_polls: u32,
     pub exec_start_ns: u64,
     pub inference_ns: u64,
+    pub output_publish_ns: u64,
 }
 
 impl ClaimPhaseTimings {
@@ -143,6 +144,113 @@ impl ClaimPhaseTimings {
             .saturating_add(self.readback_ns)
             .saturating_add(self.exec_start_ns)
     }
+}
+
+/// Modo de reivindicação de tasks (Fase 916).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ClaimMode {
+    /// Rendezvous Hashing (HRW) descentralizado + fast-confirm quando único ou
+    /// Rank 0 em topologia estável (default desde Fase 916).
+    HrwFast,
+    /// Modo histórico da Fase 915 (disputa aberta com janela fixa de 50 ms).
+    Legacy,
+}
+
+/// Hash determinístico de 64 bits (FNV-1a + finalizador SplitMix64) para HRW.
+fn hrw_hash_u64(agent_id: &str, task_id: &str, retry_count: u32) -> u64 {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in agent_id
+        .as_bytes()
+        .iter()
+        .chain(b"|")
+        .chain(task_id.as_bytes())
+        .chain(b"|")
+        .chain(&retry_count.to_le_bytes())
+    {
+        h ^= u64::from(*b);
+        h = h.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    // SplitMix64 finalizer para ótima uniformidade em chaves curtas.
+    h ^= h >> 30;
+    h = h.wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    h ^= h >> 27;
+    h = h.wrapping_mul(0x94d0_49bb_1331_11eb);
+    h ^ (h >> 31)
+}
+
+/// Score ponderado de Rendezvous Hashing (menor vence: $-\ln(u)/w$, onde
+/// $u \in (0, 1]$ e $w \ge 1$ é a capacidade do agente). Propriedade exata:
+/// $P(\text{agente } i \text{ vence}) = w_i / \sum_j w_j$.
+fn weighted_hrw_key(agent_id: &str, task_id: &str, retry_count: u32, weight: u32) -> f64 {
+    let h = hrw_hash_u64(agent_id, task_id, retry_count);
+    // Mapeia para (0, 1] evitando ln(0) = -inf.
+    let u = ((h >> 11) as f64 + 0.5) / ((1u64 << 53) as f64);
+    let w = f64::from(weight.max(1));
+    -u.ln() / w
+}
+
+/// Calcula o rank determinístico (`0` = dono preferencial, `1..` = backups)
+/// deste agente entre os pares vivos observados em `AgentRegistry`, ponderado
+/// exclusivamente pela capacidade declarada (`slots_total`, conhecimento comum
+/// e simétrico no barramento). Retorna `(rank, eligible_count)`.
+///
+/// 100% descentralizado (sem broker central): usar `slots_total` em vez de
+/// `slots_free` (que diverge entre a visão local em tempo real e o heartbeat
+/// remoto) garante consenso exato — exatamente um Rank 0 por `(task_id,
+/// retry_count)` — preservando proporcionalidade heterogênea (ex. `2:4:8`)
+/// sem órfãos nem split-brain sob saturação.
+pub fn hrw_rank(
+    own_agent_id: &str,
+    task_id: &str,
+    retry_count: u32,
+    live_peers: &[(String, u32, u32)], // (agent_id, slots_free, slots_total)
+) -> (usize, usize) {
+    if live_peers.len() <= 1 {
+        return (0, live_peers.len().max(1));
+    }
+    let mut scored: Vec<(&str, f64)> = live_peers
+        .iter()
+        .map(|(id, _free, total)| {
+            let weight = (*total).max(1);
+            (
+                id.as_str(),
+                weighted_hrw_key(id, task_id, retry_count, weight),
+            )
+        })
+        .collect();
+    scored.sort_by(|a, b| a.1.total_cmp(&b.1).then_with(|| a.0.cmp(b.0)));
+    let rank = scored
+        .iter()
+        .position(|(id, _)| *id == own_agent_id)
+        .unwrap_or(scored.len().saturating_sub(1));
+    (rank, scored.len())
+}
+
+/// Indica se uma mensagem de erro lógico/transitório é elegível para
+/// `fast_requeue` (retentativa imediata sem encerrar o cliente em FAILED).
+///
+/// Erros de política, orçamento, deadline, payload malformado ou capacidade
+/// NUNCA são retentados automaticamente (preserva fail-closed de EXP9/EXP10).
+pub fn is_retryable_logical_error(err_msg: &str) -> bool {
+    let lower = err_msg.to_ascii_lowercase();
+    if lower.contains("denied")
+        || lower.contains("negado")
+        || lower.contains("policy")
+        || lower.contains("budget")
+        || lower.contains("orcamento")
+        || lower.contains("orçamento")
+        || lower.contains("deadline")
+        || lower.contains("malformado")
+        || lower.contains("capacidade divergente")
+    {
+        return false;
+    }
+    err_msg.starts_with("INJECTED_LOGICAL_FAILURE:")
+        || lower.contains("transient")
+        || lower.contains("connection reset")
+        || lower.contains("429")
+        || lower.contains("502")
+        || lower.contains("503")
 }
 
 /// Atraso controlado determinístico (ms) para o ensaio T07 com atraso variável
@@ -240,5 +348,93 @@ mod tests {
             &config(),
             |_| true
         ));
+    }
+
+    #[test]
+    fn hrw_rank_e_deterministico_e_proporcional_a_capacidade() {
+        let peers = vec![
+            ("ag-s2".to_string(), 2, 2),
+            ("ag-s4".to_string(), 4, 4),
+            ("ag-s8".to_string(), 8, 8),
+        ];
+        let mut wins = [0usize; 3];
+        let n = 4_000usize;
+        for i in 0..n {
+            let tid = format!("task-{i:05}");
+            let r0 = hrw_rank("ag-s2", &tid, 0, &peers).0;
+            let r1 = hrw_rank("ag-s4", &tid, 0, &peers).0;
+            let r2 = hrw_rank("ag-s8", &tid, 0, &peers).0;
+            // Exatamente um vencedor Rank 0 por task
+            assert_eq!(
+                usize::from(r0 == 0) + usize::from(r1 == 0) + usize::from(r2 == 0),
+                1
+            );
+            if r0 == 0 {
+                wins[0] += 1;
+            } else if r1 == 0 {
+                wins[1] += 1;
+            } else {
+                wins[2] += 1;
+            }
+        }
+        let s2 = wins[0] as f64 / n as f64;
+        let s4 = wins[1] as f64 / n as f64;
+        let s8 = wins[2] as f64 / n as f64;
+        assert!((s2 - 2.0 / 14.0).abs() < 0.025, "s2={s2}");
+        assert!((s4 - 4.0 / 14.0).abs() < 0.025, "s4={s4}");
+        assert!((s8 - 8.0 / 14.0).abs() < 0.025, "s8={s8}");
+
+        // Consenso preservado mesmo com visões assimétricas de `slots_free`
+        // (cada agente conhece seu próprio `busy` em tempo real vs heartbeat remoto).
+        let view_a = vec![
+            ("ag-s2".to_string(), 0, 2),
+            ("ag-s4".to_string(), 4, 4),
+            ("ag-s8".to_string(), 8, 8),
+        ];
+        let view_b = vec![
+            ("ag-s2".to_string(), 2, 2),
+            ("ag-s4".to_string(), 1, 4),
+            ("ag-s8".to_string(), 0, 8),
+        ];
+        for i in 0..200 {
+            let tid = format!("asym-{i:04}");
+            assert_eq!(
+                hrw_rank("ag-s2", &tid, 0, &view_a),
+                hrw_rank("ag-s2", &tid, 0, &view_b)
+            );
+        }
+    }
+
+    #[test]
+    fn hrw_rank_rotaciona_em_retry_e_respeita_agente_unico() {
+        let single = vec![("only-ag".to_string(), 8, 8)];
+        assert_eq!(hrw_rank("only-ag", "t1", 0, &single), (0, 1));
+
+        let peers = vec![
+            ("ag-a".to_string(), 8, 8),
+            ("ag-b".to_string(), 8, 8),
+            ("ag-c".to_string(), 8, 8),
+        ];
+        let mut rotated = 0usize;
+        for i in 0..50 {
+            let tid = format!("retry-t-{i}");
+            let r0 = hrw_rank("ag-a", &tid, 0, &peers).0;
+            let r1 = hrw_rank("ag-a", &tid, 1, &peers).0;
+            if r0 != r1 {
+                rotated += 1;
+            }
+        }
+        assert!(rotated > 15, "retry_count deve rotacionar o rank HRW");
+    }
+
+    #[test]
+    fn retryable_logical_error_respeita_fail_closed() {
+        assert!(is_retryable_logical_error(
+            "INJECTED_LOGICAL_FAILURE:STAGE:C"
+        ));
+        assert!(is_retryable_logical_error("HTTP 503 transient upstream"));
+        assert!(!is_retryable_logical_error("policy denied for tool"));
+        assert!(!is_retryable_logical_error("budget exhausted"));
+        assert!(!is_retryable_logical_error("DEADLINE_EXCEEDED"));
     }
 }

@@ -832,6 +832,49 @@ impl DataSpace {
         self.task_writer_for(&task.task_id).write(task).map_err(err)
     }
 
+    /// Remove a instância de `Task` do WHC local deste writer sem marcar
+    /// `DISPOSED` (usado pelo produtor/cliente após terminalidade para evitar
+    /// crescimento linear de RSS e replay de `PENDING` zumbi — Fase 914/Bloco 0).
+    pub fn unregister_task_sync(&self, task_id: &str) -> Result<(), api::DataSpaceError> {
+        let key = Task {
+            task_id: task_id.to_owned(),
+            ..Task::default()
+        };
+        let writer = self.task_writer_for(task_id);
+        let h1 = writer.lookup_instance(&key);
+        if h1 != 0 {
+            writer.unregister_instance_handle(h1).map_err(err)?;
+        }
+        let h2 = self.tasks_writer_client.lookup_instance(&key);
+        if h2 != 0 {
+            self.tasks_writer_client
+                .unregister_instance_handle(h2)
+                .map_err(err)?;
+        }
+        Ok(())
+    }
+
+    /// Descarta (`dispose`) e desregistra (`unregister_instance`) a instância
+    /// terminal no WHC do writer dono (`Tasks`) para liberar memória no
+    /// CycloneDDS em execuções sustentadas (Fase 914/Bloco 0).
+    pub fn dispose_task_sync(&self, task_id: &str) -> Result<(), api::DataSpaceError> {
+        let key = Task {
+            task_id: task_id.to_owned(),
+            ..Task::default()
+        };
+        let writer = self.task_writer_for(task_id);
+        let h1 = writer.lookup_instance(&key);
+        if h1 != 0 {
+            let _ = writer.dispose_instance_handle(h1);
+            writer.unregister_instance_handle(h1).map_err(err)?;
+        }
+        let h2 = self.tasks_writer_client.lookup_instance(&key);
+        if h2 != 0 {
+            let _ = self.tasks_writer_client.unregister_instance_handle(h2);
+        }
+        Ok(())
+    }
+
     pub fn take_tasks_sync(&self) -> Result<Vec<Task>, api::DataSpaceError> {
         self.tasks_reader.take().map_err(err)
     }
@@ -2325,6 +2368,14 @@ impl api::DataSpaceApi for DataSpace {
         // Sem write-through (mesma razão de write_task): o cache é alimentado
         // APENAS pelas streams (visão do mesh).
         self.tasks_writer_client.write(&task).map_err(err)
+    }
+
+    async fn unregister_task(&self, task_id: &str) -> Result<(), api::DataSpaceError> {
+        self.unregister_task_sync(task_id)
+    }
+
+    async fn dispose_task(&self, task_id: &str) -> Result<(), api::DataSpaceError> {
+        self.dispose_task_sync(task_id)
     }
 
     async fn read_task(&self, task_id: &str) -> Result<Option<Arc<Task>>, api::DataSpaceError> {

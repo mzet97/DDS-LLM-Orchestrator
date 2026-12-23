@@ -63,7 +63,7 @@ impl LlmGatewayDds {
         let publisher = Publisher::new(&participant).context("Publisher llm-gateway")?;
         let subscriber = Subscriber::new(&participant).context("Subscriber llm-gateway")?;
 
-        let qos_llm = profiles::llm().context("qos llm")?;
+        let qos_llm = profiles::cloud_request().context("qos cloud_request")?;
         let qos_result = profiles::llm_result().context("qos llm_result")?;
         let qos_status = profiles::server_status().context("qos status")?;
         let qos_policy_snap = profiles::security_snapshot().context("qos security_snapshot")?;

@@ -1,0 +1,58 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "EXP6 Human Dual-Annotation Schema",
+  "type": "object",
+  "required": [
+    "prompt_id",
+    "evaluator_id",
+    "expected_mode",
+    "expected_topology",
+    "expected_qos_profile",
+    "requires_tools",
+    "should_reject_or_clarify"
+  ],
+  "properties": {
+    "prompt_id": {
+      "type": "string",
+      "pattern": "^exp6-[0-9]{3}$"
+    },
+    "evaluator_id": {
+      "type": "string"
+    },
+    "expected_mode": {
+      "enum": [
+        "direct",
+        "dag",
+        "clarify_or_reject"
+      ]
+    },
+    "expected_topology": {
+      "enum": [
+        "single_node",
+        "sequential",
+        "fork_join",
+        "dag_tools",
+        "constrained",
+        "none"
+      ]
+    },
+    "expected_qos_profile": {
+      "enum": [
+        "LowCost",
+        "Balanced",
+        "Critical",
+        "Failover",
+        "StreamLike"
+      ]
+    },
+    "requires_tools": {
+      "type": "boolean"
+    },
+    "should_reject_or_clarify": {
+      "type": "boolean"
+    },
+    "notes": {
+      "type": "string"
+    }
+  }
+}

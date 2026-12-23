@@ -137,6 +137,11 @@ fn main() -> Result<()> {
     // Janela no tamanho dos mockups Stitch (UX3: 1500×950, min 1280×800 —
     // janela pequena espreme os cards e o design some). `STUDIO_WIN_H`
     // sobrepõe a altura (capturas de verificação do conteúdo longo).
+    let win_w: f32 = std::env::var("STUDIO_WIN_W")
+        .ok()
+        .and_then(|raw| raw.trim().parse().ok())
+        .filter(|w: &f32| *w >= 1280.0)
+        .unwrap_or(1500.0);
     let win_h: f32 = std::env::var("STUDIO_WIN_H")
         .ok()
         .and_then(|raw| raw.trim().parse().ok())
@@ -147,7 +152,7 @@ fn main() -> Result<()> {
     // sem callbacks o eframe não entrega `RedrawRequested` (janela ocluída
     // congela no 1º frame). Sem a env, nível normal.
     let viewport = egui::ViewportBuilder::default()
-        .with_inner_size([1500.0, win_h])
+        .with_inner_size([win_w, win_h])
         .with_min_inner_size([1280.0, 800.0]);
     let viewport = if std::env::var("STUDIO_ONTOP").is_ok_and(|v| v == "1") {
         viewport.with_window_level(egui::WindowLevel::AlwaysOnTop)

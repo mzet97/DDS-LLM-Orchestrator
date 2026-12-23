@@ -1,0 +1,116 @@
+{
+  "experiment": "EXT-C",
+  "mode": "full",
+  "by_k": {
+    "2": {
+      "total_tasks": 3807,
+      "duplicates": 0,
+      "duplicate_rate_ci95": {
+        "k": 0,
+        "n": 3807,
+        "rate": 0.0,
+        "ci_low": 0.0,
+        "ci_high": 0.0009685034986336438
+      },
+      "claims_lost_total": 0,
+      "conflict_rate": 0.0,
+      "per_agent_counts": [
+        1903,
+        1904
+      ],
+      "gini_load_balance": 0.0001313370107696349,
+      "assign_latency_ms": {
+        "n": 3807,
+        "mean": 49.148843294194904,
+        "sd": 8.948531749865403,
+        "p50": 51.113891,
+        "p95": 51.8605242,
+        "p99": 52.076641,
+        "iqr": 0.6193039999999996,
+        "min": 8.124554,
+        "max": 52.410259
+      },
+      "bootstrap_p50_ms": {
+        "estimate": 51.113891,
+        "ci_low": 51.097764825,
+        "ci_high": 51.1284021
+      }
+    },
+    "4": {
+      "total_tasks": 6602,
+      "duplicates": 0,
+      "duplicate_rate_ci95": {
+        "k": 0,
+        "n": 6602,
+        "rate": 0.0,
+        "ci_low": 0.0,
+        "ci_high": 0.00055859573795769
+      },
+      "claims_lost_total": 7,
+      "conflict_rate": 0.0010591617491299743,
+      "per_agent_counts": [
+        1685,
+        1650,
+        1659,
+        1608
+      ],
+      "gini_load_balance": 0.009088155104513784,
+      "assign_latency_ms": {
+        "n": 6602,
+        "mean": 13.493314714026052,
+        "sd": 12.867395355766275,
+        "p50": 9.1331,
+        "p95": 51.1714109,
+        "p99": 51.74024559,
+        "iqr": 0.6832794999999994,
+        "min": 8.072163,
+        "max": 52.1124
+      },
+      "bootstrap_p50_ms": {
+        "estimate": 9.1331,
+        "ci_low": 9.1205049,
+        "ci_high": 9.1455455
+      }
+    },
+    "8": {
+      "total_tasks": 6709,
+      "duplicates": 0,
+      "duplicate_rate_ci95": {
+        "k": 0,
+        "n": 6709,
+        "rate": 0.0,
+        "ci_low": 0.0,
+        "ci_high": 0.0005496892968290812
+      },
+      "claims_lost_total": 3,
+      "conflict_rate": 0.0004469606674612634,
+      "per_agent_counts": [
+        788,
+        842,
+        866,
+        844,
+        841,
+        869,
+        821,
+        838
+      ],
+      "gini_load_balance": 0.015110299597555523,
+      "assign_latency_ms": {
+        "n": 6709,
+        "mean": 9.368432595468773,
+        "sd": 4.5621770599892315,
+        "p50": 9.097046,
+        "p95": 9.899022,
+        "p99": 10.137060080000001,
+        "iqr": 0.5595009999999991,
+        "min": 8.092615,
+        "max": 166.657483
+      },
+      "bootstrap_p50_ms": {
+        "estimate": 9.097046,
+        "ci_low": 9.08416,
+        "ci_high": 9.107648
+      }
+    }
+  }
+}

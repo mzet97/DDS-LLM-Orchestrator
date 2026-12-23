@@ -13,6 +13,7 @@ fn claim_phase_timings_separa_espera_deliberada_do_overhead_real() {
         readback_polls: 1,
         exec_start_ns: 370_000,
         inference_ns: 256_000_000,
+        output_publish_ns: 500_000,
     };
     assert_eq!(p.claim_to_running_ns(), 51_100_000);
     assert_eq!(p.non_delay_overhead_ns(), 1_000_000);

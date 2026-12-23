@@ -84,11 +84,112 @@ fn confirm_delay() -> Duration {
     })
 }
 
+/// Modo de claim (Fase 916): `hrw` (default, HRW descentralizado + fast-confirm)
+/// ou `legacy` (janela fixa de 50 ms para reprodução/ablação da Fase 915).
+fn claim_mode() -> claim::ClaimMode {
+    static V: std::sync::OnceLock<claim::ClaimMode> = std::sync::OnceLock::new();
+    *V.get_or_init(|| match std::env::var("AGENT_CLAIM_MODE").ok().as_deref() {
+        Some("legacy") | Some("LEGACY") => claim::ClaimMode::Legacy,
+        _ => claim::ClaimMode::HrwFast,
+    })
+}
+
+/// Janela curta de confirmação do dono preferencial HRW Rank 0 em topologia
+/// estável sem espera de slot (default 8 ms; 0 = readback imediato). Em mudança
+/// de topologia recente (< 2 s), sob jitter adversário ou quando houve espera
+/// por slot (`slot_wait >= 2 ms`), sobe automaticamente para `confirm_delay()`.
+fn hrw_confirm_delay() -> Duration {
+    static V: std::sync::OnceLock<Duration> = std::sync::OnceLock::new();
+    *V.get_or_init(|| {
+        Duration::from_millis(
+            std::env::var("AGENT_HRW_CONFIRM_MS")
+                .ok()
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(8),
+        )
+    })
+}
+
+/// Passo de recuo dos backups HRW (Rank r >= 1 aguarda min(step * r, 75) ms).
+fn hrw_backup_step_ms() -> u64 {
+    static V: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+    *V.get_or_init(|| {
+        std::env::var("AGENT_HRW_BACKUP_STEP_MS")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(25)
+    })
+}
+
+/// Teto de auto-requeue rápido em falha lógica retentável antes de emitir
+/// `FAILED` terminal (Fase 916 / EXT4; `0` desliga).
+fn fast_requeue_max_retries() -> u32 {
+    static V: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    *V.get_or_init(|| {
+        std::env::var("AGENT_FAST_REQUEUE_MAX_RETRIES")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(1)
+    })
+}
+
 /// Opt-in (T-914-17): emite um evento `claim_phases` por início de execução
 /// confirmado com as 6 fases monotônicas separadas. Sem a variável não loga.
 fn claim_phases_log_enabled() -> bool {
     static V: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *V.get_or_init(|| std::env::var("AGENT_CLAIM_PHASES_LOG").ok().as_deref() == Some("1"))
+}
+
+/// Opt-in (EXT1 / Bloco 0): grava decomposição monotônica por estágio em JSONL
+/// quando `TESE_STAGE_TIMING_JSONL` está definida (default: `None`, custo zero).
+fn stage_timing_trace() -> Option<&'static orch_common::TraceFile> {
+    static V: std::sync::OnceLock<Option<orch_common::TraceFile>> = std::sync::OnceLock::new();
+    V.get_or_init(|| {
+        let path = std::env::var("TESE_STAGE_TIMING_JSONL").ok()?;
+        let trimmed = path.trim();
+        if trimmed.is_empty() {
+            return None;
+        }
+        match orch_common::TraceFile::append(trimmed) {
+            Ok(tf) => Some(tf),
+            Err(e) => {
+                tracing::warn!(path = trimmed, error = %e, "TESE_STAGE_TIMING_JSONL falhou ao abrir");
+                None
+            }
+        }
+    })
+    .as_ref()
+}
+
+/// Opt-in (EXT4 Cenário 1 / Bloco 0): falha lógica determinística na 1ª tentativa
+/// (`retry_count == 0`) quando `task_id` ou `messages_json` contém o marcador.
+fn inject_logical_fail_stage() -> Option<&'static str> {
+    static V: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    V.get_or_init(|| {
+        std::env::var("TESE_INJECT_LOGICAL_FAIL_STAGE")
+            .ok()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+    })
+    .as_deref()
+}
+
+/// Atraso de limpeza WHC `TransientLocal` após terminalidade (Fase 914 / Bloco 0).
+/// `0` desliga o dispose/unregister no agente; default 12 000 ms (após a janela
+/// de republicação terminal).
+fn task_dispose_after() -> Option<Duration> {
+    static V: std::sync::OnceLock<Option<Duration>> = std::sync::OnceLock::new();
+    *V.get_or_init(|| {
+        let ms = std::env::var("TESE_TASK_DISPOSE_AFTER_MS")
+            .ok()
+            .and_then(|v| v.parse::<u64>().ok())
+            .unwrap_or(12_000);
+        if ms == 0 {
+            None
+        } else {
+            Some(Duration::from_millis(ms))
+        }
+    })
 }
 
 /// Opt-in (T-914-17): atraso variável controlado na aplicação (0..=max_ms)
@@ -193,6 +294,12 @@ pub struct AgentDds {
     /// qualquer deduplicação) e claims perdidos na arbitragem.
     exec_starts_total: std::sync::atomic::AtomicU64,
     claims_lost_total: std::sync::atomic::AtomicU64,
+    /// Fase 916 (HRW): pares vivos observados em `AgentRegistry` (`agent_id` ->
+    /// `(last_seen, slots_busy, slots_total)`) e instante da última mudança de
+    /// topologia (guarda conservadora de 2 s em entrada/saída de agentes).
+    live_peers: Arc<DashMap<String, (Instant, u32, u32)>>,
+    last_topology_change: Arc<std::sync::Mutex<Instant>>,
+    registry_echo_seen: std::sync::atomic::AtomicBool,
 }
 
 /// Resultado de um desligamento ([`AgentDds::run_until`]).
@@ -460,6 +567,8 @@ impl AgentDds {
 
     fn build(config: AgentConfig, dataspace: DataSpace) -> Result<Self> {
         let writer_pool = dataspace.new_writer_pool(2, 4096)?;
+        let live_peers = Arc::new(DashMap::new());
+        live_peers.insert(config.agent_id.clone(), (Instant::now(), 0, config.slots));
         Ok(Self {
             claim_permits: Arc::new(Semaphore::new(config.slots as usize)),
             agent: Agent::new(config),
@@ -472,7 +581,60 @@ impl AgentDds {
             shutdown_grace: Self::DEFAULT_SHUTDOWN_GRACE,
             exec_starts_total: std::sync::atomic::AtomicU64::new(0),
             claims_lost_total: std::sync::atomic::AtomicU64::new(0),
+            live_peers,
+            last_topology_change: Arc::new(std::sync::Mutex::new(Instant::now())),
+            registry_echo_seen: std::sync::atomic::AtomicBool::new(false),
         })
+    }
+
+    fn record_topology_change(&self) {
+        let mut guard = self
+            .last_topology_change
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        *guard = Instant::now();
+    }
+
+    fn topology_stable_for(&self, min_age: Duration) -> bool {
+        let guard = self
+            .last_topology_change
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        guard.elapsed() >= min_age
+    }
+
+    /// Snapshot fresco (≤ 12 s) dos agentes vivos observados em `AgentRegistry`
+    /// para ranqueamento HRW descentralizado. Sempre inclui o próprio agente.
+    fn live_peers_snapshot(&self) -> Vec<(String, u32, u32)> {
+        const PEER_TTL: Duration = Duration::from_secs(12);
+        let own_id = &self.agent.config.agent_id;
+        let own_busy = self
+            .agent
+            .status()
+            .slots_busy
+            .load(std::sync::atomic::Ordering::Relaxed);
+        let own_total = self.agent.config.slots;
+        self.live_peers
+            .insert(own_id.clone(), (Instant::now(), own_busy, own_total));
+
+        let mut stale_ids = Vec::new();
+        let mut out = Vec::new();
+        for entry in self.live_peers.iter() {
+            let (seen, busy, total) = *entry.value();
+            if entry.key() != own_id && seen.elapsed() > PEER_TTL {
+                stale_ids.push(entry.key().clone());
+            } else {
+                let free = total.saturating_sub(busy);
+                out.push((entry.key().clone(), free, total.max(1)));
+            }
+        }
+        if !stale_ids.is_empty() {
+            for id in stale_ids {
+                self.live_peers.remove(&id);
+            }
+            self.record_topology_change();
+        }
+        out
     }
 
     /// T-914-17: total bruto de inícios de execução confirmados neste processo
@@ -735,6 +897,51 @@ impl AgentDds {
             });
         }
 
+        // Fase 916 (HRW): observa `AgentRegistry` para conhecer os pares vivos
+        // no domínio sem polling (atualiza `live_peers` e detecta mudanças de
+        // topologia para elevar temporariamente a janela de confirmação) e
+        // garante anúncio próprio mesmo quando `run_until` é chamado como
+        // biblioteca sem `spawn_heartbeat`.
+        if claim_mode() == claim::ClaimMode::HrwFast {
+            let this = Arc::clone(&self);
+            background.spawn(async move {
+                let mut agents = Box::pin(this.dataspace.stream_agent_states());
+                while let Some(st) = agents.next().await {
+                    if st.agent_id == this.agent.config.agent_id {
+                        this.registry_echo_seen
+                            .store(true, std::sync::atomic::Ordering::Relaxed);
+                    }
+                    let is_new = !this.live_peers.contains_key(&st.agent_id);
+                    this.live_peers.insert(
+                        st.agent_id.clone(),
+                        (Instant::now(), st.slots_busy, st.slots_total),
+                    );
+                    if is_new && st.agent_id != this.agent.config.agent_id {
+                        this.record_topology_change();
+                    }
+                }
+            });
+            let ds_announce = Arc::clone(&self.dataspace);
+            let status_announce = self.agent.status();
+            background.spawn(async move {
+                let _ = ds_announce
+                    .write_agent_state(status_announce.to_dds())
+                    .await;
+                tokio::time::sleep(Duration::from_millis(250)).await;
+                let _ = ds_announce
+                    .write_agent_state(status_announce.to_dds())
+                    .await;
+                let mut interval = tokio::time::interval(Duration::from_secs(4));
+                interval.tick().await;
+                loop {
+                    interval.tick().await;
+                    let _ = ds_announce
+                        .write_agent_state(status_announce.to_dds())
+                        .await;
+                }
+            });
+        }
+
         // T-900 (V06): tx do sweeper ANTES da ingestão (que move o original).
         let sweeper_tx = tx.clone();
 
@@ -922,10 +1129,88 @@ impl AgentDds {
                     let Some(queued) = queued else {
                         break;
                     };
-                    match Arc::clone(&self.claim_permits).try_acquire_owned() {
-                        Ok(permit) => ready = Some((queued, permit)),
-                        Err(tokio::sync::TryAcquireError::NoPermits) => parked = Some(queued),
-                        Err(tokio::sync::TryAcquireError::Closed) => break,
+                    // Fase 916 (HRW sem bloqueio de slot): agentes de backup
+                    // (Rank >= 1) NÃO devem ocupar `claim_permits` nem estacionar
+                    // `rx` enquanto aguardam `backup_delay` — caso contrário, sob
+                    // `k=8..16` agentes, 87–94% das tarefas recebidas ocupariam
+                    // slots dormindo e represariam as próprias tarefas Rank 0.
+                    let mut backup_delay_ms: Option<u64> = None;
+                    if claim_mode() == claim::ClaimMode::HrwFast
+                        && (queued.task.target_agent.is_empty()
+                            || queued.task.target_agent != claim_cfg.agent_id)
+                    {
+                        let peers = self.live_peers_snapshot();
+                        let (rank, eligible_count) = claim::hrw_rank(
+                            &claim_cfg.agent_id,
+                            &queued.task.task_id,
+                            queued.task.retry_count,
+                            &peers,
+                        );
+                        if eligible_count > 1 && rank > 0 {
+                            let step = hrw_backup_step_ms();
+                            let delay = (step.saturating_mul(rank as u64)).min(150)
+                                + claim_jitter_max_ms();
+                            backup_delay_ms = Some(delay);
+                        }
+                    }
+                    if let Some(delay_ms) = backup_delay_ms {
+                        let this = Arc::clone(&self);
+                        let engine = Arc::clone(&engine);
+                        let claim_cfg = claim_cfg.clone();
+                        let stopping_watch = Arc::clone(&stopping);
+                        claims.spawn(async move {
+                            tokio::time::sleep(Duration::from_millis(delay_ms)).await;
+                            // Até 3 checagens leves sem segurar permit: se Rank 0
+                            // assumiu, sai em microssegundos; se continuou PENDING
+                            // e temos vaga livre, assume como failover/work-stealing.
+                            for attempt in 0..3u8 {
+                                if requested(&stopping_watch) {
+                                    return;
+                                }
+                                let fresh = match this.dataspace.read_task_mesh(&queued.task.task_id)
+                                {
+                                    Ok(Some(t)) if t.status == 0 => t,
+                                    _ => return,
+                                };
+                                if !Self::claim_eligible(&this, &fresh, &claim_cfg) {
+                                    return;
+                                }
+                                if fresh.deadline_ns > 0 && fresh.deadline_ns <= now_ns() {
+                                    return;
+                                }
+                                if let Ok(permit) =
+                                    Arc::clone(&this.claim_permits).try_acquire_owned()
+                                {
+                                    let fresh = match this
+                                        .dataspace
+                                        .read_task_mesh(&fresh.task_id)
+                                    {
+                                        Ok(Some(t)) if t.status == 0 => t,
+                                        _ => return,
+                                    };
+                                    this.agent.mark_claimed(fresh.task_id.clone());
+                                    this.attempt_claim_and_process(
+                                        Arc::new(fresh),
+                                        &claim_cfg,
+                                        &*engine,
+                                        permit,
+                                        queued.enqueued_at.elapsed(),
+                                        true,
+                                    )
+                                    .await;
+                                    return;
+                                }
+                                if attempt < 2 {
+                                    tokio::time::sleep(Duration::from_millis(50)).await;
+                                }
+                            }
+                        });
+                    } else {
+                        match Arc::clone(&self.claim_permits).try_acquire_owned() {
+                            Ok(permit) => ready = Some((queued, permit)),
+                            Err(tokio::sync::TryAcquireError::NoPermits) => parked = Some(queued),
+                            Err(tokio::sync::TryAcquireError::Closed) => break,
+                        }
                     }
                 }
             }
@@ -995,6 +1280,7 @@ impl AgentDds {
                     &*engine,
                     permit,
                     slot_wait,
+                    false,
                 )
                 .await;
             });
@@ -1064,18 +1350,89 @@ impl AgentDds {
         engine: &E,
         permit: tokio::sync::OwnedSemaphorePermit,
         slot_wait: Duration,
+        is_backup_takeover: bool,
     ) {
         let task_id = task.task_id.clone();
 
+        let jitter_max = claim_jitter_max_ms();
         let jitter_ms = claim::controlled_claim_jitter_ms(
             &claim_cfg.agent_id,
             &task_id,
             task.retry_count,
-            claim_jitter_max_ms(),
+            jitter_max,
         );
         if jitter_ms > 0 {
             tokio::time::sleep(Duration::from_millis(jitter_ms)).await;
         }
+
+        // Fase 916 (HRW + Fast-Confirm): decide janela de confirmação adaptativa
+        // preservando 0 duplicações e sem broker central.
+        let effective_confirm_delay = if is_backup_takeover {
+            // Backup HRW que assumiu após recuo sem bloquear slot: sempre usa
+            // janela conservadora (50 ms) para evitar corrida entre backups.
+            confirm_delay()
+        } else {
+            match claim_mode() {
+                claim::ClaimMode::Legacy => confirm_delay(),
+                claim::ClaimMode::HrwFast => {
+                    let targeted_to_me =
+                        !task.target_agent.is_empty() && task.target_agent == claim_cfg.agent_id;
+                    if targeted_to_me {
+                        Duration::ZERO
+                    } else {
+                        let peers = self.live_peers_snapshot();
+                        let (rank, eligible_count) = claim::hrw_rank(
+                            &claim_cfg.agent_id,
+                            &task_id,
+                            task.retry_count,
+                            &peers,
+                        );
+                        let stable = self.topology_stable_for(Duration::from_secs(2));
+                        let echo_ok = self
+                            .registry_echo_seen
+                            .load(std::sync::atomic::Ordering::Relaxed);
+                        if eligible_count <= 1
+                            && stable
+                            && echo_ok
+                            && jitter_max == 0
+                            && self.claims_lost_total() == 0
+                        {
+                            // Agente único estável com eco confirmado no AgentRegistry:
+                            // readback imediato (sem sleep cego).
+                            Duration::ZERO
+                        } else if rank == 0 {
+                            // Dono preferencial HRW: janela curta em topologia estável sem fila de
+                            // slot, ou conservadora (50 ms) se houve espera de slot (`>= 2 ms`),
+                            // eco ainda pendente, mudança de topologia recente ou jitter adversário.
+                            if stable
+                                && echo_ok
+                                && jitter_max == 0
+                                && slot_wait < Duration::from_millis(2)
+                            {
+                                hrw_confirm_delay()
+                            } else {
+                                confirm_delay()
+                            }
+                        } else {
+                            // Caso raro: topologia mudou entre o despacho e aqui; checa mesh e usa
+                            // janela conservadora.
+                            match self.dataspace.read_task_mesh(&task_id) {
+                                Ok(Some(cur)) if cur.status != 0 => {
+                                    self.agent.unmark_claimed(&task_id);
+                                    return;
+                                }
+                                Ok(None) => {
+                                    self.agent.unmark_claimed(&task_id);
+                                    return;
+                                }
+                                _ => {}
+                            }
+                            confirm_delay()
+                        }
+                    }
+                }
+            }
+        };
 
         // Claim otimista: escreve ASSIGNED com o meu id
         let assigned_monotonic = Instant::now();
@@ -1096,10 +1453,19 @@ impl AgentDds {
         let mut readback_ns = 0u64;
         let mut readback_polls = 0u32;
         let mine = loop {
-            let sleep_start = Instant::now();
-            tokio::time::sleep(confirm_delay()).await;
-            confirm_delay_ns =
-                confirm_delay_ns.saturating_add(sleep_start.elapsed().as_nanos() as u64);
+            let sleep_dur = if readback_polls == 0 {
+                effective_confirm_delay
+            } else if effective_confirm_delay.is_zero() {
+                Duration::from_millis(1)
+            } else {
+                effective_confirm_delay
+            };
+            if !sleep_dur.is_zero() {
+                let sleep_start = Instant::now();
+                tokio::time::sleep(sleep_dur).await;
+                confirm_delay_ns =
+                    confirm_delay_ns.saturating_add(sleep_start.elapsed().as_nanos() as u64);
+            }
 
             let rb_start = Instant::now();
             let mesh = self.dataspace.read_task_mesh(&task_id);
@@ -1174,13 +1540,21 @@ impl AgentDds {
             confirmed_at,
             exec_seq,
         };
-        if let Err(e) = self.process_and_publish(&claimed_task, engine, seed).await {
-            tracing::error!(task_id, error = %e, "processamento falhou");
+        match self.process_and_publish(&claimed_task, engine, seed).await {
+            Ok(true) => {
+                // Fast-requeue já liberou `claimed` antes de republicar PENDING.
+                return;
+            }
+            Ok(false) => {}
+            Err(e) => {
+                tracing::error!(task_id, error = %e, "processamento falhou");
+            }
         }
         self.agent.unmark_claimed(&task_id);
     }
 
     /// Processa uma task claimed: RUNNING → inferência (chunks via pool) → DONE/FAILED.
+    /// Retorna `Ok(true)` quando a task foi devolvida via fast-requeue (já desmarcada).
     ///
     /// Pré-condição: o chamador ([`AgentDds::attempt_claim_and_process`])
     /// já reservou a capacidade via [`SlotGuard`] (permit + `slots_busy`);
@@ -1196,7 +1570,7 @@ impl AgentDds {
         task: &Task,
         engine: &E,
         phase_seed: ClaimPhaseSeed,
-    ) -> Result<()> {
+    ) -> Result<bool> {
         let task_id = task.task_id.clone();
         // P1-11: a janela de republicação do terminal conta daqui (o claim já
         // foi confirmado pelo chamador) — ver `spawn_terminal_republish`.
@@ -1249,26 +1623,43 @@ impl AgentDds {
         let start = Instant::now();
         let mut failed: Option<String> = None;
         let mut final_ack = None;
+        let mut emitted_seqs: Vec<u32> = Vec::new();
         // P1-10: estado de escrita dos chunks DESTA tentativa — um por task.
         let write_state = dds_dataspace::writer_pool::OutputWriteState::new();
         // P1-8: lido do config uma vez por task. O clone que segue é o do
         // campo `String` do `TaskOutput` (piso do IDL), não mais um do config.
         let agent_id = self.agent.config.agent_id.as_str();
+
+        // EXT4 Cenário 1: injeção de falha lógica idêntica à do MAF (1ª tentativa).
+        if task.retry_count == 0 {
+            if let Some(marker) = inject_logical_fail_stage() {
+                if task_id.contains(marker) || task.messages_json.contains(marker) {
+                    failed = Some(format!("INJECTED_LOGICAL_FAILURE:{marker}"));
+                }
+            }
+        }
+
         // Com ferramentas: o laço de turnos produz UM chunk final (a resposta
         // consolidada). Sem ferramentas: o streaming histórico, intocado.
         let mut stream: std::pin::Pin<
             Box<dyn futures_core::Stream<Item = std::result::Result<Chunk, EngineError>> + Send>,
-        > = match self.tools.get() {
-            Some(rt) => match self.run_tool_turns(rt, task, &request_id).await {
-                Ok(chunk) => Box::pin(futures_util::stream::iter(vec![Ok(chunk)])),
-                Err(e) => {
-                    failed = Some(e);
-                    Box::pin(futures_util::stream::iter(Vec::<
-                        std::result::Result<Chunk, EngineError>,
-                    >::new()))
-                }
-            },
-            None => engine.infer_stream(req),
+        > = if failed.is_some() {
+            Box::pin(futures_util::stream::iter(Vec::<
+                std::result::Result<Chunk, EngineError>,
+            >::new()))
+        } else {
+            match self.tools.get() {
+                Some(rt) => match self.run_tool_turns(rt, task, &request_id).await {
+                    Ok(chunk) => Box::pin(futures_util::stream::iter(vec![Ok(chunk)])),
+                    Err(e) => {
+                        failed = Some(e);
+                        Box::pin(futures_util::stream::iter(Vec::<
+                            std::result::Result<Chunk, EngineError>,
+                        >::new()))
+                    }
+                },
+                None => engine.infer_stream(req),
+            }
         };
 
         // M3: com coalescência, a numeração publicada é própria e contígua a
@@ -1282,6 +1673,7 @@ impl AgentDds {
                 Ok(chunk) => match coalescer.as_mut() {
                     Some(c) => {
                         for e in c.push(&chunk.content, chunk.tokens_completion, Instant::now()) {
+                            let seq_abs = seq_base.saturating_add(e.seq_num);
                             if let Err(msg) = self.enqueue_output(
                                 &write_state,
                                 &task_id,
@@ -1294,6 +1686,7 @@ impl AgentDds {
                                 failed = Some(msg);
                                 break;
                             }
+                            emitted_seqs.push(seq_abs);
                         }
                     }
                     // P1-8: sem coalescência o chunk vira o `TaskOutput`
@@ -1301,6 +1694,7 @@ impl AgentDds {
                     // cópia do conteúdo) alocado por chunk só para caber no
                     // mesmo laço do coalescer.
                     None => {
+                        let seq_abs = seq_base.saturating_add(chunk.seq_num);
                         let e = crate::coalesce::Emitted {
                             content: chunk.content,
                             seq_num: chunk.seq_num,
@@ -1317,6 +1711,8 @@ impl AgentDds {
                         ) {
                             tracing::warn!(task_id, error = %msg, "backpressure no pool de outputs");
                             failed = Some(msg);
+                        } else {
+                            emitted_seqs.push(seq_abs);
                         }
                     }
                 },
@@ -1334,6 +1730,7 @@ impl AgentDds {
         if failed.is_none() {
             if let Some(c) = coalescer.as_mut() {
                 if let Some(last) = c.finish() {
+                    let seq_abs = seq_base.saturating_add(last.seq_num);
                     if let Err(msg) = self.enqueue_output(
                         &write_state,
                         &task_id,
@@ -1343,12 +1740,15 @@ impl AgentDds {
                         &mut final_ack,
                     ) {
                         failed = Some(msg);
+                    } else {
+                        emitted_seqs.push(seq_abs);
                     }
                 }
             }
         }
 
         let inference_elapsed = start.elapsed();
+        let output_publish_start = Instant::now();
         let latency_ms = inference_elapsed.as_millis() as u64;
         let mut final_task = task.clone();
         final_task.completed_at_ns = now_ns();
@@ -1357,36 +1757,6 @@ impl AgentDds {
         // task em vez de só logada.
         final_task.t_agent_queue_ns = t_agent_queue_ns;
         final_task.t_inference_ns = inference_elapsed.as_nanos() as u64;
-
-        if claim_phases_log_enabled() {
-            let phases = claim::ClaimPhaseTimings {
-                slot_wait_ns: phase_seed.slot_wait_ns,
-                write_assigned_ns: phase_seed.write_assigned_ns,
-                confirm_delay_ns: phase_seed.confirm_delay_ns,
-                readback_ns: phase_seed.readback_ns,
-                readback_polls: phase_seed.readback_polls,
-                exec_start_ns,
-                inference_ns: final_task.t_inference_ns,
-            };
-            tracing::info!(
-                target: "claim_phases",
-                agent_id = %self.agent.config.agent_id,
-                task_id = %task_id,
-                retry_count = task.retry_count,
-                exec_seq = phase_seed.exec_seq,
-                slot_wait_ns = phases.slot_wait_ns,
-                write_assigned_ns = phases.write_assigned_ns,
-                confirm_delay_ns = phases.confirm_delay_ns,
-                readback_ns = phases.readback_ns,
-                readback_polls = phases.readback_polls,
-                exec_start_ns = phases.exec_start_ns,
-                inference_ns = phases.inference_ns,
-                t_agent_queue_ns,
-                non_delay_overhead_ns = phases.non_delay_overhead_ns(),
-                confirm_delay_cfg_ms = confirm_delay().as_millis() as u64,
-                "claim_phases"
-            );
-        }
 
         // RUST-PROTO-005 + P1-10: o terminal sai do que os writes fizeram —
         // stream sem erro, final confirmado pelo worker (T-914-09: o prazo
@@ -1423,7 +1793,7 @@ impl AgentDds {
                 crate::output_terminal::TerminalDecision::Failed(msg) => Some(msg),
             };
 
-        match failed {
+        let result: Result<()> = match failed {
             None => {
                 final_task.status = 3; // DONE
                                        // T-820-09: vocabulário canônico de `FinishReason` — o literal
@@ -1436,17 +1806,59 @@ impl AgentDds {
                     // falhou) — registra e deixa o reaper de progresso do
                     // orchestrator (T-820-03) reciclar a task.
                     self.agent.status().record_failure();
-                    anyhow::bail!("falha ao publicar DONE: {e}");
+                    Err(anyhow::anyhow!("falha ao publicar DONE: {e}"))
+                } else {
+                    // O-4b: verificação de chegada + republish idempotente +
+                    // limpeza WHC pós-janela (Fase 914 / Bloco 0).
+                    Self::spawn_terminal_republish_and_cleanup(
+                        Arc::clone(&self.dataspace),
+                        Arc::clone(&self.writer_pool),
+                        &final_task,
+                        emitted_seqs,
+                        claimed_at,
+                    );
+                    self.agent.status().record_completion(latency_ms);
+                    tracing::info!(task_id, latency_ms, "task concluída");
+                    Ok(())
                 }
-                // O-4b: verificação de chegada + republish idempotente (ver
-                // `spawn_terminal_republish`).
-                Self::spawn_terminal_republish(
-                    Arc::clone(&self.dataspace),
-                    &final_task,
-                    claimed_at,
-                );
-                self.agent.status().record_completion(latency_ms);
-                tracing::info!(task_id, latency_ms, "task concluída");
+            }
+            Some(err_msg)
+                if emitted_seqs.is_empty()
+                    && task.retry_count < fast_requeue_max_retries()
+                    && claim::is_retryable_logical_error(&err_msg) =>
+            {
+                // Fase 916 (EXT4 Fast-Requeue): erro lógico/transitório sem nenhum
+                // chunk publicado -> libera ownership deste writer e devolve a task
+                // imediatamente para PENDING com `retry_count + 1` (rotação HRW),
+                // recuperando em milissegundos sem encerrar o cliente com FAILED.
+                let _ = self.dataspace.unregister_task_sync(&task_id);
+                self.agent.unmark_claimed(&task_id);
+                let mut requeued = task.clone();
+                requeued.status = 0; // PENDING
+                requeued.assigned_agent.clear();
+                requeued.retry_count = task.retry_count.saturating_add(1);
+                requeued.created_at_ns = now_ns();
+                requeued.assigned_at_ns = 0;
+                requeued.started_at_ns = 0;
+                requeued.completed_at_ns = 0;
+                requeued.finish_reason.clear();
+                if let Err(e) = self.dataspace.write_task_without_ownership(requeued).await {
+                    tracing::warn!(task_id, error = %e, "fast-requeue falhou; publicando FAILED");
+                    final_task.status = 4;
+                    final_task.finish_reason = err_msg.clone();
+                    let _ = self.dataspace.write_task(final_task.clone()).await;
+                    self.agent.status().record_failure();
+                    Err(anyhow::anyhow!(err_msg))
+                } else {
+                    tracing::info!(
+                        task_id,
+                        retry_count = task.retry_count + 1,
+                        cause = %err_msg,
+                        "fast-requeue: task devolvida para PENDING com rotacao HRW"
+                    );
+                    self.agent.status().record_failure();
+                    return Ok(true);
+                }
             }
             Some(err_msg) => {
                 final_task.status = 4; // FAILED
@@ -1460,18 +1872,77 @@ impl AgentDds {
                         "falha ao publicar FAILED — task pode ficar sem terminalidade"
                     );
                 }
-                // O-4b: mesma garantia para o FAILED (herança de writer morto).
-                Self::spawn_terminal_republish(
+                // O-4b: mesma garantia para o FAILED (herança de writer morto)
+                // + limpeza WHC pós-janela.
+                Self::spawn_terminal_republish_and_cleanup(
                     Arc::clone(&self.dataspace),
+                    Arc::clone(&self.writer_pool),
                     &final_task,
+                    emitted_seqs,
                     claimed_at,
                 );
                 self.agent.status().record_failure();
-                anyhow::bail!(err_msg);
+                Err(anyhow::anyhow!(err_msg))
+            }
+        };
+
+        let output_publish_ns = output_publish_start.elapsed().as_nanos() as u64;
+        if claim_phases_log_enabled() || stage_timing_trace().is_some() {
+            let phases = claim::ClaimPhaseTimings {
+                slot_wait_ns: phase_seed.slot_wait_ns,
+                write_assigned_ns: phase_seed.write_assigned_ns,
+                confirm_delay_ns: phase_seed.confirm_delay_ns,
+                readback_ns: phase_seed.readback_ns,
+                readback_polls: phase_seed.readback_polls,
+                exec_start_ns,
+                inference_ns: final_task.t_inference_ns,
+                output_publish_ns,
+            };
+            if claim_phases_log_enabled() {
+                tracing::info!(
+                    target: "claim_phases",
+                    agent_id = %self.agent.config.agent_id,
+                    task_id = %task_id,
+                    retry_count = task.retry_count,
+                    exec_seq = phase_seed.exec_seq,
+                    slot_wait_ns = phases.slot_wait_ns,
+                    write_assigned_ns = phases.write_assigned_ns,
+                    confirm_delay_ns = phases.confirm_delay_ns,
+                    readback_ns = phases.readback_ns,
+                    readback_polls = phases.readback_polls,
+                    exec_start_ns = phases.exec_start_ns,
+                    inference_ns = phases.inference_ns,
+                    output_publish_ns = phases.output_publish_ns,
+                    t_agent_queue_ns,
+                    non_delay_overhead_ns = phases.non_delay_overhead_ns(),
+                    confirm_delay_cfg_ms = confirm_delay().as_millis() as u64,
+                    "claim_phases"
+                );
+            }
+            if let Some(tf) = stage_timing_trace() {
+                tf.write_json(&serde_json::json!({
+                    "event": "stage_timing",
+                    "agent_id": self.agent.config.agent_id,
+                    "task_id": task_id,
+                    "retry_count": task.retry_count,
+                    "status": final_task.status,
+                    "created_at_ns": task.created_at_ns,
+                    "completed_at_ns": final_task.completed_at_ns,
+                    "slot_wait_ns": phases.slot_wait_ns,
+                    "write_assigned_ns": phases.write_assigned_ns,
+                    "confirm_delay_ns": phases.confirm_delay_ns,
+                    "readback_ns": phases.readback_ns,
+                    "readback_polls": phases.readback_polls,
+                    "exec_start_ns": phases.exec_start_ns,
+                    "inference_ns": phases.inference_ns,
+                    "output_publish_ns": phases.output_publish_ns,
+                    "t_agent_queue_ns": t_agent_queue_ns,
+                    "non_delay_overhead_ns": phases.non_delay_overhead_ns(),
+                }));
             }
         }
 
-        Ok(())
+        result.map(|()| false)
     }
 
     /// Enfileira um chunk da task no pool de writers; nunca bloqueia. O chunk
@@ -1549,58 +2020,80 @@ impl AgentDds {
     /// nem a lib nem os bindings expõem hoje; fica como follow-up da lib.
     /// Para antes se OUTRO dono publicar terminal.
     /// `AGENT_ENSURE_TERMINAL=0` desliga.
-    fn spawn_terminal_republish(dataspace: Arc<DataSpace>, task: &Task, claimed_at: Instant) {
-        if std::env::var("AGENT_ENSURE_TERMINAL").as_deref() == Ok("0") {
+    fn spawn_terminal_republish_and_cleanup(
+        dataspace: Arc<DataSpace>,
+        writer_pool: Arc<WriterPool>,
+        task: &Task,
+        emitted_seqs: Vec<u32>,
+        claimed_at: Instant,
+    ) {
+        let ensure_terminal = std::env::var("AGENT_ENSURE_TERMINAL").as_deref() != Ok("0");
+        let dispose_after = task_dispose_after();
+        if !ensure_terminal && dispose_after.is_none() {
             return;
         }
-        let deadline = claimed_at + Self::TERMINAL_REPUBLISH_WINDOW;
-        // Inferência mais longa que lease + margem: o lease do writer morto
-        // já expirou quando o terminal foi escrito — nada a republicar.
-        if Instant::now() >= deadline {
-            return;
-        }
+        let republish_deadline = claimed_at + Self::TERMINAL_REPUBLISH_WINDOW;
+        let dispose_deadline = dispose_after.map(|d| Instant::now() + d);
         let task = task.clone();
         // Em BACKGROUND: não segura o slot do agente.
         tokio::spawn(async move {
             let task_id = task.task_id.clone();
             let mut attempts = 0u32;
             let mut skipped = 0u32;
-            while Instant::now() < deadline {
-                // Espera antes da primeira reescrita: o terminal acabou de ser
-                // escrito e cada reescrita é uma amostra nova na malha.
-                tokio::time::sleep(Self::TERMINAL_REPUBLISH_INTERVAL).await;
-                if Instant::now() >= deadline {
-                    break;
-                }
-                let mesh = dataspace.read_task_mesh(&task_id).ok().flatten();
-                let cached = dataspace.caches().read_task(&task_id).is_some();
-                match republish_decision(mesh.as_ref(), &task.assigned_agent, cached) {
-                    Republish::Stop => {
-                        tracing::info!(
-                            task_id,
-                            status = mesh.as_ref().map(|t| t.status),
-                            "terminal publicado por outro dono; republish encerrado"
-                        );
-                        return;
+            if ensure_terminal {
+                while Instant::now() < republish_deadline {
+                    // Espera antes da primeira reescrita: o terminal acabou de ser
+                    // escrito e cada reescrita é uma amostra nova na malha.
+                    tokio::time::sleep(Self::TERMINAL_REPUBLISH_INTERVAL).await;
+                    if Instant::now() >= republish_deadline {
+                        break;
                     }
-                    Republish::Skip => {
-                        skipped += 1;
-                        continue;
+                    let mesh = dataspace.read_task_mesh(&task_id).ok().flatten();
+                    let cached = dataspace.caches().read_task(&task_id).is_some();
+                    match republish_decision(mesh.as_ref(), &task.assigned_agent, cached) {
+                        Republish::Stop => {
+                            tracing::info!(
+                                task_id,
+                                status = mesh.as_ref().map(|t| t.status),
+                                "terminal publicado por outro dono; republish encerrado"
+                            );
+                            break;
+                        }
+                        Republish::Skip => {
+                            skipped += 1;
+                            continue;
+                        }
+                        Republish::Rewrite => {}
                     }
-                    Republish::Rewrite => {}
+                    attempts += 1;
+                    if let Err(e) = dataspace.write_task(task.clone()).await {
+                        tracing::warn!(task_id, error = %e, "republish do terminal falhou");
+                    }
                 }
-                attempts += 1;
-                if let Err(e) = dataspace.write_task(task.clone()).await {
-                    tracing::warn!(task_id, error = %e, "republish do terminal falhou");
+                if attempts > 0 || skipped > 0 {
+                    tracing::info!(
+                        task_id,
+                        attempts,
+                        skipped,
+                        "terminal republicado dentro da janela do lease"
+                    );
                 }
             }
-            if attempts > 0 || skipped > 0 {
-                tracing::info!(
-                    task_id,
-                    attempts,
-                    skipped,
-                    "terminal republicado dentro da janela do lease"
-                );
+            // Fase 914 / Bloco 0 (Fix A): após a janela de republicação/dreno,
+            // descarta e desregistra a instância no WHC TransientLocal (Task +
+            // TaskOutput) para impedir crescimento linear de RSS em execuções
+            // sustentadas.
+            if let Some(target) = dispose_deadline {
+                let now = Instant::now();
+                if target > now {
+                    tokio::time::sleep(target - now).await;
+                }
+                if let Err(e) = dataspace.dispose_task_sync(&task_id) {
+                    tracing::debug!(task_id, error = %e, "dispose_task_sync pós-terminal falhou");
+                }
+                if !emitted_seqs.is_empty() {
+                    let _ = writer_pool.submit(WriteRequest::DisposeOutputs(task_id, emitted_seqs));
+                }
             }
         });
     }

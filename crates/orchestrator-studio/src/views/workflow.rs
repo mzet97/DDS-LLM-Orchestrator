@@ -47,7 +47,8 @@ pub fn show(ui: &mut egui::Ui, state: &mut WorkflowState) {
     );
 
     let run_clicked = form(ui, state);
-    if run_clicked && !state.busy && !state.config.entry.trim().is_empty() {
+    let trigger = run_clicked || std::mem::take(&mut state.autorun_pending);
+    if trigger && !state.busy && !state.config.entry.trim().is_empty() {
         let config = state.config.clone();
         state.start(move |id, tx| run_chain(id, config, tx));
     }

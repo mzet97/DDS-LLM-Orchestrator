@@ -18,10 +18,109 @@ pub mod profiles {
     const THIRTY_S: i64 = 30_000_000_000;
     const LATENCY_50MS: i64 = 50_000_000;
     const LLM_HISTORY_DEPTH: i32 = 10;
+    /// Profundidade de rajada para `LLM.CloudRequest` e `LLM.CloudError`
+    /// (T08 / EXP10 — concorrência até 256 sem descarte silencioso no RHC/WHC;
+    /// Volatile evita replay de pedidos antigos após reinício do gateway).
+    const LLM_CLOUD_REQUEST_HISTORY_DEPTH: i32 = 256;
     /// Profundidade do histórico GLOBAL keyless de `LLM.InferenceResult`
     /// (Gate C2, dimensionado pelo microteste da Fase 3 — ver doc de
     /// [`profiles::llm_result`]).
     const LLM_RESULT_HISTORY_DEPTH: i32 = 256;
+
+    /// Override experimental granular de políticas QoS (EXP5 Etapa 1/2),
+    /// ativado exclusivamente quando `TESE_QOS_OVERRIDE_JSON` está definida.
+    /// Quando ausente, custo zero em produção (`OnceLock` retorna `None`).
+    #[derive(Debug, Clone, serde::Deserialize, Default)]
+    pub struct ExperimentQosOverride {
+        pub topic: Option<String>,
+        pub profile: Option<String>,
+        pub reliability: Option<String>,
+        pub durability: Option<String>,
+        pub history_depth: Option<i32>,
+        pub liveliness_lease_ms: Option<u64>,
+        pub deadline_ms: Option<u64>,
+        pub transport_priority: Option<i32>,
+    }
+
+    fn experiment_qos_override() -> Option<&'static ExperimentQosOverride> {
+        static OVERRIDE: std::sync::OnceLock<Option<ExperimentQosOverride>> =
+            std::sync::OnceLock::new();
+        OVERRIDE
+            .get_or_init(|| {
+                let raw = std::env::var("TESE_QOS_OVERRIDE_JSON").ok()?;
+                let trimmed = raw.trim();
+                if trimmed.is_empty() {
+                    return None;
+                }
+                match serde_json::from_str::<ExperimentQosOverride>(trimmed) {
+                    Ok(cfg) => Some(cfg),
+                    Err(e) => {
+                        tracing::warn!(error = %e, "TESE_QOS_OVERRIDE_JSON invalido; ignorado");
+                        None
+                    }
+                }
+            })
+            .as_ref()
+    }
+
+    /// Aplica um [`ExperimentQosOverride`] sobre um `QosBuilder` já inicializado.
+    pub fn apply_override_to_builder(
+        mut b: QosBuilder,
+        ov: &ExperimentQosOverride,
+    ) -> DdsResult<QosBuilder> {
+        if let Some(profile_name) = ov.profile.as_deref() {
+            let (structural, knobs) = dds_contract::qos::qos_profile(profile_name)
+                .map_err(|_| cyclonedds::DdsError::from(-1i32))?;
+            b = structural.apply_to(b);
+            b = b.transport_priority(knobs.transport_priority);
+        }
+        if let Some(rel) = ov.reliability.as_deref() {
+            match rel.to_ascii_lowercase().as_str() {
+                "best_effort" | "besteffort" => b = b.best_effort(),
+                "reliable" => b = b.reliability(Reliability::Reliable, TEN_S),
+                _ => {}
+            }
+        }
+        if let Some(dur) = ov.durability.as_deref() {
+            match dur.to_ascii_lowercase().as_str() {
+                "volatile" => b = b.durability(Durability::Volatile),
+                "transient_local" | "transientlocal" => {
+                    b = b.durability(Durability::TransientLocal)
+                }
+                _ => {}
+            }
+        }
+        if let Some(depth) = ov.history_depth.filter(|&d| d > 0) {
+            b = b.history(History::KeepLast(depth));
+        }
+        if let Some(lease_ms) = ov.liveliness_lease_ms.filter(|&ms| ms > 0) {
+            let ns = i64::try_from(lease_ms.saturating_mul(1_000_000)).unwrap_or(TEN_S);
+            b = b.liveliness(Liveliness::Automatic, ns);
+        }
+        if let Some(dl_ms) = ov.deadline_ms.filter(|&ms| ms > 0) {
+            let ns = i64::try_from(dl_ms.saturating_mul(1_000_000)).unwrap_or(TEN_S);
+            b = b.deadline(ns);
+        }
+        if let Some(tprio) = ov.transport_priority {
+            b = b.transport_priority(tprio);
+        }
+        Ok(b)
+    }
+
+    fn maybe_apply_override(b: QosBuilder, topic_kind: &str) -> DdsResult<QosBuilder> {
+        let Some(ov) = experiment_qos_override() else {
+            return Ok(b);
+        };
+        let applies = match ov.topic.as_deref() {
+            None | Some("all") | Some("both") => true,
+            Some(t) => t.eq_ignore_ascii_case(topic_kind),
+        };
+        if applies {
+            apply_override_to_builder(b, ov)
+        } else {
+            Ok(b)
+        }
+    }
 
     /// `Tasks`: Reliable(10s), TransientLocal, KeepLast(50), Exclusive,
     /// liveliness automático lease 10 s, latency 50 ms, tprio 8.
@@ -35,6 +134,7 @@ pub mod profiles {
             .liveliness(Liveliness::Automatic, TEN_S)
             .latency_budget(LATENCY_50MS)
             .transport_priority(8);
+        b = maybe_apply_override(b, "tasks")?;
         if let Some(s) = strength {
             b = b.ownership_strength(s);
         }
@@ -78,6 +178,7 @@ pub mod profiles {
             .deadline(TEN_S)
             .latency_budget(LATENCY_50MS)
             .transport_priority(8);
+        b = maybe_apply_override(b, "task_output")?;
         if let Some(s) = strength {
             b = b.ownership_strength(s);
         }
@@ -192,14 +293,35 @@ pub mod profiles {
 
     /// Tópicos `LLM.*` (orchestrator::, keyless): Reliable(10s), TransientLocal,
     /// KeepLast(10), Shared e ResourceLimits(10, 1, 10).
-    /// Usado para `LLM.InferenceRequest` e `LLM.InferenceError` (1 amostra por
-    /// request — 10 é folgado). Para `LLM.InferenceResult` ver [`llm_result`].
+    /// Usado para `LLM.InferenceRequest` e `LLM.InferenceError` legados.
+    /// Para `LLM.CloudRequest`/`LLM.CloudError` ver [`cloud_request`].
     pub fn llm() -> DdsResult<Qos> {
         QosBuilder::new()
             .reliability(Reliability::Reliable, TEN_S)
             .durability(Durability::TransientLocal)
             .history(History::KeepLast(LLM_HISTORY_DEPTH))
             .resource_limits(LLM_HISTORY_DEPTH, 1, LLM_HISTORY_DEPTH)
+            .build()
+    }
+
+    /// Tópicos `LLM.CloudRequest` e `LLM.CloudError` (CloudInferenceV2, keyless):
+    /// Reliable(10s), **Volatile**, KeepLast(256), Shared e
+    /// ResourceLimits(256, 1, 256) (T08 / Bloco 0).
+    ///
+    /// Substitui `profiles::llm()` (KeepLast 10 + TransientLocal) no caminho
+    /// cloud: elimina descartes silenciosos sob rajada concorrente até 256
+    /// (EXP10) e impede replay indevido de chamadas pagas quando um gateway
+    /// reinicia (Volatile).
+    pub fn cloud_request() -> DdsResult<Qos> {
+        QosBuilder::new()
+            .reliability(Reliability::Reliable, TEN_S)
+            .durability(Durability::Volatile)
+            .history(History::KeepLast(LLM_CLOUD_REQUEST_HISTORY_DEPTH))
+            .resource_limits(
+                LLM_CLOUD_REQUEST_HISTORY_DEPTH,
+                1,
+                LLM_CLOUD_REQUEST_HISTORY_DEPTH,
+            )
             .build()
     }
 
@@ -548,5 +670,57 @@ mod tests {
             studio.deadline().expect("deadline").expect("cfg"),
             agents.deadline().expect("deadline").expect("cfg")
         );
+    }
+
+    #[test]
+    fn cloud_request_profile_is_volatile_with_burst_depth_256() {
+        let qos = profiles::cloud_request().expect("cloud_request QoS should build");
+        assert_eq!(
+            qos.reliability().expect("reliability").expect("configured"),
+            (Reliability::Reliable, 10_000_000_000)
+        );
+        assert_eq!(
+            qos.durability().expect("durability").expect("configured"),
+            Durability::Volatile
+        );
+        assert_eq!(
+            qos.history().expect("history").expect("configured"),
+            History::KeepLast(256)
+        );
+        let limits = qos
+            .resource_limits()
+            .expect("resource limits")
+            .expect("configured");
+        assert_eq!(limits.max_samples, 256);
+        assert_eq!(limits.max_instances, 1);
+        assert_eq!(limits.max_samples_per_instance, 256);
+    }
+
+    #[test]
+    fn experiment_qos_override_applies_single_policy_changes() {
+        let base = cyclonedds::QosBuilder::new()
+            .reliability(Reliability::Reliable, 10_000_000_000)
+            .durability(Durability::TransientLocal)
+            .history(History::KeepLast(50));
+        let ov = profiles::ExperimentQosOverride {
+            reliability: Some("best_effort".into()),
+            durability: Some("volatile".into()),
+            history_depth: Some(32),
+            deadline_ms: Some(2000),
+            transport_priority: Some(2),
+            ..Default::default()
+        };
+        let built = profiles::apply_override_to_builder(base, &ov)
+            .expect("apply override")
+            .build()
+            .expect("build overridden QoS");
+        assert_eq!(
+            built.reliability().unwrap().unwrap().0,
+            Reliability::BestEffort
+        );
+        assert_eq!(built.durability().unwrap().unwrap(), Durability::Volatile);
+        assert_eq!(built.history().unwrap().unwrap(), History::KeepLast(32));
+        assert_eq!(built.deadline().unwrap().unwrap(), 2_000_000_000);
+        assert_eq!(built.transport_priority().unwrap().unwrap(), 2);
     }
 }
