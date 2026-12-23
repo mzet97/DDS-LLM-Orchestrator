@@ -1,88 +1,111 @@
-# Documentação oficial dos projetos Rust
+# Documentação Oficial dos Projetos Rust
 
-> Workspace: `src/rust/` (resolver 2, edition 2021, Rust ≥ 1.85, `warnings = deny`).
-> Idioma desta documentação: português (PT-BR). O `README.md` do workspace (em inglês)
-> continua sendo a referência rápida de build.
+> Workspace: `src/rust/` (`v0.2.0`, resolver 2, edition 2021, Rust ≥ 1.89, `cyclonedds = "=3.2.0"`, `warnings = deny`).
+> Idioma desta documentação: português (PT-BR). O [`README.md`](../README.md) da raiz (em inglês) é a referência rápida do repositório GitHub.
 
-Esta é a documentação oficial dos 20 crates Rust do DDS-LLM-Orchestrator —
-runtime DDS-first, serviços, benchmark e o desktop Studio — mais o
-**[Manual do Usuário do Studio](studio-manual.md)**.
+Esta é a documentação oficial de todos os **26 crates Rust** do **DDS-LLM-Orchestrator** — plano de dados DDS, orquestração com HRW Fast-Confirm, inferência cloud OpenRouter M1 com governança fail-closed e ledger SQLite, planejamento de fronteira (Luna DAG), benchmarks e interfaces nativas Linux/Windows (`orchestrator-studio` e `control-panel`) — mais o **[Manual do Usuário do Studio](studio-manual.md)**.
 
-## Mapa dos crates
+## Regra Arquitetural Central (ADR-01)
 
+- **Perfil de QoS (`LowCost`, `Balanced`, `Critical`, `Failover`, `StreamLike`) é SEMPRE definido explicitamente pelo chamador/usuário — nunca inferido por IA.**
+- **Semântica de execução:** *at-least-once* com arbitragem `Ownership::Exclusive` e Rendezvous HRW Fast-Confirm.
+- **Governança cloud fail-closed:** toda chamada paga exige `OPENROUTER_API_KEY`, opt-in explícito e reserva prévia em `Ledger` SQLite + `Security.PolicySnapshot`.
+
+## Mapa dos 26 Crates
+
+### 1. Plano de Dados DDS & Comum
 | Crate | Papel | Doc |
 |---|---|---|
-| `orch-common` | Tipos compartilhados, enums do wire, instrumentação | [crates/orch-common.md](crates/orch-common.md) |
-| `dds-contract` | Contrato DDS único: tipos IDL, tópicos, QoS | [crates/dds-contract.md](crates/dds-contract.md) |
-| `dds-dataspace` | Camada DDS: DataSpace, caches, streams, pools | [crates/dds-dataspace.md](crates/dds-dataspace.md) |
-| `orchestrator` | Control-plane: HTTP, scheduler, reapers, QoS | [crates/orchestrator.md](crates/orchestrator.md) |
-| `agent` | Worker: claim PENDING, engines dds/http/mock | [crates/agent.md](crates/agent.md) |
-| `llm-gateway` | Roteamento LLM: cache, rate-limit, failover | [crates/llm-gateway.md](crates/llm-gateway.md) |
-| `client` | Cliente DDS + drivers de workload/benchmark | [crates/client.md](crates/client.md) |
-| `context-store` | Persistência de contexto conversacional | [crates/context-store.md](crates/context-store.md) |
-| `policy-engine` | Fonte da verdade das políticas de segurança | [crates/policy-engine.md](crates/policy-engine.md) |
-| `mcp-gateway` | Fronteira MCP via `ToolCall.Request` | [crates/mcp-gateway.md](crates/mcp-gateway.md) |
-| `observability` | Eventos, QoS store, traces, trackers | [crates/observability.md](crates/observability.md) |
-| `qos-nfcm` | Decisores QoS (NFCM/fuzzy/bandits) — legado de disciplina | [crates/qos-nfcm.md](crates/qos-nfcm.md) |
-| `benchmarks` | Carga E1–E5/OP1–OP4 (`dds-bench`) | [crates/benchmarks.md](crates/benchmarks.md) |
-| `spike-interop` | Spike de interop Rust↔Python↔C++ (não-produção) | [crates/spike-interop.md](crates/spike-interop.md) |
-| `det-responder` | Respondedor determinístico p/ benchmark (não-produção) | [crates/det-responder.md](crates/det-responder.md) |
-| `orchestrator-studio` | Desktop GUI (egui) — ver manual | [studio-manual.md](studio-manual.md) + [crates/orchestrator-studio.md](crates/orchestrator-studio.md) |
-| `studio-core` | Domínio puro do catálogo (revisões, OCC) | [crates/studio-core.md](crates/studio-core.md) |
-| `studio-node` | Nó administrativo HTTP + presença DDS | [crates/studio-node.md](crates/studio-node.md) |
-| `studio-ssh` | Bridge SSH (russh, chave dedicada) — standalone | [crates/studio-ssh.md](crates/studio-ssh.md) |
-| `workflow-engine` | Fase 900: runtime adaptativo Laya (decisão→plano DAG→tasks físicas, journal SQLite) | [crates/workflow-engine.md](crates/workflow-engine.md) |
+| `orch-common` | Tipos compartilhados, enums do wire, instrumentação T1–T6 | [crates/orch-common.md](crates/orch-common.md) |
+| `dds-contract` | Contrato DDS único: 19 tópicos canônicos + workflow v1/v2/v3 | [crates/dds-contract.md](crates/dds-contract.md) |
+| `dds-dataspace` | Camada DDS (`cyclonedds =3.2.0`): DataSpace, `SharedWaitSet`, caches, loans, GC | [crates/dds-dataspace.md](crates/dds-dataspace.md) |
 
-Grafo de dependência (alto nível):
+### 2. Orquestração, Agentes & Cliente
+| Crate | Papel | Doc |
+|---|---|---|
+| `orchestrator` | Control-plane: monitor/reaper, TTL, HTTP sync, registro de agentes | [crates/orchestrator.md](crates/orchestrator.md) |
+| `agent` | Worker: claim HRW Fast-Confirm, engines `dds-gateway`/`cloud`/`dds`/`http`/`mock` | [crates/agent.md](crates/agent.md) |
+| `client` | Cliente DDS + `submit-daemon` persistente + drivers `submit-one`/`wf-run` | [crates/client.md](crates/client.md) |
+
+### 3. Plano Cloud, Governança & Observabilidade
+| Crate | Papel | Doc |
+|---|---|---|
+| `openrouter` | Egress único OpenRouter M1, catálogo versionado TOML e `Ledger` SQLite fail-closed | [crates/openrouter.md](crates/openrouter.md) |
+| `llm-gateway` | Binário/lib DDS ↔ OpenRouter: pool, cache, rate-limit, failover, política e ledger | [crates/llm-gateway.md](crates/llm-gateway.md) |
+| `policy-engine` | Autoridade deny-by-default de `Security.PolicySnapshot`/`Update` | [crates/policy-engine.md](crates/policy-engine.md) |
+| `mcp-gateway` | Fronteira MCP (JSON-RPC stdio sandboxed) via `ToolCall.Request` | [crates/mcp-gateway.md](crates/mcp-gateway.md) |
+| `context-store` | Persistência de contexto conversacional sobre `Context.Snapshot/Update` | [crates/context-store.md](crates/context-store.md) |
+| `observability` | Coletores de `Execution.Trace` e `QoS.*` em JSONL | [crates/observability.md](crates/observability.md) |
+
+### 4. Planejamento de Fronteira & Workflows DAG
+| Crate | Papel | Doc |
+|---|---|---|
+| `luna-planner` | Parser de tags (QoS do chamador), `PlanProposalV2`, compilador DAG e política de tokens | [crates/luna-planner.md](crates/luna-planner.md) |
+| `frontier-runtime` | Binário `luna-run`: runtime DDS de fronteira ligando `luna-planner` + `workflow-engine` + `openrouter` | [crates/frontier-runtime.md](crates/frontier-runtime.md) |
+| `workflow-engine` | Engine DAG transacional com journal SQLite WAL, outbox atômico e recuperação `IN_DOUBT` | [crates/workflow-engine.md](crates/workflow-engine.md) |
+| `decision-router` | Roteador semântico experimental (shadow/research; substituído no caminho ativo por QoS do chamador) | [crates/decision-router.md](crates/decision-router.md) |
+| `frontier-openai` | Cliente research-only da OpenAI Responses API (fora do egress de produção) | [crates/frontier-openai.md](crates/frontier-openai.md) |
+
+### 5. Interfaces Operacionais (Linux & Windows)
+| Crate | Papel | Doc |
+|---|---|---|
+| `orchestrator-studio` | Desktop GUI (`egui`, 14 telas, Windows + Linux) | [studio-manual.md](studio-manual.md) + [crates/orchestrator-studio.md](crates/orchestrator-studio.md) |
+| `studio-core` | Domínio puro do catálogo compartilhado (revisões, OCC) | [crates/studio-core.md](crates/studio-core.md) |
+| `studio-node` | Nó administrativo HTTP `:4317` + presença DDS (`Studio.NodePresence`) | [crates/studio-node.md](crates/studio-node.md) |
+| `studio-ssh` | Bridge SSH dedicado (`russh`, chave Ed25519 por instalação) | [crates/studio-ssh.md](crates/studio-ssh.md) |
+| `control-panel` | Painel web (`axum`, 6 páginas) + supervisor local + runner Cargo/pytest (Windows + Linux) | [crates/control-panel.md](crates/control-panel.md) |
+
+### 6. Benchmarks, Harnesses & Legado de Disciplina
+| Crate | Papel | Doc |
+|---|---|---|
+| `benchmarks` | Gerador de carga E1–E5/OP1–OP4 e suíte `dds-bench` v2 | [crates/benchmarks.md](crates/benchmarks.md) |
+| `det-responder` | Respondedor determinístico DDS para validação funcional e benchmarks | [crates/det-responder.md](crates/det-responder.md) |
+| `spike-interop` | Harness de interoperabilidade e latência de wire (não-produção) | [crates/spike-interop.md](crates/spike-interop.md) |
+| `qos-nfcm` | Controlador NFCM/fuzzy/bandits (legado de disciplina, fora do hot path) | [crates/qos-nfcm.md](crates/qos-nfcm.md) |
+
+## Grafo de Dependência (Alto Nível)
 
 ```
-dds-contract ──┬──▶ dds-dataspace ──┬──▶ orchestrator ──▶ studio (via DDS/HTTP)
-orch-common ───┘                    ├──▶ agent ──▶ llm-gateway
-                                    ├──▶ client ──▶ benchmarks
-                                    ├──▶ context-store / policy-engine ──▶ mcp-gateway
-                                    ├──▶ observability
-                                    └──▶ studio-node ──▶ orchestrator-studio (+ studio-core)
-workflow-engine ──▶ agent (modo --adaptive)   workers/laya-worker: worker Python Laya (SDK 0.4.10)
-qos-nfcm ──▶ orchestrator, benchmarks        spike-interop, det-responder: harness isolados
+dds-contract ──┬──▶ dds-dataspace ──┬──▶ orchestrator ──▶ orchestrator-studio / control-panel
+orch-common ───┘                    ├──▶ agent ─────────▶ llm-gateway ──▶ openrouter (M1)
+                                    ├──▶ client ────────▶ benchmarks / control-panel
+                                    ├──▶ policy-engine ─▶ mcp-gateway / llm-gateway
+                                    ├──▶ context-store / observability
+                                    ├──▶ studio-node ───▶ orchestrator-studio (+ studio-core, studio-ssh)
+                                    └──▶ workflow-engine ◀── frontier-runtime ◀── luna-planner ──▶ openrouter
+decision-router ──▶ frontier-openai (research-only)
+qos-nfcm ──▶ orchestrator, benchmarks      det-responder, spike-interop: harnesses isolados
 ```
 
-## Convenções do workspace
+## Convenções do Workspace
 
-- **Features**: `default = []` (HTTP/mock, sem DDS) em quase todos; `dds` liga o
-  CycloneDDS real; alguns têm `security` (DDS Security, opt-in).
-- **Build DDS real** (especialmente em SMB/CIFS): prefixar `CYCLONEDDS_STATIC=1`
-  (link estático). Ex.: `CYCLONEDDS_STATIC=1 cargo test -p orchestrator --features dds`.
-- **Testes DDS**: serializar com `-- --test-threads=1`; cada arquivo usa domínios
-  DDS fixos e isolados.
-- **Gates**: `cargo clippy -p <crate> --all-targets -- -D warnings` e
-  `cargo fmt --check` (lints `warnings = deny` no workspace).
-- **Versões internas**: path-deps pinadas em `=0.1.0`; `cyclonedds =3.0.1`
-  (+ `-sys =1.2.1`, `-build =3.0.1`).
-- **Exceção MSRV dev-only**: produção compila com rustc 1.85, mas
-  `cargo test -p orchestrator-studio` exige toolchain ≥ 1.95 (dependência
-  de teste `egui_kittest`).
+- **Features:** `default = []` (HTTP/mock, compilação rápida em Linux e Windows); `--features dds` ativa o CycloneDDS real (`=3.2.0`); `--features dds,security` ativa DDS Security (local-only).
+- **Build DDS em SMB/CIFS:** prefixar `CYCLONEDDS_STATIC=1` e apontar `CARGO_TARGET_DIR` para disco local (`$HOME/.cache/tese-rust-target` ou `%LOCALAPPDATA%\tese-rust-target`).
+- **Testes DDS:** sempre serializar com `-- --test-threads=1` em domínio isolado (`≤ 232`).
+- **Gates por crate:** usar `bash tools/ws_clippy.sh` e `bash tools/ws_test.sh` (ou `tools/ws_test.ps1` no Windows) para evitar unificação de features entre pacotes.
+- **Versões pinadas:** workspace em `0.2.0`; `cyclonedds = "=3.2.0"`, `cyclonedds-rust-sys = "=1.2.3"`, `cyclonedds-build = "=3.2.0"`.
+- **MSRV:** produção em Rust `≥ 1.89`; testes `egui_kittest` de `orchestrator-studio` exigem toolchain `≥ 1.95`.
 
-## Contrato DDS (resumo)
-
-19 tópicos canônicos (`Tasks`, `AgentRegistry`, `TaskOutput`, `SystemMetrics`,
-`LLM.InferenceRequest/Result/Error`, `ServerStatus`, `Context.Snapshot/Update`,
-`ToolCall.Request`, `Security.PolicySnapshot/Update`, `Execution.Trace`,
-`QoS.RoutingProfile/Metric/Violation/Discovery`, `Studio.NodePresence`).
-Detalhes, typenames, chaves e perfis QoS: [crates/dds-contract.md](crates/dds-contract.md).
-
-## Fluxo operacional mínimo
+## Fluxo Operacional Mínimo
 
 ```bash
-cd src/rust
-CYCLONEDDS_STATIC=1 cargo run -p orchestrator --features dds -- --dds-domain 0
-CYCLONEDDS_STATIC=1 cargo run -p agent --features dds -- --agent-id agent-01 --dds-domain 0
-cargo run -p studio-node --bin studio-noded            # 127.0.0.1:4317
-cargo run -p orchestrator-studio --bin studio --features dds   # GUI (ver manual)
+# Linux (DDS real)
+export CARGO_TARGET_DIR="$HOME/.cache/tese-rust-target"
+export CYCLONEDDS_STATIC=1
+cargo run -p policy-engine --features dds -- --dds-domain 170
+cargo run -p llm-gateway --features dds -- --dds-domain 170
+cargo run -p orchestrator --features dds -- --dds-domain 170
+cargo run -p agent --features dds -- --agent-id agent-01 --engine dds-gateway --slots 8 --dds-domain 170
+cargo run -p orchestrator-studio --bin studio --features dds
+cargo run -p control-panel --bin control-panel --features dds
 ```
 
-## Honestidade documental
+```powershell
+# Windows (nativo)
+.\scripts\run-studio.ps1 -Release
+.\scripts\run-control-panel.ps1 -Release -OpenBrowser
+```
 
-Cada página lista seus **limites e gaps** com evidência no código. Regras gerais:
-não afirmar exactly-once (é at-least-once), fencing fim-a-fim, MCP ativo além
-do filesystem, DDS Security ativo por padrão, ou vitória sobre baselines —
-a instrumentação e as campanhas estão documentadas em seus crates.
+## Honestidade Documental
+
+Cada página registra explicitamente limites e escopos reais com base no código auditado. Resultados experimentais completos das Fases 914–917 estão em [`../specs/914-dds-e2-correcoes/`](../specs/914-dds-e2-correcoes/) e [`../specs/915-dissertacao-experimentos/REPORT.md`](../specs/915-dissertacao-experimentos/REPORT.md).

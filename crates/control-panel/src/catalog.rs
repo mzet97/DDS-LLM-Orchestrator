@@ -96,21 +96,43 @@ pub struct Preset {
 }
 
 fn bin(name: &str, env_key: &str) -> String {
-    std::env::var(env_key).unwrap_or_else(|_| name.to_string())
+    if let Ok(explicit) = std::env::var(env_key) {
+        if !explicit.trim().is_empty() {
+            return explicit;
+        }
+    }
+    let exe_name = if cfg!(windows) {
+        format!("{name}.exe")
+    } else {
+        name.to_string()
+    };
+    if let Ok(cur) = std::env::current_exe() {
+        if let Some(dir) = cur.parent() {
+            let sibling = dir.join(&exe_name);
+            if sibling.is_file() {
+                return sibling.display().to_string();
+            }
+        }
+    }
+    exe_name
+}
+
+fn rust_cwd(cfg: &PanelConfig) -> PathBuf {
+    cfg.rust_workspace_root()
 }
 
 fn orchestrator(cfg: &PanelConfig) -> ServiceDefinition {
     ServiceDefinition {
         name: "orchestrator".into(),
         display_name: "Orchestrator (Rust)".into(),
-        description: "Monitor/reaper data-centric DDS (binario Rust atual).".into(),
+        description: "Monitor/reaper data-centric DDS (HRW + Ownership::Exclusive + GC).".into(),
         category: "core".into(),
         command: vec![
             bin("orchestrator", "CP_ORCHESTRATOR_BIN"),
             "--dds-domain".into(),
             cfg.default_dds_domain.to_string(),
         ],
-        cwd: cfg.project_root.join("src/rust"),
+        cwd: rust_cwd(cfg),
         env: BTreeMap::new(),
         auto_restart: false,
         depends_on: vec![],
@@ -132,12 +154,84 @@ fn studio_node(cfg: &PanelConfig) -> ServiceDefinition {
         description: "No administrativo do Studio (HTTP :4317 + presenca DDS).".into(),
         category: "support".into(),
         command: vec![bin("studio-noded", "CP_STUDIO_NODE_BIN")],
-        cwd: cfg.project_root.join("src/rust"),
+        cwd: rust_cwd(cfg),
         env: BTreeMap::new(),
         auto_restart: false,
         depends_on: vec![],
         tags: vec!["studio".into(), "support".into()],
         overridable_args: BTreeMap::new(),
+    }
+}
+
+fn submit_daemon(cfg: &PanelConfig) -> ServiceDefinition {
+    ServiceDefinition {
+        name: "submit_daemon".into(),
+        display_name: "Submit Daemon (Persistente)".into(),
+        description: "Daemon DDS persistente com participante pre-aquecido (submissao <1ms)."
+            .into(),
+        category: "core".into(),
+        command: vec![
+            bin("submit-daemon", "CP_SUBMIT_DAEMON_BIN"),
+            "--dds-domain".into(),
+            cfg.default_dds_domain.to_string(),
+        ],
+        cwd: rust_cwd(cfg),
+        env: BTreeMap::new(),
+        auto_restart: false,
+        depends_on: vec!["orchestrator".into()],
+        tags: vec!["dds".into(), "client".into(), "rust".into()],
+        overridable_args: BTreeMap::from([(
+            "dds_domain".into(),
+            OverrideValue::Int(cfg.default_dds_domain as i64),
+        )]),
+    }
+}
+
+fn workflow_engine(cfg: &PanelConfig) -> ServiceDefinition {
+    ServiceDefinition {
+        name: "workflow_engine".into(),
+        display_name: "Workflow Engine (wf-run)".into(),
+        description: "Executor DAG e sequencial A->B->C sobre o barramento DDS.".into(),
+        category: "orchestration".into(),
+        command: vec![
+            bin("wf-run", "CP_WF_RUN_BIN"),
+            "--dds-domain".into(),
+            cfg.default_dds_domain.to_string(),
+        ],
+        cwd: rust_cwd(cfg),
+        env: BTreeMap::new(),
+        auto_restart: false,
+        depends_on: vec!["orchestrator".into()],
+        tags: vec!["dds".into(), "workflow".into(), "rust".into()],
+        overridable_args: BTreeMap::from([(
+            "dds_domain".into(),
+            OverrideValue::Int(cfg.default_dds_domain as i64),
+        )]),
+    }
+}
+
+fn det_responder(cfg: &PanelConfig) -> ServiceDefinition {
+    ServiceDefinition {
+        name: "det_responder".into(),
+        display_name: "Deterministic Responder".into(),
+        description:
+            "Respondedor deterministico DDS para validacao funcional e benchmarks sem custo cloud."
+                .into(),
+        category: "benchmark".into(),
+        command: vec![
+            bin("det-responder", "CP_DET_RESPONDER_BIN"),
+            "--dds-domain".into(),
+            cfg.default_dds_domain.to_string(),
+        ],
+        cwd: rust_cwd(cfg),
+        env: BTreeMap::new(),
+        auto_restart: false,
+        depends_on: vec![],
+        tags: vec!["dds".into(), "benchmark".into(), "rust".into()],
+        overridable_args: BTreeMap::from([(
+            "dds_domain".into(),
+            OverrideValue::Int(cfg.default_dds_domain as i64),
+        )]),
     }
 }
 
@@ -244,23 +338,42 @@ pub fn agent_service(
     engine: &str,
     slots: i64,
 ) -> ServiceDefinition {
+    agent_service_with_model(cfg, agent_id, engine, slots, None)
+}
+
+/// Um agente Rust com modelo opcional do catálogo Cloud M1.
+pub fn agent_service_with_model(
+    cfg: &PanelConfig,
+    agent_id: &str,
+    engine: &str,
+    slots: i64,
+    model: Option<&str>,
+) -> ServiceDefinition {
+    let mut command = vec![
+        bin("agent", "CP_AGENT_BIN"),
+        "--engine".into(),
+        engine.into(),
+        "--dds-domain".into(),
+        cfg.default_dds_domain.to_string(),
+        "--agent-id".into(),
+        agent_id.into(),
+        "--slots".into(),
+        slots.to_string(),
+    ];
+    if let Some(m) = model.map(str::trim).filter(|m| !m.is_empty()) {
+        command.push("--model".into());
+        command.push(m.into());
+    }
     ServiceDefinition {
         name: format!("agent_{agent_id}"),
         display_name: format!("Agent {agent_id}"),
-        description: format!("Agente Rust (engine={engine}, slots={slots})."),
+        description: match model.map(str::trim).filter(|m| !m.is_empty()) {
+            Some(m) => format!("Agente Rust (engine={engine}, slots={slots}, model={m})."),
+            None => format!("Agente Rust (engine={engine}, slots={slots})."),
+        },
         category: "agent".into(),
-        command: vec![
-            bin("agent", "CP_AGENT_BIN"),
-            "--engine".into(),
-            engine.into(),
-            "--dds-domain".into(),
-            cfg.default_dds_domain.to_string(),
-            "--agent-id".into(),
-            agent_id.into(),
-            "--slots".into(),
-            slots.to_string(),
-        ],
-        cwd: cfg.project_root.join("src/rust"),
+        command,
+        cwd: rust_cwd(cfg),
         env: BTreeMap::new(),
         auto_restart: false,
         depends_on: vec!["orchestrator".into()],
@@ -285,6 +398,9 @@ pub fn get_service_catalog(cfg: &PanelConfig) -> BTreeMap<String, ServiceDefinit
         mcp_gateway(cfg),
         observability(cfg),
         studio_node(cfg),
+        submit_daemon(cfg),
+        workflow_engine(cfg),
+        det_responder(cfg),
     ] {
         map.insert(svc.name.clone(), svc);
     }
@@ -298,10 +414,23 @@ pub fn get_agent_services(
     engine: &str,
     slots: i64,
 ) -> BTreeMap<String, ServiceDefinition> {
-    let host = std::env::var("HOSTNAME").unwrap_or_else(|_| "local".into());
+    get_agent_services_with_model(cfg, count, engine, slots, None)
+}
+
+/// Gera `count` agentes numerados `agent-<host>-N` com modelo opcional.
+pub fn get_agent_services_with_model(
+    cfg: &PanelConfig,
+    count: usize,
+    engine: &str,
+    slots: i64,
+    model: Option<&str>,
+) -> BTreeMap<String, ServiceDefinition> {
+    let host = std::env::var("HOSTNAME")
+        .or_else(|_| std::env::var("COMPUTERNAME"))
+        .unwrap_or_else(|_| "local".into());
     let mut map = BTreeMap::new();
     for i in 1..=count {
-        let svc = agent_service(cfg, &format!("agent-{host}-{i}"), engine, slots);
+        let svc = agent_service_with_model(cfg, &format!("agent-{host}-{i}"), engine, slots, model);
         map.insert(svc.name.clone(), svc);
     }
     map

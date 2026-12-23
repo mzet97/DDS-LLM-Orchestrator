@@ -29,7 +29,7 @@ pub(super) fn show_endpoint(
                         ui.add(
                             egui::TextEdit::singleline(&mut infer.server_url)
                                 .desired_width(ui.available_width() - 170.0)
-                                .hint_text("http://192.168.1.61:8081"),
+                                .hint_text("http://127.0.0.1:8080"),
                         );
                         if ui.button("Verificar /v1/models").clicked() {
                             infer.refresh_models();
@@ -85,10 +85,10 @@ pub(super) fn show_endpoint(
                             .color(theme::ON_SURFACE_VARIANT),
                     );
                     if infer.models.is_empty() {
-                        ui.label(
-                            egui::RichText::new("— (verifique /v1/models)")
-                                .small()
-                                .weak(),
+                        ui.add(
+                            egui::TextEdit::singleline(&mut infer.model)
+                                .desired_width(240.0)
+                                .hint_text("deepseek/deepseek-v4.1-flash-1017"),
                         );
                     } else {
                         egui::ComboBox::from_id_salt("infer-model")
@@ -107,6 +107,38 @@ pub(super) fn show_endpoint(
                                 }
                             });
                     }
+                });
+                ui.add_space(theme::SPACE_XS);
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(
+                        egui::RichText::new("Catálogo Cloud M1:")
+                            .monospace()
+                            .small()
+                            .color(theme::OUTLINE),
+                    );
+                    for entry in &infer.cloud_catalog.tiers {
+                        let selected = infer.model == entry.model;
+                        if ui
+                            .selectable_label(selected, format!("{}: {}", entry.tier, entry.model))
+                            .clicked()
+                        {
+                            infer.model = entry.model.clone();
+                        }
+                    }
+                    let key_label = if infer.cloud_catalog.openrouter_key_present {
+                        "OPENROUTER_API_KEY: OK"
+                    } else {
+                        "OPENROUTER_API_KEY: AUSENTE"
+                    };
+                    kit::badge(
+                        ui,
+                        key_label,
+                        if infer.cloud_catalog.openrouter_key_present {
+                            theme::OK
+                        } else {
+                            theme::STALE
+                        },
+                    );
                 });
             });
         });
@@ -168,6 +200,30 @@ pub(super) fn show_endpoint(
                     card_slider(ui, &mut infer.top_p, 0.0..=1.0);
                     ui.label(
                         egui::RichText::new("Nucleus sampling")
+                            .small()
+                            .color(theme::ON_SURFACE_VARIANT),
+                    );
+                });
+                ui.horizontal(|ui| {
+                    ui.label(
+                        egui::RichText::new("PERFIL QOS (CHAMADOR)")
+                            .monospace()
+                            .small()
+                            .color(theme::OUTLINE),
+                    );
+                    egui::ComboBox::from_id_salt("infer-qos-profile")
+                        .selected_text(infer.qos_profile.as_str())
+                        .show_ui(ui, |ui| {
+                            for profile in crate::cloud_catalog::CALLER_QOS_PROFILES {
+                                ui.selectable_value(
+                                    &mut infer.qos_profile,
+                                    String::from(profile),
+                                    profile,
+                                );
+                            }
+                        });
+                    ui.label(
+                        egui::RichText::new("Definido pelo chamador (nunca por IA)")
                             .small()
                             .color(theme::ON_SURFACE_VARIANT),
                     );

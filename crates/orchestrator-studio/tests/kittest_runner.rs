@@ -81,20 +81,34 @@ fn launch_renders_idle_form_steps_and_console() {
     harness.get_by_label("Abrir no Chat (3.3)");
 }
 
-/// Ciclo com `/bin/echo`: spawn real, saída capturada, exit 0 observado e
-/// etapa ③ falhando honesta (nada escuta a porta).
+/// Ciclo com processo real (`echo` / `cmd /C echo`): spawn real, saída
+/// capturada, exit 0 observado e etapa ③ falhando honesta (nada escuta a porta).
 #[test]
 fn launch_echo_lifecycle_renders_steps_console_and_failure() {
+    let existing_exe = std::env::current_exe()
+        .expect("current_exe")
+        .display()
+        .to_string();
     let mut runner = RunnerState::new();
-    runner.params.exe = String::from("/bin/echo");
+    runner.params.exe = existing_exe;
     runner.params.model = fake_gguf("kittest_runner_modelo.gguf");
     runner.params.bind = String::from("127.0.0.1");
     runner.params.port = free_port();
     runner.params.health_timeout_secs = 2;
     runner.start_with(|_| {
-        Command::new("/bin/echo")
-            .arg("saida-runner-prova")
-            .stdin(Stdio::null())
+        #[cfg(unix)]
+        let mut cmd = {
+            let mut c = Command::new("/bin/echo");
+            c.arg("saida-runner-prova");
+            c
+        };
+        #[cfg(windows)]
+        let mut cmd = {
+            let mut c = Command::new("cmd");
+            c.args(["/C", "echo", "saida-runner-prova"]);
+            c
+        };
+        cmd.stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
@@ -161,20 +175,34 @@ fn launch_model_combo_selects_and_hashes() {
     harness.get_by_label_contains("SHA-256 OK");
 }
 
-/// SIGTERM real: `/bin/sleep` parado via [`RunnerState::stop`] sai e a UI
-/// volta a PARADO (transição de estado, sem janela).
+/// Parada real (`SIGTERM` no Unix, `kill` no Windows): processo de espera
+/// parado via [`RunnerState::stop`] sai e a UI volta a PARADO.
 #[test]
 fn launch_stop_sends_sigterm_and_reaps_child() {
+    let existing_exe = std::env::current_exe()
+        .expect("current_exe")
+        .display()
+        .to_string();
     let mut runner = RunnerState::new();
-    runner.params.exe = String::from("/bin/sleep");
+    runner.params.exe = existing_exe;
     runner.params.model = fake_gguf("kittest_runner_modelo2.gguf");
     runner.params.bind = String::from("127.0.0.1");
     runner.params.port = free_port();
     runner.params.health_timeout_secs = 120;
     runner.start_with(|_| {
-        Command::new("/bin/sleep")
-            .arg("120")
-            .stdin(Stdio::null())
+        #[cfg(unix)]
+        let mut cmd = {
+            let mut c = Command::new("/bin/sleep");
+            c.arg("120");
+            c
+        };
+        #[cfg(windows)]
+        let mut cmd = {
+            let mut c = Command::new("ping");
+            c.args(["-n", "120", "127.0.0.1"]);
+            c
+        };
+        cmd.stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
@@ -196,6 +224,7 @@ fn launch_stop_sends_sigterm_and_reaps_child() {
         "SIGTERM ceifado volta a PARADO: {:?}",
         runner.status
     );
+    #[cfg(unix)]
     assert!(
         runner
             .console

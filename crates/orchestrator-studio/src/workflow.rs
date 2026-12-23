@@ -39,6 +39,8 @@ pub struct WorkflowConfig {
     pub domain: u32,
     pub entry: String,
     pub model: String,
+    /// Perfil de QoS escolhido pelo chamador (nunca inferido por IA).
+    pub qos_profile: String,
     pub timeout_ms: u64,
 }
 
@@ -53,7 +55,8 @@ impl Default for WorkflowConfig {
             model: std::env::var("STUDIO_WF_MODEL")
                 .ok()
                 .filter(|m| !m.trim().is_empty())
-                .unwrap_or_else(|| String::from("qwen3.5-0.8b")),
+                .unwrap_or_else(|| String::from("deepseek/deepseek-v4.1-flash-1017")),
+            qos_profile: String::from("Balanced"),
             timeout_ms: 120_000,
         }
     }

@@ -19,6 +19,11 @@ pub(crate) struct ChatBody {
     #[serde(default)]
     model_required: Option<String>,
     #[serde(default)]
+    model: Option<String>,
+    /// Perfil de QoS escolhido pelo chamador (nunca inferido por IA).
+    #[serde(default)]
+    qos_profile: Option<String>,
+    #[serde(default)]
     max_tokens: Option<u32>,
     #[serde(default)]
     files: Vec<ChatFileBody>,
@@ -65,10 +70,22 @@ pub(crate) async fn chat_send(
         state,
         payload,
         spec,
+        body.model,
+        body.qos_profile,
         max_tokens,
         body.timeout_s.unwrap_or(60.0),
     )
     .await
+}
+
+pub(crate) async fn catalog_models(State(state): State<Arc<AppState>>) -> Response {
+    let supervisor = Arc::clone(&state.supervisor);
+    match crate::server::blocking(move || crate::settings::cloud_catalog_view(supervisor.config()))
+        .await
+    {
+        Ok(view) => Json(view).into_response(),
+        Err(status) => err(status, "falha ao ler catalogo de modelos"),
+    }
 }
 
 pub(crate) async fn inventory_public(State(state): State<Arc<AppState>>) -> Response {
@@ -183,6 +200,8 @@ pub(crate) async fn chat_event_stream(
     state: Arc<AppState>,
     payload: String,
     spec: crate::chat::Specialization,
+    model: Option<String>,
+    qos_profile: Option<String>,
     max_tokens: u32,
     timeout_s: f64,
 ) -> Response {
@@ -193,15 +212,19 @@ pub(crate) async fn chat_event_stream(
             "control-panel-chat",
         );
         transport
-            .send_async(&payload, spec, max_tokens, timeout_s)
+            .send_async(
+                &payload,
+                spec,
+                model.as_deref(),
+                qos_profile.as_deref(),
+                max_tokens,
+                timeout_s,
+            )
             .await
     };
     #[cfg(not(feature = "dds"))]
     let result: Result<String, String> = {
-        let _ = &payload;
-        let _ = &spec;
-        let _ = max_tokens;
-        let _ = timeout_s;
+        let _ = (&payload, &spec, &model, &qos_profile, max_tokens, timeout_s);
         Err("build sem feature dds".into())
     };
     let _ = state;
@@ -263,6 +286,8 @@ pub(crate) async fn chat_stream(
         state,
         payload,
         crate::chat::Specialization::Text,
+        None,
+        None,
         256,
         q.timeout_s.unwrap_or(60.0),
     )

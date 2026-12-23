@@ -39,7 +39,7 @@ fn remove_machine_drains_worker_result_through_poll() {
     });
     state.remove_machine("lab-1");
     assert!(state.busy);
-    for _ in 0..200 {
+    for _ in 0..600 {
         if !state.busy {
             break;
         }

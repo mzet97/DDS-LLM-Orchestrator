@@ -6,7 +6,7 @@ use std::sync::Mutex;
 use serde_json::{json, Value};
 use thiserror::Error;
 
-use crate::catalog::{get_agent_services, OverrideValue, ServiceDefinition};
+use crate::catalog::{get_agent_services_with_model, OverrideValue, ServiceDefinition};
 use crate::config::PanelConfig;
 use crate::presets::{get_preset_by_id, resolve_preset_services};
 use crate::process::{ManagedProcess, ProcessStatus};
@@ -134,14 +134,25 @@ impl Supervisor {
         }
     }
 
-    /// Inicia `count` agentes dinâmicos (POST /agents/start do Python).
+    /// Inicia `count` agentes dinâmicos (POST /agents/start).
     pub fn start_agents(
         &self,
         count: usize,
         engine: &str,
         slots: i64,
     ) -> Result<Vec<ProcessStatus>, SupervisorError> {
-        let agents = get_agent_services(&self.cfg, count, engine, slots);
+        self.start_agents_with_model(count, engine, slots, None)
+    }
+
+    /// Inicia `count` agentes dinâmicos com modelo opcional do catálogo Cloud M1.
+    pub fn start_agents_with_model(
+        &self,
+        count: usize,
+        engine: &str,
+        slots: i64,
+        model: Option<&str>,
+    ) -> Result<Vec<ProcessStatus>, SupervisorError> {
+        let agents = get_agent_services_with_model(&self.cfg, count, engine, slots, model);
         let mut out = Vec::new();
         for svc in agents.values() {
             out.push(self.start_service(svc, &BTreeMap::new())?);
@@ -170,10 +181,14 @@ impl Supervisor {
         let services =
             resolve_preset_services(&self.cfg, &preset).map_err(SupervisorError::UnknownService)?;
         let order = |c: &str| match c {
-            "core" => 0,
-            "support" => 1,
-            "llm_backend" => 2,
-            "agent" => 3,
+            "governance" => 0,
+            "core" => 1,
+            "cloud_inference" => 2,
+            "tools" => 3,
+            "observability" => 4,
+            "support" => 5,
+            "benchmark" => 6,
+            "agent" => 7,
             _ => 99,
         };
         let mut defs: Vec<&ServiceDefinition> = services.values().collect();

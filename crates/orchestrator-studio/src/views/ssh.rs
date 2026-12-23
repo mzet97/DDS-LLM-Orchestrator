@@ -70,7 +70,7 @@ pub fn show(ui: &mut egui::Ui, session: &mut SshSession) {
     ui.columns(2, |cols| {
         cols[0].vertical(|ui| {
             kit::section_label(ui, "ALVO E COMANDO");
-            field(ui, "HOST", &mut session.host, "192.168.1.61");
+            field(ui, "HOST", &mut session.host, "127.0.0.1");
             field(ui, "PORTA", &mut session.port, "22");
             field(ui, "USUÁRIO", &mut session.username, "tese");
             field(ui, "APELIDO (cofre)", &mut session.alias, "gpu-61");

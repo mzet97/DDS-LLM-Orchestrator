@@ -128,14 +128,14 @@ impl ClientChatTransport {
 
     /// Envia o payload e devolve o conteúdo do resultado.
     ///
-    /// P2 (review PR#10): especialização exigida e limite de tokens seguem
-    /// na Task — antes o spec só moldava o messages_json (request de VISION/
-    /// TRANSCRIPTION ia para agente TEXT) e o max_tokens escolhido na UI era
-    /// descartado (Task fixa em 256).
+    /// Repassa especialização, modelo escolhido, perfil de QoS do chamador
+    /// (regra da tese: nunca inferido por IA) e limite de tokens.
     pub async fn send_async(
         &self,
         payload: &str,
         spec: Specialization,
+        model: Option<&str>,
+        qos_profile: Option<&str>,
         max_tokens: u32,
         timeout_s: f64,
     ) -> Result<String, String> {
@@ -147,7 +147,14 @@ impl ClientChatTransport {
             event_channel_capacity: client::DEFAULT_EVENT_CHANNEL_CAPACITY,
         };
         let factory = DdsClient::new(config.clone());
-        let mut task = factory.create_task("", payload, 5, false);
+        let priority = match qos_profile.unwrap_or("Balanced") {
+            "Critical" => 9,
+            "Failover" => 8,
+            "StreamLike" => 6,
+            "LowCost" => 2,
+            _ => 5,
+        };
+        let mut task = factory.create_task(model.unwrap_or(""), payload, priority, false);
         // ordinais do contrato (dds_types.py): 0=TEXT 1=VISION 2=EMBEDDING
         // 3=TRANSCRIPTION — cast direto do enum local alinharia errado.
         task.model_required = match spec {

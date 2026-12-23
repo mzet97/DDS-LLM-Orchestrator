@@ -29,7 +29,8 @@ impl AppState {
             cfg.automation_root.clone(),
             cfg.ansible_inventory.clone(),
         ));
-        let tests = Arc::new(crate::test_runner::TestRunner::new(
+        let tests = Arc::new(crate::test_runner::TestRunner::new_workspace(
+            cfg.rust_workspace_root(),
             cfg.project_root.join("src/orchestrator/tests"),
             cfg.log_dir.join("test_history.jsonl"),
         ));
@@ -150,6 +151,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/presets", get(presets_list))
         .route("/presets/:preset_id/apply", post(preset_apply))
         .route("/catalog", get(catalog_list))
+        .route("/api/catalog/models", get(catalog_models))
         .route("/api/dashboard", get(dashboard))
         .route("/api/hardware", get(hardware))
         .route("/api/chat/send", post(chat_send))

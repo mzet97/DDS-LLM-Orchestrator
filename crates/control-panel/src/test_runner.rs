@@ -78,8 +78,52 @@ pub fn discover(tests_dir: &Path) -> Vec<TestItem> {
     items
 }
 
-/// Executa itens com `python -m pytest` e registra o histórico em JSONL.
+/// Descobre crates Rust do workspace (`crates/*/Cargo.toml`) como `cargo:<crate>`.
+pub fn discover_rust_crates(rust_root: &Path) -> Vec<TestItem> {
+    let crates_dir = rust_root.join("crates");
+    let Ok(entries) = std::fs::read_dir(&crates_dir) else {
+        return Vec::new();
+    };
+    let mut items = Vec::new();
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if !path.is_dir() {
+            continue;
+        }
+        let manifest = path.join("Cargo.toml");
+        if !manifest.is_file() {
+            continue;
+        }
+        let crate_name = std::fs::read_to_string(&manifest)
+            .ok()
+            .and_then(|raw| {
+                raw.lines()
+                    .find(|l| l.trim_start().starts_with("name"))
+                    .and_then(|l| l.split_once('='))
+                    .map(|(_, v)| v.trim().trim_matches('"').to_string())
+            })
+            .unwrap_or_else(|| {
+                path.file_name()
+                    .map(|n| n.to_string_lossy().to_string())
+                    .unwrap_or_default()
+            });
+        if crate_name.is_empty() {
+            continue;
+        }
+        items.push(TestItem {
+            id: format!("cargo:{crate_name}"),
+            path: manifest,
+            category: "rust-crate".into(),
+            description: format!("cargo test -p {crate_name}"),
+        });
+    }
+    items.sort_by(|a, b| a.id.cmp(&b.id));
+    items
+}
+
+/// Executa itens Rust (`cargo test -p ...`) ou pytest e registra o histórico em JSONL.
 pub struct TestRunner {
+    rust_root: Option<PathBuf>,
     tests_dir: PathBuf,
     history_file: PathBuf,
     runs: std::sync::Mutex<Vec<TestRunRecord>>,
@@ -89,6 +133,17 @@ pub struct TestRunner {
 impl TestRunner {
     pub fn new(tests_dir: PathBuf, history_file: PathBuf) -> Self {
         Self {
+            rust_root: None,
+            tests_dir,
+            history_file,
+            runs: std::sync::Mutex::new(Vec::new()),
+            sequence: std::sync::atomic::AtomicU64::new(1),
+        }
+    }
+
+    pub fn new_workspace(rust_root: PathBuf, tests_dir: PathBuf, history_file: PathBuf) -> Self {
+        Self {
+            rust_root: Some(rust_root),
             tests_dir,
             history_file,
             runs: std::sync::Mutex::new(Vec::new()),
@@ -97,7 +152,21 @@ impl TestRunner {
     }
 
     pub fn discover(&self) -> Vec<TestItem> {
-        discover(&self.tests_dir)
+        let mut items = Vec::new();
+        if let Some(root) = &self.rust_root {
+            items.extend(discover_rust_crates(root));
+            let diss_tests = root.join("baselines/py/tests");
+            if diss_tests.is_dir() {
+                for mut item in discover(&diss_tests) {
+                    item.category = "dissertation-pytest".into();
+                    items.push(item);
+                }
+            }
+        }
+        if self.tests_dir.is_dir() {
+            items.extend(discover(&self.tests_dir));
+        }
+        items
     }
 
     /// Executa os itens e devolve o registro (também anexado ao JSONL).
@@ -105,20 +174,36 @@ impl TestRunner {
         if item_ids.is_empty() {
             return Err("nenhum item selecionado".into());
         }
-        let mut command = vec![
-            "python3".to_string(),
-            "-m".to_string(),
-            "pytest".to_string(),
-            "-q".to_string(),
-        ];
-        command.extend(item_ids.iter().cloned());
+        let all_cargo = item_ids.iter().all(|id| id.starts_with("cargo:"));
+        let (command, cwd) = if all_cargo {
+            let mut cmd = vec!["cargo".to_string(), "test".to_string()];
+            for id in item_ids {
+                if let Some(pkg) = id.strip_prefix("cargo:") {
+                    cmd.push("-p".into());
+                    cmd.push(pkg.into());
+                }
+            }
+            (cmd, self.rust_root.clone())
+        } else {
+            let py = if cfg!(windows) { "python" } else { "python3" };
+            let mut cmd = vec![
+                py.to_string(),
+                "-m".to_string(),
+                "pytest".to_string(),
+                "-q".to_string(),
+            ];
+            cmd.extend(item_ids.iter().cloned());
+            (cmd, None)
+        };
         let Some((program, args)) = command.split_first() else {
             return Err("comando vazio".into());
         };
-        let output = std::process::Command::new(program)
-            .args(args)
-            .output()
-            .map_err(|e| e.to_string())?;
+        let mut proc = std::process::Command::new(program);
+        proc.args(args);
+        if let Some(dir) = cwd {
+            proc.current_dir(dir);
+        }
+        let output = proc.output().map_err(|e| e.to_string())?;
         let mut text = String::from_utf8_lossy(&output.stdout).to_string();
         text.push_str(&String::from_utf8_lossy(&output.stderr));
         let lines: Vec<String> = text.lines().map(|l| l.to_string()).collect();

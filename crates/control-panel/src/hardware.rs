@@ -1,13 +1,59 @@
-//! Métricas de hardware do host (paridade com `hardware_metrics.py`).
-//! Sem psutil: CPU/RAM de `/proc`, GPU via `nvidia-smi`/`rocm-smi` se existirem.
+//! Métricas de hardware do host (Linux `/proc` + Windows CIM + GPU `nvidia-smi`/`rocm-smi`).
 
 use serde_json::{json, Value};
 
+#[cfg(not(target_os = "windows"))]
 fn read_to_string(path: &str) -> Option<String> {
     std::fs::read_to_string(path).ok()
 }
 
+#[cfg(target_os = "windows")]
+#[derive(Clone, Default)]
+struct WinHwSample {
+    cpu_percent: Option<f64>,
+    physical_cores: Option<usize>,
+    total_mb: Option<f64>,
+    available_mb: Option<f64>,
+}
+
+#[cfg(target_os = "windows")]
+fn win_hw_sample() -> WinHwSample {
+    use std::sync::{Mutex, OnceLock};
+    use std::time::{Duration, Instant};
+
+    static CACHE: OnceLock<Mutex<Option<(Instant, WinHwSample)>>> = OnceLock::new();
+    let lock = CACHE.get_or_init(|| Mutex::new(None));
+    if let Ok(guard) = lock.lock() {
+        if let Some((at, sample)) = guard.as_ref() {
+            if at.elapsed() < Duration::from_secs(3) {
+                return sample.clone();
+            }
+        }
+    }
+    let script = r#"$os=Get-CimInstance Win32_OperatingSystem;$cpu=Get-CimInstance Win32_Processor;$cores=($cpu|Measure-Object -Property NumberOfCores -Sum).Sum;$load=($cpu|Measure-Object -Property LoadPercentage -Average).Average;Write-Output ("{0}|{1}|{2}|{3}" -f $load,$cores,[math]::Round($os.TotalVisibleMemorySize/1024,1),[math]::Round($os.FreePhysicalMemory/1024,1))"#;
+    let mut sample = WinHwSample::default();
+    if let Some(out) = run_capture(
+        "powershell",
+        &["-NoProfile", "-NonInteractive", "-Command", script],
+    ) {
+        if let Some(line) = out.lines().map(str::trim).find(|l| l.contains('|')) {
+            let parts: Vec<&str> = line.split('|').collect();
+            if parts.len() >= 4 {
+                sample.cpu_percent = parts[0].replace(',', ".").parse().ok();
+                sample.physical_cores = parts[1].parse().ok();
+                sample.total_mb = parts[2].replace(',', ".").parse().ok();
+                sample.available_mb = parts[3].replace(',', ".").parse().ok();
+            }
+        }
+    }
+    if let Ok(mut guard) = lock.lock() {
+        *guard = Some((Instant::now(), sample.clone()));
+    }
+    sample
+}
+
 /// Percentual de CPU por amostragem curta de /proc/stat (não bloqueante além de 20 ms).
+#[cfg(not(target_os = "windows"))]
 fn cpu_percent_sample() -> Option<f64> {
     fn totals() -> Option<(u64, u64)> {
         let stat = read_to_string("/proc/stat")?;
@@ -34,63 +80,94 @@ fn cpu_percent_sample() -> Option<f64> {
     Some(((total_delta - idle_delta) / total_delta * 100.0 * 10.0).round() / 10.0)
 }
 
-/// Métricas de CPU com as chaves do Python (count_logical, count_physical, percent, load_average_1m).
+/// Métricas de CPU (count_logical, count_physical, percent, load_average_1m).
 pub fn cpu_metrics() -> Value {
     let logical = std::thread::available_parallelism()
         .map(|n| n.get())
         .unwrap_or(0);
-    let physical = read_to_string("/proc/cpuinfo")
-        .map(|info| {
-            let cores: std::collections::BTreeSet<&str> = info
-                .lines()
-                .filter(|l| l.starts_with("core id"))
-                .filter_map(|l| l.split(':').nth(1))
-                .collect();
-            if cores.is_empty() {
-                logical
-            } else {
-                cores.len()
-            }
+    #[cfg(target_os = "windows")]
+    {
+        let s = win_hw_sample();
+        json!({
+            "count_logical": logical,
+            "count_physical": s.physical_cores.unwrap_or(logical),
+            "percent": s.cpu_percent,
+            "load_average_1m": Value::Null,
         })
-        .unwrap_or(logical);
-    let load1 = read_to_string("/proc/loadavg")
-        .and_then(|avg| avg.split_whitespace().next()?.parse::<f64>().ok())
-        .map(|v| (v * 100.0).round() / 100.0);
-    json!({
-        "count_logical": logical,
-        "count_physical": physical,
-        "percent": cpu_percent_sample(),
-        "load_average_1m": load1,
-    })
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let physical = read_to_string("/proc/cpuinfo")
+            .map(|info| {
+                let cores: std::collections::BTreeSet<&str> = info
+                    .lines()
+                    .filter(|l| l.starts_with("core id"))
+                    .filter_map(|l| l.split(':').nth(1))
+                    .collect();
+                if cores.is_empty() {
+                    logical
+                } else {
+                    cores.len()
+                }
+            })
+            .unwrap_or(logical);
+        let load1 = read_to_string("/proc/loadavg")
+            .and_then(|avg| avg.split_whitespace().next()?.parse::<f64>().ok())
+            .map(|v| (v * 100.0).round() / 100.0);
+        json!({
+            "count_logical": logical,
+            "count_physical": physical,
+            "percent": cpu_percent_sample(),
+            "load_average_1m": load1,
+        })
+    }
 }
 
-/// Métricas de RAM de /proc/meminfo (total_mb, available_mb, used_mb, percent).
+/// Métricas de RAM (total_mb, available_mb, used_mb, percent).
 pub fn memory_metrics() -> Value {
-    let info = read_to_string("/proc/meminfo").unwrap_or_default();
-    let kb = |key: &str| -> Option<f64> {
-        info.lines()
-            .find(|l| l.starts_with(key))
-            .and_then(|l| l.split_whitespace().nth(1))
-            .and_then(|v| v.parse::<f64>().ok())
-            .map(|v| (v / 1024.0 * 10.0).round() / 10.0)
-    };
-    let (total, available) = (kb("MemTotal:"), kb("MemAvailable:"));
-    let (total_v, available_v) = (total.unwrap_or(0.0), available.unwrap_or(0.0));
-    let used = (total_v - available_v * 10.0).round() / 10.0;
-    // used_mb derivado com a mesma precisão de uma casa
-    let used_mb = ((total_v - available_v) * 10.0).round() / 10.0;
-    let _ = used;
-    let percent = if total_v > 0.0 {
-        ((total_v - available_v) / total_v * 100.0 * 10.0).round() / 10.0
-    } else {
-        0.0
-    };
-    json!({
-        "total_mb": total,
-        "available_mb": available,
-        "used_mb": used_mb,
-        "percent": percent,
-    })
+    #[cfg(target_os = "windows")]
+    {
+        let s = win_hw_sample();
+        let total_v = s.total_mb.unwrap_or(0.0);
+        let avail_v = s.available_mb.unwrap_or(0.0);
+        let used_mb = ((total_v - avail_v).max(0.0) * 10.0).round() / 10.0;
+        let percent = if total_v > 0.0 {
+            ((total_v - avail_v).max(0.0) / total_v * 100.0 * 10.0).round() / 10.0
+        } else {
+            0.0
+        };
+        json!({
+            "total_mb": s.total_mb,
+            "available_mb": s.available_mb,
+            "used_mb": used_mb,
+            "percent": percent,
+        })
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let info = read_to_string("/proc/meminfo").unwrap_or_default();
+        let kb = |key: &str| -> Option<f64> {
+            info.lines()
+                .find(|l| l.starts_with(key))
+                .and_then(|l| l.split_whitespace().nth(1))
+                .and_then(|v| v.parse::<f64>().ok())
+                .map(|v| (v / 1024.0 * 10.0).round() / 10.0)
+        };
+        let (total, available) = (kb("MemTotal:"), kb("MemAvailable:"));
+        let (total_v, available_v) = (total.unwrap_or(0.0), available.unwrap_or(0.0));
+        let used_mb = ((total_v - available_v) * 10.0).round() / 10.0;
+        let percent = if total_v > 0.0 {
+            ((total_v - available_v) / total_v * 100.0 * 10.0).round() / 10.0
+        } else {
+            0.0
+        };
+        json!({
+            "total_mb": total,
+            "available_mb": available,
+            "used_mb": used_mb,
+            "percent": percent,
+        })
+    }
 }
 
 fn run_capture(program: &str, args: &[&str]) -> Option<String> {

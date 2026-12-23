@@ -38,7 +38,7 @@ pub(super) fn show_manual_form(ui: &mut egui::Ui, machines: &mut MachinesState) 
         ui.add(
             egui::TextEdit::singleline(&mut machines.form_node_url)
                 .desired_width(field_width)
-                .hint_text("http://192.168.1.70:4317"),
+                .hint_text("http://127.0.0.1:4317"),
         );
         ui.add_space(theme::SPACE_SM);
         form_field_label(ui, "TOKEN / BEARER SECRET", "Guardado apenas na sessão");
