@@ -7,6 +7,7 @@
 
 pub mod agents;
 pub mod catalog_remote;
+pub mod cloud_catalog;
 #[cfg(feature = "dds")]
 pub mod dds_observe;
 pub mod discovery;

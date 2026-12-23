@@ -1,69 +1,49 @@
-# `benchmarks` — carga E1–E5/OP1–OP4 (`dds-bench`)
+# `benchmarks` — gerador de carga E1–E5/OP1–OP4 (`dds-bench` v2)
 
-> Crate: `src/rust/crates/benchmarks/` · Porte de `benchmarks/` e
-> `benchmarks/qualificacao/` (Python) · Binário `dds-bench`.
+> Crate: `src/rust/crates/benchmarks/` · Binário `dds-bench` ·
+> Atualizado na **Fase 914 (T06)** e utilizado nas campanhas **EXP5** e **EXP8** (Fase 915).
 
 ## Propósito
 
-Geração de carga E1–E5/OP1–OP4 + coleta JSONL no schema que a análise Python
-consome. **A análise estatística (Friedman, mixed models, Jain, plots)
-permanece no Python.**
+Gerar cargas abertas (Poisson/burst), fechadas (concorrência fixa `w`), prioridade e streaming sobre DDS real, emitindo registros JSONL auditáveis (`t_*_ns`, `ttfc_ms`, `icl_mean_ms`, `status`, `assigned_agent`) para análise estatística externa (TOST, Friedman, IC bootstrap).
 
 ## Como rodar
 
 ```bash
 cd src/rust
-CYCLONEDDS_STATIC=1 cargo run -p benchmarks --features dds -- \
-  --scenario E4 --domain 0 --duration 60 --arm nfcm --out ./bench_out
-cargo run -p benchmarks --features dds -- --list   # lista os 9 cenários
+export CARGO_TARGET_DIR="$HOME/.cache/tese-rust-target"
+export CYCLONEDDS_STATIC=1
+
+cargo run --release -p benchmarks --features dds -- --list
+cargo run --release -p benchmarks --features dds -- \
+  --scenario E4 --domain 170 --duration 60 --workers 16 --arm balanced --out ./bench_out
 ```
 
-Flags: `--scenario` (default E4), `--domain`, `--duration` (0⇒do cenário),
-`--seed` (42), `--out` (`./bench_out`), `--model` (`local`), `--arm` (`nfcm`),
-`--workers` (0⇒grade do cenário; N⇒1 nível ad-hoc), `--timeout-ms` (30000),
-`--list`. Parse estrito: numérica inválida ou flag desconhecida = erro
-(REQ/T-820-13). Sem `dds`: stub e sai. Env: `RUST_LOG`.
+Flags: `--scenario`, `--domain`, `--duration`, `--seed` (default 42), `--out`, `--model`, `--arm`, `--workers`, `--timeout-ms` (default 30000), `--list`. Parse estrito (flag desconhecida ou número inválido falha imediatamente).
+
+## Melhorias de Instrumentação (`dds-bench` v2 — Fase 914/915)
+
+- **Isolamento de medição:** 1 participante DDS compartilhado por driver (`BenchmarkDriver`), 1 stream por loop sem viés $O(N^2)$ e drenagem graciosa em `SIGINT`.
+- **Resultados verificados em cluster multi-host (`.61`–`.63`):**
+  - **Matriz `--release` (Fase 914):** `w=64` atingiu **199,6 req/s** (`0` timeouts), `w=128` atingiu **390,7 req/s** (`0` timeouts);
+  - **EXP8 multi-host (Fase 915):** **184,6 rps** sustentados em `k=16` distribuídos em 3 VMs;
+  - **EXP5 multi-host (`tc netem`, Fase 915):** 870 runs provando **100%** de entrega com `Reliable` vs **4%** com `BestEffort` sob perda de pacotes real.
 
 ## Componentes
 
-- **Cenários** (`scenarios.rs`): `WorkloadPattern` (Open/Closed/Priority/
-  Streaming); `registry()` com 9 cenários E1–E5/OP1–OP4; `get()` case-insensitive;
-  fontes Python citadas por cenário.
-- **Regimes** (`regimes.rs`): LEVE λ=5, MODERADA λ=15, PESADA λ=30+bursts 50/0,5 s/10 s.
-- **RNG** (`rng.rs`): xoshiro256** + SplitMix64; `f64`, `exponential`,
-  `standard_normal`, `lognormal`. Paridade com NumPy é **estatística**.
-- **Gerador** (`generator.rs`): `lambda_at` com burst, `next_inter_arrival`,
-  `prompt_tokens` lognormal clamp [32,2048], `generate_prompt` cap 50 palavras.
-- **Métricas** (`metrics.rs`): `RequestStatus` (ok/error/timeout/not_run);
-  `RequestRecord` (ids, `test_id` minúsculo, `protocol="dds"`, `qos_arm`,
-  `t_*_ns` E1, `ttfc_ms`/`icl_mean_ms`/`n_chunks` E5 com alias legado
-  ttft/itl, `concurrency` aditivo); `JsonlWriter` (append bufferizado; `Drop`
-  flusha com log).
-- **Driver** (`driver.rs`, só `dds`): `BenchmarkDriver` — 1 participante DDS,
-  `run_id` no nome do arquivo; `run()` (SIGINT drena in-flight);
-  `submit_observed` (**captura a task terminal**: `assigned_agent`+`t_*_ns`;
-  1 stream por loop, sem viés O(N²)); `one_request`; `one_stream` E5 (sem
-  `is_final`→erro); `open_loop`; `closed_loop` grade por fase; `run_workers`;
-  `priority_loop` (fundo `background_normal` + `injection_high`);
-  `available_arms()` 9 braços; defaults: seed 42, `arm=nfcm`, timeout 30 s.
+- `scenarios.rs`: 9 cenários canônicos (`E1`–`E5`, `OP1`–`OP4`) nos padrões `Open`, `Closed`, `Priority` e `Streaming`.
+- `regimes.rs` / `rng.rs` / `generator.rs`: `xoshiro256**` + `SplitMix64`, chegadas Poisson com rajadas e prompts lognormal reproduzíveis por seed.
+- `metrics.rs`: `RequestRecord`, `RequestStatus`, `JsonlWriter` com flush no `Drop`.
+- `driver.rs` (`--features dds`): loops open/closed/priority/streaming com captura de task terminal e breakdown T1–T6.
 
 ## Testes
 
 ```bash
-cd src/rust
 cargo test -p benchmarks
 CYCLONEDDS_STATIC=1 cargo test -p benchmarks --features dds -- --test-threads=1
-# tests/dds_loopback.rs (3: open E4, closed OP1, priority E3; domínio 103, agente MockEngine)
 ```
-
-20 unitários (rng 5, generator 6, scenarios 6, metrics 3). Deps internas:
-`client`, `dds-contract`, `dds-dataspace`, `qos-nfcm`; dev: `tempfile`, `agent`.
 
 ## Limites
 
-- Sem análise: estatística e plots ficam no Python.
-- `driver.rs` e `regimes.rs` sem unitários (só `dds_loopback` com `dds`).
-- Closed-loop/priority usam prompt LEVE fixo — o regime não modula tamanho do
-  prompt nesses padrões (só taxa/concorrência).
-- OP3 externo ao driver: o kill do agente é operacional; o driver só mede a
-  recuperação.
+- Análise estatística (TOST, Wilcoxon, plots) permanece em scripts Python externos (`baselines/py/`).
+- Injeção de falhas (`kill -9` em OP3/EXT4 ou `tc netem` em EXP5) é orquestrada pelo harness externo; `dds-bench` mede o impacto de ponta a ponta.

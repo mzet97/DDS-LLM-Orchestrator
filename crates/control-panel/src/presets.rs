@@ -1,4 +1,4 @@
-//! Presets do painel Rust (Preset/resolve_preset_services do Python).
+//! Presets do painel Rust (arquitetura atual Fases 914–917).
 
 use std::collections::BTreeMap;
 
@@ -11,26 +11,26 @@ pub fn get_presets() -> Vec<Preset> {
         Preset {
             id: "minimal".into(),
             name: "Minimo (orchestrator)".into(),
-            description: "Apenas o orquestrador Rust.".into(),
+            description: "Apenas o orquestrador Rust (monitor/reaper DDS).".into(),
             services: vec!["orchestrator".into()],
             agent_ids: vec![],
         },
         Preset {
-            id: "local-dds".into(),
-            name: "DDS Local (orchestrator + agentes Rust)".into(),
-            description: "Orquestrador + 3 agentes Rust (engine dds/http conforme ambiente)."
-                .into(),
-            services: vec!["orchestrator".into()],
-            agent_ids: vec![
-                "agent-dds-1".into(),
-                "agent-dds-2".into(),
-                "agent-dds-3".into(),
+            id: "cloud-openrouter".into(),
+            name: "Cloud OpenRouter M1".into(),
+            description: "policy-engine + llm-gateway + orchestrator + observability + 2 agentes dds-gateway (8 slots).".into(),
+            services: vec![
+                "policy_engine".into(),
+                "llm_gateway".into(),
+                "orchestrator".into(),
+                "observability".into(),
             ],
+            agent_ids: vec!["agent-cloud-1".into(), "agent-cloud-2".into()],
         },
         Preset {
             id: "full-rust".into(),
             name: "Full Cloud-Native Rust".into(),
-            description: "Orquestrador + policy-engine + llm-gateway + mcp-gateway + observability + studio-node + 2 agentes.".into(),
+            description: "Stack completo: orchestrator + policy-engine + llm-gateway + mcp-gateway + observability + studio-node + 2 agentes.".into(),
             services: vec![
                 "orchestrator".into(),
                 "policy_engine".into(),
@@ -40,6 +40,13 @@ pub fn get_presets() -> Vec<Preset> {
                 "studio_node".into(),
             ],
             agent_ids: vec!["agent-full-1".into(), "agent-full-2".into()],
+        },
+        Preset {
+            id: "mock-bench".into(),
+            name: "Mock Benchmark (sem custo cloud)".into(),
+            description: "orchestrator + det-responder + 2 agentes mock (8 slots) para validacao e benchmark local.".into(),
+            services: vec!["orchestrator".into(), "det_responder".into()],
+            agent_ids: vec!["agent-mock-1".into(), "agent-mock-2".into()],
         },
     ]
 }
@@ -61,9 +68,13 @@ pub fn resolve_preset_services(
             .ok_or_else(|| format!("Servico desconhecido no preset: {name}"))?;
         resolved.insert(name.clone(), svc.clone());
     }
+    let default_engine = if preset.id == "mock-bench" {
+        String::from("mock")
+    } else {
+        std::env::var("CP_AGENT_ENGINE").unwrap_or_else(|_| "dds-gateway".into())
+    };
     for agent_id in &preset.agent_ids {
-        let engine = std::env::var("CP_AGENT_ENGINE").unwrap_or_else(|_| "dds-gateway".into());
-        let svc = agent_service(cfg, agent_id, &engine, 1);
+        let svc = agent_service(cfg, agent_id, &default_engine, 8);
         resolved.insert(svc.name.clone(), svc);
     }
     Ok(resolved)

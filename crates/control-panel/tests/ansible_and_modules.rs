@@ -10,7 +10,7 @@ use control_panel::chat::{
 use control_panel::hardware::{
     cpu_metrics, hardware_summary, memory_metrics, parse_float, parse_int,
 };
-use control_panel::test_runner::discover;
+use control_panel::test_runner::{discover, partition_items};
 
 fn tmp_root(tag: &str) -> std::path::PathBuf {
     let dir = std::env::temp_dir().join(format!("cp-ansible-{tag}-{}", std::process::id()));
@@ -177,4 +177,19 @@ fn test_runner_discovers_items() {
     assert_eq!(items.len(), 2);
     assert!(items.iter().any(|i| i.category == "smoke"));
     assert!(items.iter().any(|i| i.description.contains("Teste alpha")));
+}
+
+#[test]
+fn test_runner_partitions_mixed_cargo_and_python_selections() {
+    let ids = vec![
+        "cargo:control-panel".to_string(),
+        "baselines/py/tests/test_dissertation_ext0.py".to_string(),
+        "cargo:orch-common".to_string(),
+    ];
+    let (cargo_pkgs, py_items) = partition_items(&ids);
+    assert_eq!(cargo_pkgs, vec!["control-panel", "orch-common"]);
+    assert_eq!(
+        py_items,
+        vec!["baselines/py/tests/test_dissertation_ext0.py"]
+    );
 }

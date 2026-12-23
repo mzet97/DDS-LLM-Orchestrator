@@ -41,11 +41,11 @@ pub fn show(
                 .strong()
                 .color(theme::ON_SURFACE),
         );
-        kit::badge(ui, "RUNNER LOCAL", theme::PRIMARY_FIXED_DIM);
+        kit::badge(ui, "RUNNER LOCAL OPCIONAL", theme::PRIMARY_FIXED_DIM);
     });
     ui.label(
         egui::RichText::new(
-            "Gerenciamento de subprocesso local do llama-server (spawn direto) & publicação de status DDS",
+            "Subprocesso local opcional de llama-server (GGUF) — para inferência em nuvem use llm-gateway + OpenRouter (Catálogo M1)",
         )
         .small()
         .color(theme::ON_SURFACE_VARIANT),

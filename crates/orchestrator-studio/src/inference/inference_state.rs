@@ -16,6 +16,10 @@ pub(crate) enum InferMsg {
 pub struct InferenceState {
     pub server_url: String,
     pub model: String,
+    /// Perfil de QoS escolhido pelo chamador (nunca inferido por IA).
+    pub qos_profile: String,
+    /// Snapshot somente leitura do catálogo Cloud M1 (`config/models.openrouter.toml`).
+    pub cloud_catalog: crate::cloud_catalog::CloudCatalogView,
     pub temperature: f32,
     pub top_p: f32,
     pub max_tokens: u32,
@@ -37,12 +41,19 @@ pub struct InferenceState {
 }
 
 impl InferenceState {
-    /// Padrões do mockup 3.3: endpoint do lab, temperatura 0.2, 256 tokens.
+    /// Padrões honestos: endpoint local (ou `STUDIO_INFER_URL`), QoS definido
+    /// pelo chamador (`Balanced`), temperatura 0.2, 256 tokens.
     #[must_use]
     pub fn new() -> Self {
+        let server_url = std::env::var("STUDIO_INFER_URL")
+            .ok()
+            .filter(|v| !v.trim().is_empty())
+            .unwrap_or_else(|| String::from("http://127.0.0.1:8081"));
         Self {
-            server_url: String::from("http://192.168.1.61:8081"),
+            server_url,
             model: String::new(),
+            qos_profile: String::from("Balanced"),
+            cloud_catalog: crate::cloud_catalog::CloudCatalogView::load_default(),
             temperature: 0.2,
             top_p: 0.95,
             max_tokens: 256,
@@ -100,10 +111,11 @@ impl InferenceState {
             max_tokens: self.max_tokens,
         };
         let url = self.server_url.clone();
+        let qos_profile = self.qos_profile.clone();
         let (tx, rx) = mpsc::channel();
         std::thread::spawn(move || {
             let started = std::time::Instant::now();
-            let result = chat_completion_with_stats(&url, &chat)
+            let result = chat_completion_with_stats_and_qos(&url, &chat, Some(&qos_profile))
                 .map(|(content, usage)| (content, usage, started.elapsed().as_millis() as u64))
                 .map_err(|err| err.to_string());
             let _ = tx.send(InferMsg::Reply(result));

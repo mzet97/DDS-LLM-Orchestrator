@@ -30,7 +30,7 @@ pub fn show(ui: &mut egui::Ui, state: &mut WorkflowState) {
         ui.label(
             egui::RichText::new(
                 "EXECUÇÃO DISTRIBUÍDA: §3.12 WORKFLOW PIPELINE A→B→C / TÓPICOS: \
-                 Tasks → TaskOutput / QoS: RELIABLE_TRANSIENT_LOCAL · KL50",
+                 Tasks → TaskOutput / QoS: RELIABLE_TRANSIENT_LOCAL · HRW FAST-CONFIRM · QoS DO CHAMADOR",
             )
             .monospace()
             .small()
@@ -94,7 +94,22 @@ fn form(ui: &mut egui::Ui, state: &mut WorkflowState) -> bool {
         ui.add_space(theme::SPACE_LG);
         ui.vertical(|ui| {
             ui.label(caption("MODELO ALVO (INFERÊNCIA)"));
-            ui.add(egui::TextEdit::singleline(&mut state.config.model).desired_width(300.0));
+            ui.add(egui::TextEdit::singleline(&mut state.config.model).desired_width(260.0));
+        });
+        ui.add_space(theme::SPACE_LG);
+        ui.vertical(|ui| {
+            ui.label(caption("PERFIL QOS (CHAMADOR)"));
+            egui::ComboBox::from_id_salt("wf-qos-profile")
+                .selected_text(state.config.qos_profile.as_str())
+                .show_ui(ui, |ui| {
+                    for profile in crate::cloud_catalog::CALLER_QOS_PROFILES {
+                        ui.selectable_value(
+                            &mut state.config.qos_profile,
+                            String::from(profile),
+                            profile,
+                        );
+                    }
+                });
         });
         ui.add_space(theme::SPACE_LG);
         ui.vertical(|ui| {

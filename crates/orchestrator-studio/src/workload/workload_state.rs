@@ -7,9 +7,18 @@ impl DispatchState {
     /// defaults do backend (temp 0.7, max 256, timeout 300 s).
     #[must_use]
     pub fn new() -> Self {
+        let url = std::env::var("STUDIO_DISPATCH_URL")
+            .ok()
+            .or_else(|| std::env::var("STUDIO_ORCH_URL").ok())
+            .filter(|u| !u.trim().is_empty())
+            .unwrap_or_else(|| String::from("http://127.0.0.1:8085"));
+        let model = std::env::var("STUDIO_DISPATCH_MODEL")
+            .ok()
+            .filter(|m| !m.trim().is_empty())
+            .unwrap_or_else(|| String::from("deepseek/deepseek-v4.1-flash-1017"));
         Self {
-            url: String::from("http://127.0.0.1:8085"),
-            model: String::from("qwen3.5-0.8b"),
+            url,
+            model,
             prompt: String::new(),
             temperature: String::from("0.7"),
             max_tokens: String::from("256"),

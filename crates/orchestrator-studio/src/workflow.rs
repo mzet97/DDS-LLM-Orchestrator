@@ -39,7 +39,24 @@ pub struct WorkflowConfig {
     pub domain: u32,
     pub entry: String,
     pub model: String,
+    /// Perfil de QoS escolhido pelo chamador (nunca inferido por IA).
+    pub qos_profile: String,
     pub timeout_ms: u64,
+}
+
+impl WorkflowConfig {
+    /// Mapeia o perfil de QoS escolhido pelo chamador (ADR-01) para
+    /// `(priority, stream)` da Task DDS.
+    #[must_use]
+    pub fn qos_task_params(&self) -> (i32, bool) {
+        match self.qos_profile.as_str() {
+            "Critical" => (9, false),
+            "Failover" => (8, false),
+            "StreamLike" => (6, true),
+            "LowCost" => (2, false),
+            _ => (5, false),
+        }
+    }
 }
 
 impl Default for WorkflowConfig {
@@ -53,7 +70,8 @@ impl Default for WorkflowConfig {
             model: std::env::var("STUDIO_WF_MODEL")
                 .ok()
                 .filter(|m| !m.trim().is_empty())
-                .unwrap_or_else(|| String::from("qwen3.5-0.8b")),
+                .unwrap_or_else(|| String::from("deepseek/deepseek-v4.1-flash-1017")),
+            qos_profile: String::from("Balanced"),
             timeout_ms: 120_000,
         }
     }

@@ -61,7 +61,7 @@ pub struct PanelConfig {
 }
 
 impl PanelConfig {
-    /// Resolve a configuração do ambiente, com defaults do painel Python.
+    /// Resolve a configuração do ambiente, portável entre Linux e Windows.
     pub fn from_env() -> Self {
         let project_root = std::env::var("CP_PROJECT_ROOT")
             .map(PathBuf::from)
@@ -79,20 +79,48 @@ impl PanelConfig {
                 .map(PathBuf::from)
                 .unwrap_or_else(|_| {
                     std::env::var("XDG_DATA_HOME")
+                        .or_else(|_| std::env::var("LOCALAPPDATA"))
                         .map(|x| PathBuf::from(x).join("dds-control-panel"))
-                        .unwrap_or_else(|_| PathBuf::from("/tmp/dds-control-panel"))
+                        .unwrap_or_else(|_| std::env::temp_dir().join("dds-control-panel"))
                 }),
             user_config_file: std::env::var("CP_USER_CONFIG")
                 .map(PathBuf::from)
                 .unwrap_or_else(|_| {
                     std::env::var("XDG_CONFIG_HOME")
+                        .or_else(|_| std::env::var("LOCALAPPDATA"))
                         .map(|x| PathBuf::from(x).join("dds-control-panel/config.json"))
-                        .unwrap_or_else(|_| PathBuf::from("/tmp/dds-control-panel-config.json"))
+                        .unwrap_or_else(|_| {
+                            std::env::temp_dir().join("dds-control-panel-config.json")
+                        })
                 }),
             default_dds_domain: std::env::var("DDS_DOMAIN")
                 .ok()
                 .and_then(|v| v.parse().ok())
                 .unwrap_or(0),
         }
+    }
+
+    /// Raiz do workspace Rust (`src/rust` se iniciado na raiz do monorepo, ou
+    /// `project_root` se iniciado diretamente dentro de `src/rust`).
+    pub fn rust_workspace_root(&self) -> PathBuf {
+        let nested = self.project_root.join("src/rust");
+        if nested.join("Cargo.toml").is_file() {
+            nested
+        } else if self.project_root.join("Cargo.toml").is_file() {
+            self.project_root.clone()
+        } else {
+            nested
+        }
+    }
+
+    /// Caminho do catálogo Cloud M1 (`config/models.openrouter.toml`).
+    pub fn catalog_path(&self) -> PathBuf {
+        if let Ok(explicit) = std::env::var("CP_MODEL_CATALOG") {
+            if !explicit.trim().is_empty() {
+                return PathBuf::from(explicit);
+            }
+        }
+        self.rust_workspace_root()
+            .join("config/models.openrouter.toml")
     }
 }

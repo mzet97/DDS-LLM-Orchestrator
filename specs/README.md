@@ -1,42 +1,30 @@
-# specs/ — Spec-Driven Development da migração
+# `specs/` — Spec-Driven Development do DDS-LLM-Orchestrator (Rust)
 
-Documentos que governam a migração para Rust. **O executor começa aqui.**
+Índice dos dossiês SDD (`spec.md`, `plan.md`, `tasks.md`, `REPORT.md`) que governam a implementação, otimização e avaliação experimental do workspace Rust (`src/rust/`).
 
-## Ordem de leitura (sempre)
+## Documentos Base
 1. [`CONSTITUTION.md`](./CONSTITUTION.md) — regras não-negociáveis (precedência máxima).
-2. [`CONTEXT.md`](./CONTEXT.md) — o sistema inteiro (Python+C++), contrato DDS, gargalos, hardware.
-3. [`DISSERTACAO.md`](./DISSERTACAO.md) — **arquitetura autoritativa do autor** (4 planos, 11 tópicos,
-   subsistemas, abstração de transporte, implantação, estado de implementação). Mais completo que o código.
-4. [`ROADMAP.md`](./ROADMAP.md) — fases, dependências, critérios de saída, orçamentos.
-5. [`../AGENTS.md`](../AGENTS.md) — o **manual de operação do executor** (o loop SDD, DoD).
+2. [`CONTEXT.md`](./CONTEXT.md) — contrato DDS, tópicos, gargalos e hardware.
+3. [`DISSERTACAO.md`](./DISSERTACAO.md) — arquitetura de referência da dissertação.
+4. [`ROADMAP.md`](./ROADMAP.md) — fases e critérios de saída.
+5. [`../AGENTS.md`](../AGENTS.md) — manual operacional do executor SDD.
 
-Referência visual: [`FIGURES.md`](./FIGURES.md) — catálogo das figuras da dissertação (com
-alerta sobre o descasamento arquivo↔legenda no `.tex`).
+## Índice de Fases
 
-## Fases (cada uma: `spec.md` = o quê/por quê · `plan.md` = como · `tasks.md` = tarefas atômicas)
-| # | Pasta | Entregável | Estado |
+| Fase | Pasta | Escopo | Estado |
 |---|---|---|---|
-| 0a | [`000-dds-contract/`](./000-dds-contract/) | tipos do IDL via idlc + perfis QoS | ✅ concluída (REPORT 2026-07-14; 10+10 testes) |
-| 0b | [`010-interop-spike/`](./010-interop-spike/) | interop Rust↔Python↔C++ + benchmark (GATE) | ✅ **concluída (GATE PASSOU)** — 2026-07-17; ganho 58×–156×, matriz completa |
-| 1 | [`100-agent/`](./100-agent/) | agente Rust (1º alvo) | ✅ concluída (REPORT 2026-07-18; A/B 0 execução dupla; claim 4,02 tasks/s) |
-| 2 | [`200-dds-dataspace/`](./200-dds-dataspace/) | camada DDS (WaitSet, zero-copy, dashmap) | ✅ concluída (REPORT 2026-07-17; propagação p99 0,077 ms; 13 testes) |
-| 3 | [`300-control-plane/`](./300-control-plane/) | orchestrator + client + gateway | ✅ concluída (REPORT 2026-07-18; E2E Rust-only; 50/50 sem deadlock) |
-| 4 | [`400-baselines/`](./400-baselines/) | Zadeh/FCM/DHL + consolidação | ✅ concluída (REPORT 2026-07-18; paridade exata; Python arquivado) |
+| 0a | [`000-dds-contract/`](./000-dds-contract/) | Contrato IDL + 19 tópicos + QoS | ✅ Concluída |
+| 0b | [`010-interop-spike/`](./010-interop-spike/) | Interop wire + benchmark (ganho 58×–156×) | ✅ Concluída |
+| 1 | [`100-agent/`](./100-agent/) | Agente Rust (`agent`) | ✅ Concluída |
+| 2 | [`200-dds-dataspace/`](./200-dds-dataspace/) | `dds-dataspace` (`SharedWaitSet`, loans, `DashMap`) | ✅ Concluída |
+| 3 | [`300-control-plane/`](./300-control-plane/) | `orchestrator`, `client`, `llm-gateway` | ✅ Concluída |
+| 4 | [`400-baselines/`](./400-baselines/) | Paridade `qos-nfcm` + subsistemas (`policy-engine`, `context-store`, `mcp-gateway`, `observability`, `benchmarks`) | ✅ Concluída |
+| 800–890 | `800..890-*` | `orchestrator-studio`, `studio-node`, `studio-core`, `studio-ssh` + 19º tópico `Studio.NodePresence` | ✅ Concluída |
+| 900–908 | `900..908-*` | `workflow-engine`, `luna-planner`, `frontier-runtime`, `openrouter` M1, `control-panel`, baselines full-framework | ✅ Concluída (histórico congelado) |
+| **914** | [`914-dds-e2-correcoes/`](./914-dds-e2-correcoes/) | Review Rust + `cyclonedds 3.2.0`, eliminação de busy-spin (`0,000%` CPU) e barreira 2048, `dds-bench` v2 | ✅ Concluída (PR #16) |
+| **915–917** | [`915-dissertacao-experimentos/`](./915-dissertacao-experimentos/) | Campanha completa da dissertação (`EXT0`–`EXT4`, `EXP5` 870 runs `tc netem`, `EXP8` multi-host, Figs. 23–25), otimizações Fase 916 (HRW Fast-Confirm, `submit-daemon`, `DashMap`, WHC GC) e campanha cloud OpenRouter Fase 917 (`EXP10-B`, `EXP13-B`, `EXT2`, `EXP6-B`, US\$ 0,2466) | ✅ Concluída (PRs #17 e #18) |
 
-> **WF-8 (subsistemas da dissertação) — ✅ concluída 2026-07-19** (plano em `../docs/history/PLANO_EXECUCAO.md` §WF-8):
-> crates `policy-engine` (39 testes), `context-store` (17), `mcp-gateway` (11), `observability` (15) e
-> `benchmarks` (18 unit + 3 loopback DDS) verdes neste host; perfis QoS do `dds-dataspace` alinhados 1:1
-> com o `dds_data_space.py`. Restam da WF-8/WF-9: `compat-http`/`compat-grpc` (opcional) e os números
-> para a tese (comparativos finais no cluster).
+## Regras de Imutabilidade
 
-> Atualizado em 2026-07-17 (auditoria WF-0). Plano detalhado de execução: `../docs/history/PLANO_EXECUCAO.md`.
-
-## Convenções
-- **REQ-XXX**: requisito (na `spec.md`), com critério de aceite verificável.
-- **T-XXX**: task (na `tasks.md`), cita o(s) REQ; `[ ]`→`[~]`→`[x]`, `[!]` bloqueada.
-- Cada fase termina com `REPORT.md` (o líder revisa no gate antes da próxima).
-- Já implementado (referência de paridade): `crates/qos-nfcm` (NFCM) e `crates/orch-common`.
-
-## Como o executor avança
-Achar a primeira fase não-concluída → abrir sua pasta → seguir o loop SDD do `AGENTS.md`
-(test-first, DoD, honestidade). Dúvida → `[NEEDS-CLARIFICATION]` ao líder, não adivinhar.
+- Dossiês concluídos (`000`–`917`) preservam seus relatórios e evidências sem reescrita retroativa.
+- Qualquer nova fase abre nova pasta `specs/NNN-<slug>/` seguindo o ciclo `spec.md → plan.md → tasks.md → REPORT.md`.

@@ -1,63 +1,43 @@
-# `client` — cliente DDS + drivers de workload
+# `client` — cliente DDS, `submit-daemon` persistente e drivers
 
-> Crate: `src/rust/crates/client/` · Lib + 3 binários (exigem `dds`).
+> Crate: `src/rust/crates/client/` · Lib + 4 binários (`submit-one`, `submit-daemon`, `wf-run`, `e2e-bench`, exigem `--features dds`).
 
 ## Propósito
 
-Submeter tasks e coletar resultados com **UM participante DDS servindo N tasks
-async** (resolve o deadlock de ~20 clientes do Python, cada um com seu
-participante+GIL). Inclui montagem canônica de mensagens A→B→C e drivers de
-workload/benchmark.
+Submeter tasks e coletar resultados com **UM participante DDS servindo N tasks assíncronas** via roteamento direto `DashMap` por `task_id` (Fase 916 — elimina broadcast global O(N) e resolve o deadlock de ~20 clientes do Python). Inclui o daemon persistente `submit-daemon` (submissão `< 1 ms` sem custo de criação de participante por processo) e a montagem canônica de mensagens A→B→C.
 
 ## Binários
 
 | Binário | Uso |
 |---|---|
+| `submit-daemon` | Daemon DDS persistente com participante pré-aquecido (TCP/JSON local) — usado por `EXT1`/`EXT2`/`EXT3`/`EXT4` para eliminar cold-start RTPS |
 | `submit-one` | `<domain> <model> <messages_json> [--timeout-ms N] [--max-tokens N] [--temperature F] [--stream]` → JSON com `content/latency_ms/ttfc_ms/tokens` |
-| `wf-run` | `--domain 78 --workload {seq_chain_v1\|fork_join_v1\|fork_join_serial_v1} --entry ... [--prompts-dir DIR] [--model M] [--workflow-id ID] [--out F] [--timeout-ms N] [--target-agent T]` |
+| `wf-run` | Driver de benchmark (`seq_chain_v1`, `fork_join_v1`, `fork_join_serial_v1`) com prompts congelados |
 | `e2e-bench` | `<domain> <n> [--concurrent]` → `RESULT_JSON {...}` (p50/p95/p99) |
 
 ```bash
 cd src/rust
-cargo run -p client --features dds --bin submit-one -- 0 qwen3.5-0.8b '[{"role":"user","content":"oi"}]'
+CYCLONEDDS_STATIC=1 cargo run --release -p client --features dds --bin submit-daemon -- --dds-domain 170
+CYCLONEDDS_STATIC=1 cargo run --release -p client --features dds --bin submit-one -- 170 \
+  "deepseek/deepseek-v4.1-flash-1017" '[{"role":"user","content":"oi"}]'
 ```
 
-`wf-run` (ESTE, legado 880): `seq_chain_v1` = A→B→C; `fork_join_v1`/`fork_join_serial_v1` = barreira;
-`--target-agent` para EXP4. `e2e-bench --concurrent` compartilha um `DdsClientDds`.
-⚠️ O `workflow-engine` também tem um bin `wf-run` (fase 900) — nomes iguais em
-crates distintos se sobrescrevem no mesmo target dir; use `cargo run -p <crate> --bin wf-run`.
-`ttfc_ms` (O-1): latência do primeiro chunk — não-streaming dá ttfc≈latency (100%).
+> **Nota:** `workflow-engine` também expõe um binário `wf-run` (workflows DAG). Use sempre `cargo run -p <crate> --bin wf-run` para evitar ambiguidade.
 
-## API pública (lib)
+## API Pública (lib)
 
-- `DdsClient::{new, create_task, submit_http}`, `ClientConfig` (default domain 0,
-  timeout 120 s), `ClientError` (Timeout/TaskFailed/DdsError/EventLagged/
-  EventChannelClosed/RuntimeUnavailable/EventPumpInit/IncompleteStream/HttpStatus),
-  `TaskResult`, `seq_gap` (validação de contiguidade `seq_num`, compila sem `dds`).
-- `wf_assembly::{build_messages, load_prompt, SEQ_PROMPTS, ANALYSIS, REVIEW,
-  CORRECTNESS, SECURITY}` — prompts congelados byte-idênticos ao Python
-  (`include_str!` de `assets/`; réplica de `assembly.py`).
-- Com `dds`: `dds_impl::DdsClientDds::{new, dataspace, submit, submit_stream}` —
-  UM participante + 2 pumps broadcast cap 4096; `new` exige runtime Tokio;
-  `submit` finaliza só com DONE **e** chunk `is_final`, com gap-check antes de
-  `success:true`; `submit_stream` entrega `IncompleteStream` como último item.
-- `wf/record.rs`: `RunMeta`/`StageRec`/`emit` — só escreve em sucesso
-  (ausência de arquivo = não-concluído).
+- `DdsClient::{new, create_task, submit_http}`, `ClientConfig` (domínio padrão 0, timeout 120 s, `event_channel_capacity` padrão 4096), `ClientError`, `TaskResult`, `seq_gap` (validação de contiguidade `seq_num`).
+- `wf_assembly::{build_messages, load_prompt, SEQ_PROMPTS, ANALYSIS, REVIEW, CORRECTNESS, SECURITY}` — prompts congelados byte-idênticos entre MAF, LangGraph e DDS (validados 45/45 em EXT0).
+- Com `dds`: `dds_impl::DdsClientDds::{new, dataspace, submit, submit_stream}` — roteamento por `task_id` em `DashMap`, validação de `is_final` + contiguidade de chunks (`IncompleteStream`) antes de retornar sucesso.
 
 ## Testes
 
 ```bash
-cd src/rust
 cargo test -p client
-CYCLONEDDS_STATIC=1 cargo test -p client --features dds -- --test-threads=1  # 50+ concorrentes, dom 102
+CYCLONEDDS_STATIC=1 cargo test -p client --features dds -- --test-threads=1
 ```
-
-`agent` é dev-dep (com `dds`). Domínios de teste fixos.
 
 ## Limites
 
-- `submit_http` é unidirecional: retorna `task_id`, sem polling/stream do resultado.
-- Segurança DDS opt-in; `DdsClientDds` não expõe construtor com `SecurityConfig`.
-- Prompts congelados em `assets/`: mudar o canônico Python exige ressincronização manual.
-- Relógios mistos no record: `latency_ms` (Instant) vs `started/finished_ms`
-  (parede) não são subtraíveis.
+- `submit_http` é unidirecional (retorna `task_id` sem aguardar conclusão).
+- `DdsClientDds` exige runtime Tokio ativo; DDS Security é opt-in.

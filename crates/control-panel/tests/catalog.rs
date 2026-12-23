@@ -20,6 +20,7 @@ fn catalog_contains_rust_core_services() {
         "mcp_gateway",
         "observability",
         "studio_node",
+        "det_responder",
     ] {
         let svc = catalog.get(name).expect("servico no catalogo");
         assert_eq!(svc.name, name);
@@ -33,6 +34,23 @@ fn catalog_contains_rust_core_services() {
     assert!(
         !catalog.contains_key("llama_server"),
         "llama_server foi descontinuado na arquitetura cloud-native"
+    );
+    for (name, svc) in &catalog {
+        assert_eq!(
+            svc.cwd,
+            cfg().rust_workspace_root(),
+            "servico {name} deve usar rust_workspace_root()"
+        );
+    }
+    let det = catalog.get("det_responder").expect("det_responder");
+    assert!(
+        det.command.iter().any(|a| a == "--domain"),
+        "det-responder usa --domain: {:?}",
+        det.command
+    );
+    assert!(
+        !det.command.iter().any(|a| a == "--dds-domain"),
+        "det-responder rejeita --dds-domain"
     );
 }
 
@@ -51,8 +69,9 @@ fn agent_services_generated() {
 fn presets_have_known_ids() {
     let ids: Vec<String> = get_presets().iter().map(|p| p.id.clone()).collect();
     assert!(ids.contains(&"minimal".to_string()));
-    assert!(ids.contains(&"local-dds".to_string()));
+    assert!(ids.contains(&"cloud-openrouter".to_string()));
     assert!(ids.contains(&"full-rust".to_string()));
+    assert!(ids.contains(&"mock-bench".to_string()));
 }
 
 #[test]
@@ -64,11 +83,14 @@ fn resolve_minimal_preset() {
 }
 
 #[test]
-fn resolve_local_dds_preset_has_agents() {
-    let preset = get_preset_by_id("local-dds").expect("preset local-dds");
+fn resolve_cloud_openrouter_preset_has_gateway_and_agents() {
+    let preset = get_preset_by_id("cloud-openrouter").expect("preset cloud-openrouter");
     let resolved = resolve_preset_services(&cfg(), &preset).expect("resolve");
-    assert!(resolved.keys().filter(|n| n.starts_with("agent_")).count() >= 3);
+    assert!(resolved.keys().filter(|n| n.starts_with("agent_")).count() >= 2);
     assert!(resolved.contains_key("orchestrator"));
+    assert!(resolved.contains_key("policy_engine"));
+    assert!(resolved.contains_key("llm_gateway"));
+    assert!(resolved.contains_key("observability"));
 }
 
 #[test]

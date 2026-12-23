@@ -57,10 +57,14 @@ fn presets_apply_documented_values() {
 
 #[test]
 fn validation_catches_empty_and_missing_before_any_effect() {
+    let existing_exe = std::env::current_exe()
+        .expect("current_exe")
+        .display()
+        .to_string();
     let mut state = RunnerState::new();
     state.params.exe.clear();
     assert!(state.validate().is_err());
-    state.params.exe = String::from("/bin/echo");
+    state.params.exe = existing_exe;
     state.params.model.clear();
     assert!(state.validate().is_err());
     state.params.model = String::from("/definitivamente/ausente.gguf");
@@ -69,11 +73,15 @@ fn validation_catches_empty_and_missing_before_any_effect() {
 
 #[test]
 fn occupied_port_fails_validation_honestly() {
+    let existing = std::env::current_exe()
+        .expect("current_exe")
+        .display()
+        .to_string();
     let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("porta efêmera liga");
     let port = listener.local_addr().expect("addr").port();
     let mut state = RunnerState::new();
-    state.params.exe = String::from("/bin/echo");
-    state.params.model = String::from("/bin/echo");
+    state.params.exe = existing.clone();
+    state.params.model = existing;
     state.params.bind = String::from("127.0.0.1");
     state.params.port = port;
     assert!(state.validate().unwrap_err().contains("ocupada"));
@@ -81,11 +89,11 @@ fn occupied_port_fails_validation_honestly() {
 
 #[test]
 fn build_probe_reads_real_version_output() {
-    // `/bin/true --version` existe e responde (coreutils) — a sonda lê.
-    let line = probe_build("/bin/true");
+    let probe_bin = if cfg!(windows) { "cargo" } else { "/bin/true" };
+    let line = probe_build(probe_bin);
     assert!(
         !line.is_empty() && line != "—",
-        "true tem --version: {line}"
+        "{probe_bin} tem --version: {line}"
     );
     assert_eq!(probe_build("/definitivamente/ausente"), "—");
 }

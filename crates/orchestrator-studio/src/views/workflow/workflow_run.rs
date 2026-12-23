@@ -66,7 +66,8 @@ async fn chain(
             .map(|(label, content)| (*label, content.clone()))
             .collect();
         let messages = wf_assembly::build_messages(prompt, &config.entry, &carried);
-        let task = helper.create_task(&config.model, &messages, 5, false);
+        let (priority, stream) = config.qos_task_params();
+        let task = helper.create_task(&config.model, &messages, priority, stream);
         match client.submit(task).await {
             Ok(result) if result.success => {
                 let _ = tx.send(WorkflowEvent::Stage(StageOut {

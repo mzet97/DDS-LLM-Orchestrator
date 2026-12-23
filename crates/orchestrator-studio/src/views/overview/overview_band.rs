@@ -122,7 +122,12 @@ pub(super) fn show_band(
             kit::badge(ui, "○ Sem dados", theme::STALE);
         }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            kit::badge(ui, "QoS RELIABLE + TRANSIENT_LOCAL", theme::OUTLINE);
+            kit::badge(
+                ui,
+                "26 CRATES · 19 TÓPICOS · CYCLONEDDS 3.2.0",
+                theme::PRIMARY_FIXED_DIM,
+            );
+            kit::badge(ui, "HRW + CLOUD M1 · QOS DO CHAMADOR", theme::OUTLINE);
         });
     });
     ui.add_space(theme::SPACE_SM);

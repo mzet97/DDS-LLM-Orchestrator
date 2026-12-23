@@ -135,6 +135,7 @@ pub(crate) struct AgentsBody {
     count: Option<usize>,
     engine: Option<String>,
     slots: Option<i64>,
+    model: Option<String>,
 }
 
 pub(crate) async fn agents_start(
@@ -147,12 +148,14 @@ pub(crate) async fn agents_start(
             count: None,
             engine: None,
             slots: None,
+            model: None,
         });
         supervisor
-            .start_agents(
+            .start_agents_with_model(
                 body.count.unwrap_or(1),
-                body.engine.as_deref().unwrap_or("dds"),
-                body.slots.unwrap_or(1),
+                body.engine.as_deref().unwrap_or("dds-gateway"),
+                body.slots.unwrap_or(8),
+                body.model.as_deref(),
             )
             .map(|statuses| Json(json!(statuses)))
             .map_err(|e| HandlerError::internal(e.to_string()))

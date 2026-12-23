@@ -17,6 +17,8 @@ pub struct ModelsState {
     pub filter: u8,
     /// Aviso curto da última ação (ex.: caminho do relatório exportado).
     pub notice: String,
+    /// Snapshot somente leitura do catálogo Cloud M1 (`config/models.openrouter.toml`).
+    pub cloud_catalog: crate::cloud_catalog::CloudCatalogView,
     pub(crate) receiver: Option<mpsc::Receiver<HashMsg>>,
     pub(crate) cancel: Option<Arc<AtomicBool>>,
     /// Filesystem do diretório (tipo + tamanho total), sondado em segundo
@@ -59,7 +61,9 @@ pub fn default_manifest_path() -> String {
 #[must_use]
 pub fn default_models_dir() -> String {
     let env_dir = std::env::var("STUDIO_MODELS_DIR").ok();
-    let home = std::env::var("HOME").ok();
+    let home = std::env::var("HOME")
+        .ok()
+        .or_else(|| std::env::var("USERPROFILE").ok());
     resolve_models_dir(env_dir.as_deref(), home.as_deref())
 }
 
@@ -78,6 +82,7 @@ impl ModelsState {
             manifest_error: String::new(),
             filter: 0,
             notice: String::new(),
+            cloud_catalog: crate::cloud_catalog::CloudCatalogView::load_default(),
             receiver: None,
             cancel: None,
             fs: FsCache::default(),

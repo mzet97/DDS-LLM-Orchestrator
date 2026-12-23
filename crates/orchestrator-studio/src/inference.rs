@@ -115,5 +115,7 @@ pub(crate) fn send(
 mod inference_api;
 mod inference_state;
 
-pub use inference_api::{chat_completion, chat_completion_with_stats, list_models};
+pub use inference_api::{
+    chat_completion, chat_completion_with_stats, chat_completion_with_stats_and_qos, list_models,
+};
 pub use inference_state::InferenceState;

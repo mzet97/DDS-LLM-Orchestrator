@@ -56,6 +56,10 @@ pub(super) fn hostname() -> String {
     }
     #[cfg(not(target_os = "linux"))]
     {
-        String::from("—")
+        std::env::var("COMPUTERNAME")
+            .or_else(|_| std::env::var("HOSTNAME"))
+            .ok()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| String::from("—"))
     }
 }

@@ -7,9 +7,9 @@ license.workspace = true
 description = "Desktop nativo do DDS Orchestrator Studio (egui), fase 800."
 
 [dependencies]
-studio-core = { path = "../studio-core", version = "0.2" }
-studio-node = { path = "../studio-node", version = "0.2" }
-studio-ssh = { path = "../studio-ssh", version = "0.2" }
+studio-core = { path = "../studio-core", version = "=0.3.0" }
+studio-node = { path = "../studio-node", version = "=0.3.0" }
+studio-ssh = { path = "../studio-ssh", version = "=0.3.0" }
 eframe = "0.36"
 anyhow = { workspace = true }
 serde = { workspace = true }
@@ -17,13 +17,15 @@ serde_json = { workspace = true }
 sha2 = "0.10"
 thiserror = { workspace = true }
 reqwest = { version = "0.12", features = ["blocking", "json"] }
-dds-dataspace = { path = "../dds-dataspace", version = "=0.2.0", optional = true }
-dds-contract = { path = "../dds-contract", version = "=0.2.0", features = ["dds"], optional = true }
+dds-dataspace = { path = "../dds-dataspace", version = "=0.3.0", optional = true }
+dds-contract = { path = "../dds-contract", version = "=0.3.0", features = ["dds"], optional = true }
 futures = { workspace = true, optional = true }
 tokio = { workspace = true }
 # T-890-07: wf-run pela GUI — cadeia A→B→C real via lib client (feature dds).
-client = { path = "../client", version = "0.2", optional = true }
-# 3.4: SIGTERM ao runner local (std só tem SIGKILL).
+client = { path = "../client", version = "=0.3.0", optional = true }
+
+[target.'cfg(unix)'.dependencies]
+# 3.4: SIGTERM ao runner local e statfs no Linux (não existem no Windows).
 libc = "0.2"
 
 [features]

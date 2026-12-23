@@ -7,8 +7,8 @@ license.workspace = true
 description = "Frontier Decision Router 100% Rust: POLICY_V7/Q12 v2 via OpenAI Responses (gpt-6-luna) publicando Routing.Decision nos contratos DDS existentes. Sem Python em produção."
 
 [dependencies]
-dds-contract = { version = "=0.2.0", path = "../dds-contract" }
-workflow-engine = { version = "=0.2.0", path = "../workflow-engine" }
+dds-contract = { version = "=0.3.0", path = "../dds-contract" }
+workflow-engine = { version = "=0.3.0", path = "../workflow-engine" }
 serde = { workspace = true }
 serde_json = { workspace = true }
 sha2 = "0.10"
@@ -20,12 +20,12 @@ tracing-subscriber = { workspace = true }
 clap = { version = "4", features = ["derive"] }
 # Provider OpenAI: cliente compartilhado (B1) — um unico cliente HTTP pago
 # no workspace, com rustls (sem openssl do sistema).
-frontier-openai = { version = "=0.2.0", path = "../frontier-openai" }
+frontier-openai = { version = "=0.3.0", path = "../frontier-openai" }
 async-trait = "0.1"
 chrono = "0.4"
 futures = { workspace = true }
 cyclonedds = { workspace = true, optional = true }
-dds-dataspace = { version = "=0.2.0", path = "../dds-dataspace", optional = true }
+dds-dataspace = { version = "=0.3.0", path = "../dds-dataspace", optional = true }
 
 [features]
 default = []

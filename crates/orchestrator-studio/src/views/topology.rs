@@ -61,6 +61,7 @@ mod topology_context;
 mod topology_counters;
 mod topology_draw;
 mod topology_draw_right;
+mod topology_graph;
 mod topology_mesh;
 mod topology_subscriber;
 mod topology_tabs;
@@ -71,6 +72,7 @@ mod topology_tabs_c;
 use topology_context::show_context;
 use topology_counters::show_counters;
 use topology_draw::draw_mesh;
+use topology_graph::draw_graph;
 use topology_mesh::{
     fit_text, join_preview, mesh_card, mesh_section_header, snapshot_has_data, tool_breakdown,
     topic_active_for_tab,

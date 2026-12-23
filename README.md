@@ -1,272 +1,128 @@
-# DDS-LLM Orchestrator (Rust)
+# DDS-LLM-Orchestrator (Rust)
 
-A Rust workspace implementing a low-latency orchestration system for LLM
-inference agents, using **DDS (Data Distribution Service)** as the data plane
-instead of point-to-point HTTP.
+A data-centric, low-latency orchestration framework for LLM agents built in **Rust** over **OMG DDS (CycloneDDS `=3.2.0`)** instead of point-to-point HTTP hops.
 
-## About
+> **Version:** `0.3.0` · **Workspace:** 26 Rust crates (Edition 2021, Rust ≥ 1.89) · **DDS Contract:** 19 canonical topics (`OrchestratorV4.idl` + `OrchestratorDDS.idl`) + opt-in Workflow Planning topics (`v1`/`v2`/`v3`) · **Semantics:** *at-least-once* with Rendezvous HRW Fast-Confirm & `Ownership::Exclusive`.
 
-Instead of routing every request through HTTP hops, this system publishes
-tasks, results, and telemetry onto DDS topics that clients, the orchestrator,
-and inference agents all subscribe to. That gives the system:
+## Architectural Highlights
 
-- **Zero-copy, pub/sub delivery** — no per-hop HTTP/JSON overhead
-- **Native QoS** — deadlines, liveliness, and ownership are enforced by the
-  middleware, not application code
-- **Decentralized discovery** — agents register and are selected without a
-  central broker
-- **High concurrency** — built on `tokio`/`rayon`, with no single-writer
-  bottleneck on the hot path
-
-A fuzzy/neuro-fuzzy QoS controller (`qos-nfcm`) continuously scores system
-health and switches routing profiles (e.g. failover to a cheaper model) based
-on live metrics, rather than static thresholds.
-
-On top of that data plane, **phase 900+ adds Laya adaptive routing**: a Python
-worker classifies each workflow intent (QoS profile, planning, complexity,
-urgency, capabilities) and publishes a typed `Routing.Decision`; the Rust
-`workflow-engine` validates it (checkpoint/calibration pin, TTL, budget),
-plans a DAG, journals it in SQLite and materializes `laya1-*` tasks. The Laya
-model in production is the **T904 Unified checkpoint** (`bda679e7…`,
-multi-teacher distilled; T900 `35813054…` kept as rollback) — see
-[Adaptive routing (Laya)](#adaptive-routing-laya).
-
-**Measured performance (see [`docs/history/PLANO_EXECUCAO.md`](./docs/history/PLANO_EXECUCAO.md) for full methodology):**
-- DDS state propagation: p50 **0.052ms** / p99 **0.077ms**
-- Writer pool throughput: **88.7k tasks/s**
-- 50 concurrent clients submitting tasks: zero deadlock
-- End-to-end request (HTTP in → orchestrator → agent → LLM inference → result out): **458ms**
-
-## How it works
+- **DDS Data Plane (zero central broker):** Tasks, outputs, agent heartbeats, policies, tool calls, and traces flow over **19 canonical DDS topics** using CycloneDDS (`=3.2.0`) with `SharedWaitSet`, sharded `DashMap` caches, `WriterPool` zero-copy loans (`write_output_loan`), and explicit WHC garbage collection (`dispose`/`unregister_instance`).
+- **HRW Fast-Confirm Claiming:** Agents claim `PENDING` tasks directly off `Tasks` using deterministic Rendezvous Hashing (HRW) over live `AgentRegistry` peers (`AGENT_CONFIRM_DELAY_MS=0` for the primary owner, bounded backoff for backups) plus `Ownership::Exclusive` arbitration.
+- **Caller-Defined QoS (ADR-01):** QoS profiles (`LowCost`, `Balanced`, `Critical`, `Failover`, `StreamLike`) are **always chosen explicitly by the caller/user** — never inferred by an AI model.
+- **Cloud Inference Plane M1 (`openrouter` + `llm-gateway` + `policy-engine`):** Versioned model catalog (`config/models.openrouter.toml`, planner `openai/gpt-6-luna` + 4 tiers: `low` `deepseek/deepseek-v4.1-flash-1017`, `medium` `z-ai/glm-5.3`, `advanced` `moonshotai/kimi-k3.1-pro`, `ultra` `google/gemini-4-carbon`), deny-by-default `Security.PolicySnapshot` governance, and an authoritative SQLite financial `Ledger` (fail-closed pre-call reservation + reconciliation).
+- **Frontier DAG Planning (`luna-planner` + `frontier-runtime` + `workflow-engine`):** Strict JSON Schema DAG proposals validated deterministically (cycle checks, allowlisted tools, token budgets, SQLite WAL transactional journal with `IN_DOUBT` recovery).
+- **Native Desktop & Web Operations (Linux + Windows):**
+  - **`orchestrator-studio` (`studio`):** 14-screen `egui` desktop GUI for discovery, Cloud M1 & GGUF catalog auditing, inference chat, workflow A→B→C, topology, and governance.
+  - **`control-panel` (`control-panel`):** Native `axum` web supervisor + dashboard + Cargo/dissertation test runner + SSE chat.
 
 ```
-Client → orchestrator (HTTP API) → DDS topics → agent → llama-server (C++ inference)
-                                        ↑↓
-              policy-engine · mcp-gateway · context-store · observability
-
-# adaptive path (opt-in, phase 900+)
-Workflow.Intent → laya-worker (Python, Laya model) → Routing.Decision
-    → workflow-engine validator → planner → DAG → Workflow.Plan/State
-    → laya1-* Tasks → agent --adaptive → engine → result
+Client / Studio / Control Panel
+   │ (DDS Tasks / submit-daemon / HTTP API)
+   ▼
+DDS Data Space (19 canonical topics · CycloneDDS 3.2.0 · SharedWaitSet)
+   ├── orchestrator        (passive monitor / reaper / TTL / HTTP gateway)
+   ├── agent (×N, HRW)     (claims PENDING → executes via dds-gateway / cloud / mock / http)
+   ├── llm-gateway         (DDS ↔ OpenRouter M1 egress, SQLite Ledger, fail-closed policy)
+   ├── policy-engine       (deny-by-default Security.PolicySnapshot authority)
+   ├── mcp-gateway         (sandboxed JSON-RPC stdio MCP tools over ToolCall.Request)
+   ├── observability       (Execution.Trace + QoS.* collectors)
+   └── frontier-runtime / workflow-engine / luna-planner (DAG planning + SQLite WAL journal)
 ```
 
-1. A client submits a request over HTTP to the **orchestrator**.
-2. The orchestrator publishes a `Task` on DDS, picking a QoS routing profile
-   via `qos-nfcm`.
-3. An **agent** claims the task (ownership arbitrated by DDS, so exactly one
-   agent executes it), runs inference through `llama-server`, and streams
-   results back as `TaskOutput` samples.
-4. The orchestrator consolidates the stream and returns the HTTP response.
-5. Tool calls, conversational context, and QoS/trace telemetry flow through
-   dedicated topics handled by `mcp-gateway`, `context-store`, and
-   `observability`.
-6. **Adaptive path (opt-in)**: a `Workflow.Intent` is classified by the Laya
-   worker into a `Routing.Decision` — the model's answer is treated as
-   untrusted data until the Rust validator accepts it (shadow while the
-   calibration pin doesn't match).
+## Measured Dissertation Results (Phases 915–917)
 
-## Project Structure
+Full reproducible evidence for Phases 915–917 lives in [`specs/915-dissertacao-experimentos/REPORT.md`](./specs/915-dissertacao-experimentos/REPORT.md) (with Phase 914 in [`specs/914-dds-e2-correcoes/`](./specs/914-dds-e2-correcoes/)).
 
-```
-.
-├── Cargo.toml                 # workspace manifest (21 members)
-├── AGENTS.md                  # conventions for contributors working in this crate
-├── specs/                     # spec-driven-development docs (one folder per subsystem)
-└── crates/
-    ├── qos-nfcm/               # fuzzy/neuro-fuzzy QoS routing decisions
-    ├── orch-common/            # shared types/metrics
-    ├── dds-contract/           # IDL-generated DDS types
-    ├── dds-dataspace/          # DDS pub/sub layer (topics, caches, writer pool)
-    ├── agent/                  # task-claiming proxy in front of llama-server
-    ├── orchestrator/           # control plane (HTTP API, scheduler, registry)
-    ├── llm-gateway/            # LLM routing (pool, cache, rate-limit)
-    ├── client/                 # task submission client
-    ├── spike-interop/          # interop/benchmark harness
-    ├── policy-engine/          # MCP tool-call policy engine
-    ├── context-store/          # conversational context store
-    ├── mcp-gateway/            # MCP tool gateway (filesystem/github/web)
-    ├── observability/          # QoS/trace/metrics collectors
-    └── benchmarks/             # load generator + workload driver
-```
-
-> **Migration note:** this is the Rust migration workspace. The legacy Python runtime lives in the main project under `src/orchestrator/`. The two runtimes share the same DDS topic namespace and IDL contract.
+| Experiment | Scope | Key Verified Result |
+|---|---|---|
+| **EXT0** | Functional equivalence (MAF × LangGraph × DDS) | **45/45** runs byte-identical across 3 workflows |
+| **EXT1** | Deterministic A→B→C orchestration overhead | **6.21 ms** median (**111×** faster than pre-916; **−38.1%** vs LangGraph; TOST H1 equivalent vs MAF) |
+| **EXT2** | Live cloud LLM (`deepseek-v4.1-flash-1017`, `n=30` × 2) | `no_tools` DDS overhead **4.34 ms (0.107%)** vs MAF `19.81 ms` & LangGraph `25.34 ms`; `with_mcp_fs` **4.90 ms (0.111%)**, 0 sandbox escapes |
+| **EXT3** | Multi-client concurrency (`c=8`) | **224.0 wf/s** (**19.5×** speedup; **+10.3%** over MAF `203.0 wf/s`) |
+| **EXT4** | Agent `kill -9` failover recovery | **20.98 ms** median (**106×** faster; 0 duplicates; TOST H3 equivalent) |
+| **EXT-C** | Distributed claim contention (multi-agent) | **0 / 17,118** duplicate executions; **0.00%–0.11%** conflicts |
+| **EXP5** | Multi-host `tc netem` loss (870 runs, 3 VMs) | **100%** delivery under `Reliable` vs **4%** under `BestEffort` |
+| **EXP6-B** | Live DAG planner (`openai/gpt-6-luna`, 500 calls) | **100.0%** JSON Schema valid, **99.8%** DAG acyclicity, **100.0%** caller QoS preservation, **91.2%** exact 5/5 semantic fidelity |
+| **EXP8** | Multi-host sustained throughput (`k=16`) | **184.6 rps** across 3 cluster hosts |
+| **EXP10-B** | Cloud governance + SQLite Ledger (live OpenRouter) | **30/30** reconciled, live `403/no_snapshot` & `402/budget_exceeded` proven fail-closed |
+| **EXP13-B** | Frontier DAG + `kill -9` + gateway restart (live) | **6/6** runs, **48/48** properties P1–P8 PASS |
 
 ## Prerequisites
 
-- Rust 1.85+ (`rustup show`)
-- CMake 3.20+ (builds the CycloneDDS C library when the `dds` feature is enabled)
-- The `cyclonedds` crate pinned from `https://github.com/mzet97/cyclonedds-rust.git` at the audited revision declared in `Cargo.lock`
-- A cargo target dir **outside any SMB/CIFS mount** — the DDS C build fails
-  `cmake_symlink_library` on CIFS:
-  ```bash
-  export CARGO_TARGET_DIR=$HOME/.cache/tese-rust-target
-  ```
+- **Rust `≥ 1.89`** (`rustup show`; dev-only `egui_kittest` tests in `orchestrator-studio` require Rust `≥ 1.95`)
+- **CMake `≥ 3.20`** + C compiler (only when enabling `--features dds`, which compiles CycloneDDS C)
+- **Target dir outside SMB/CIFS:** Always set `CARGO_TARGET_DIR` to a local filesystem (e.g. `$HOME/.cache/tese-rust-target` on Linux, `%LOCALAPPDATA%\tese-rust-target` on Windows).
 
 ## Quick Start
 
+### Linux (Full DDS Runtime)
+
 ```bash
-# Fast path — no DDS, mocks only
-cargo check --workspace
-cargo test --workspace
+export CARGO_TARGET_DIR="$HOME/.cache/tese-rust-target"
+export CYCLONEDDS_STATIC=1
 
-# Single crate
-cargo test -p qos-nfcm
+# Unit tests & checks per crate (workspace scripts avoid feature unification issues)
+bash tools/ws_clippy.sh
+bash tools/ws_test.sh
 
-# Real DDS runtime (builds CycloneDDS C via cmake)
-CYCLONEDDS_STATIC=1 cargo build -p agent --features dds
-CYCLONEDDS_STATIC=1 cargo test -p dds-dataspace --features dds -- --test-threads=1
+# Build core DDS binaries
+cargo build --release --locked --features dds \
+  -p orchestrator -p agent -p llm-gateway -p policy-engine -p client
+
+# Run DDS loopback smoke (always serialize DDS tests with --test-threads=1)
+cargo test --locked -p dds-dataspace --features dds -- --test-threads=1
+
+# Run Desktop Studio (egui) or Web Control Panel (axum)
+cargo run --release -p orchestrator-studio --bin studio --features dds
+cargo run --release -p control-panel --bin control-panel --features dds
 ```
 
-`CYCLONEDDS_STATIC=1` links CycloneDDS statically, required when the workspace
-lives on an SMB/CIFS mount (shared-library symlinks aren't supported there).
-DDS-backed tests must run with `--test-threads=1` to avoid participant
-contention.
+### Windows (Native Studio & Control Panel)
 
-Run the orchestrator end-to-end (requires a built `llama-server` with DDS —
-see `src/llama_cpp/`; **build it STATIC: `-DBUILD_SHARED_LIBS=OFF` is mandatory
-on 0.7.0**, the shared layout breaks DDS request delivery). Production
-binaries: local RX 7900 XTX
-`~/.cache/tese-benchmarks/llama-prebuilt/llama-070-hip/llama-server` (HIP,
-Muse-Glimmer-30B + draft-dflash + vision), VM .61 `~/llama-070/llama-server`
-(CUDA, gemma-4-12b + draft-mtp + vision on :8083, Qwen + DDS 170 on :8082),
-VM .64 `~/llama-070/llama-server` (CPU). The historical fork rebuild with
-gemma4+HIP lives in `third_party/llama.cpp_dds`, branch `sync/upstream-20261018`
-(its O-1 parity patch is now merged into `src/llama_cpp`). Always start the
-server with `--alias <model_name_used_by_tasks>`; the bridge silently drops
-requests with a mismatched model. Use `-np 1` (`-np` auto forks the 0.7.0
-server into router/child processes):
+```powershell
+# Desktop GUI (orchestrator-studio -> studio.exe)
+.\scripts\run-studio.ps1 -Release
 
-```bash
-CYCLONEDDS_STATIC=1 cargo run -p orchestrator --features dds
+# Web Control Panel (control-panel -> http://127.0.0.1:5000)
+.\scripts\run-control-panel.ps1 -Release -OpenBrowser
+
+# Crate tests natively on Windows
+$env:CARGO_TARGET_DIR = "$env:LOCALAPPDATA\tese-rust-target"
+cargo test -p orchestrator-studio -p control-panel
 ```
 
-One-shot task submission (benchmark/harness entry point; `ttfc_ms` in the
-output = time to first chunk — 100% when not streaming):
+Pass `-WithDds` to either PowerShell script when building with local CMake + MSVC + CycloneDDS.
+
+### DDS Security (Local-Only Opt-In)
 
 ```bash
-cargo run -p client --features dds --bin submit-one -- 0 "model-name" \
-  '[{"role":"user","content":"hi"}]' --timeout-ms 120000 --max-tokens 2048 --temperature 0.0 [--stream]
-```
-
-Recent optimizations (2026-10, evidence in `specs/905-otimizacao/`):
-claim revalidation reads the arbitrated mesh (duplicate execution under burst:
-0/700 measured; confirm window default 50 ms, override with
-`AGENT_CONFIRM_DELAY_MS`), and DDS streaming with gemma4 delivers parity with
-the HTTP engine byte-for-byte.
-
-### Adaptive routing (Laya)
-
-Phase 900 — a single Laya model decides the semantic QoS/planning objectives;
-validation, planning, and execution stay in the Rust core. Semantics are
-**at-least-once**; the model's decision is untrusted data until the validator
-accepts it (`workflow-engine/src/decision.rs`).
-
-**Contract**: the 19 canonical DDS topics stay intact + 5 opt-in topics
-(`WorkflowPlanning.idl`): `Workflow.Intent`, `Routing.Decision`,
-`Agent.Capabilities`, `Workflow.Plan`, `Workflow.State`.
-
-**Current checkpoint (T904 Unified, promoted 2026-10-22)**:
-
-| | |
-|---|---|
-| Weights | `bda679e71295593904370eba5d9130609aea985f0b0d183d2527fcd398ca039a` |
-| Calibration | pin `6e1543f3…` (dedicated calibration split) |
-| Production path | `~/.cache/tese-laya/checkpoints/laya-production` |
-| Rollback | T900 `35813054…` (`~/.cache/tese-laya/checkpoints/teachers/t900-specialized`) |
-| Sealed T904 evaluation (n=567, OOD) | QoS F1 **0.823** (T900: 0.492) · STREAM P/R/F1 **0.936/0.903/0.919** (T900: 0.214) · planning 0.926 (T900: 0.302) |
-
-Absolute gates for urgency/planning/complexity/caps are recorded as known
-limitations (targets inherited from synthetic holdouts; recalibration planned
-in [T905](./specs/905-laya-ood-recalibration/PLAN.md)).
-
-**Running the worker** (requires the SDK venv — `laya==0.4.10` in
-`~/.cache/tese-laya/venv`; full checkpoint assembled by
-`workers/laya-worker/tools/assemble_checkpoint.py`, already available under
-`laya-production`):
-
-```bash
-CYCLONEDDS_URI=file://workers/laya-worker/harness/cyclonedds_loopback.xml \
-PYTHONPATH=workers/laya-worker/src ~/.cache/tese-laya/venv/bin/python -m laya_worker \
-  --domain 231 \
-  --checkpoint-path ~/.cache/tese-laya/checkpoints/laya-production \
-  --checkpoint-sha256 bda679e71295593904370eba5d9130609aea985f0b0d183d2527fcd398ca039a
-```
-
-The worker subscribes to `Workflow.Intent` and publishes **only**
-`Routing.Decision` (no path to `Tasks`); decisions with a missing or
-mismatched calibration pin stay `shadow_only` in the validator. Shadow mode is
-observable with `workers/laya-worker/harness/run_shadow_t904.py` (gate:
-`tasks_seen=0`).
-
-**Rollback** (one line): switch `--checkpoint-path`/`--checkpoint-sha256`
-to the T900 checkpoint. Full campaign record: `specs/904-laya-unified-multiteacher/`
-(training, ablations, sealed evaluation, promotion) and
-`specs/904-laya-runtime-integration/`.
-
-### DDS Security (local-only)
-
-The runtime supports OMG DDS Security via the `security` feature. This is
-**intentionally local-only for now** — it authenticates participants with
-X.509 certificates and encrypts discovery/user data, but it does not replace
-network-level segmentation and is not exposed as a multi-host deployment option.
-
-```bash
-# Run the security smoke test (uses separate processes because CycloneDDS
-# skips the security handshake for in-process participants).
 CYCLONEDDS_STATIC=1 cargo test -p dds-dataspace --features dds,security \
   --test security_smoke -- --test-threads=1
-
-# Run a component with DDS Security enabled (uses certificates under
-# config/dds/security/ by default).
-CYCLONEDDS_STATIC=1 cargo run -p orchestrator --features dds,security -- \
-  --dds-secure --dds-security-dir ./config/dds/security
 ```
 
-See `config/dds/security/generate-certs.sh` for regenerating the local test
-artefacts (identity/permissions CAs, governance and permissions P7S). These
-certificates are test fixtures only; do not reuse them in production.
+Test certificates live in `config/dds/security/` (test fixtures only — never reuse in production).
 
-## Crates
+## Workspace Map (26 Crates)
 
-| Crate | Role |
-|---|---|
-| `qos-nfcm` | Neuro-Fuzzy Cognitive Map QoS controller — 5 selectable decision strategies (static/zadeh/fcm/fcm-dhl/nfcm) |
-| `orch-common` | Shared types and metrics used across the workspace |
-| `dds-contract` | DDS types generated from IDL, plus QoS profiles |
-| `dds-dataspace` | DDS pub/sub layer: topics, sharded caches, writer pool, QoS monitor |
-| `agent` | Claims tasks off DDS, runs inference via `llama-server`, streams results back |
-| `orchestrator` | HTTP API, scheduler, agent registry, QoS control loop |
-| `llm-gateway` | Routes inference requests across local/cloud providers with cache and rate-limiting |
-| `client` | Submits tasks and consumes streamed results |
-| `spike-interop` | Standalone interop/benchmark harness for the DDS wire format |
-| `policy-engine` | Evaluates tool-call policies published as DDS snapshots |
-| `context-store` | Ingests and serves conversational context over DDS |
-| `mcp-gateway` | Routes MCP tool calls (filesystem/github/web) with policy enforcement |
-| `observability` | Collects QoS metrics, violations, and execution traces |
-| `benchmarks` | Generates load (Poisson/burst traffic) and drives validation scenarios |
-| `workflow-engine` | Phase 900 (Laya adaptive routing): `Routing.Decision` validator with calibration pin, transactional SQLite journal, DAG validator, HTTP planner — see `specs/900-laya-adaptive-routing/` |
-| `studio-*` (`orchestrator-studio`, `studio-core`, `studio-node`) | Studio: multi-host egui GUI (19th topic `Studio.NodePresence`) + installation daemon |
-
-Extras outside `crates/`: `workers/laya-worker/` (the real Python Laya worker
-plus calibration/interop/E2E/shadow harnesses and T904 dataset/training tools)
-and `specs/905-otimizacao/` (evidence for the O-1/O-2/O-4b orchestrator
-optimizations).
+| Group | Crates | Documentation |
+|---|---|---|
+| **Core Data Plane** | `orch-common`, `dds-contract`, `dds-dataspace` | [docs/crates/dds-dataspace.md](docs/crates/dds-dataspace.md) |
+| **Orchestration & Agents** | `orchestrator`, `agent`, `client` | [docs/crates/agent.md](docs/crates/agent.md) · [client.md](docs/crates/client.md) |
+| **Cloud Inference & Governance** | `openrouter`, `llm-gateway`, `policy-engine`, `mcp-gateway`, `context-store`, `observability` | [docs/crates/openrouter.md](docs/crates/openrouter.md) · [llm-gateway.md](docs/crates/llm-gateway.md) |
+| **Frontier Planning & Workflows** | `luna-planner`, `frontier-runtime`, `workflow-engine`, `decision-router`, `frontier-openai` | [docs/crates/luna-planner.md](docs/crates/luna-planner.md) · [frontier-runtime.md](docs/crates/frontier-runtime.md) |
+| **Operations UI (Linux + Windows)** | `orchestrator-studio`, `studio-core`, `studio-node`, `studio-ssh`, `control-panel` | [docs/studio-manual.md](docs/studio-manual.md) · [docs/crates/control-panel.md](docs/crates/control-panel.md) |
+| **Benchmarks & Legacy QoS** | `benchmarks`, `det-responder`, `spike-interop`, `qos-nfcm` | [docs/crates/benchmarks.md](docs/crates/benchmarks.md) |
 
 ## Configuration
 
-- DDS transport configs live in the main project at `src/llama_cpp/dds/cyclonedds-*.xml` and `config/dds/`; this Rust workspace consumes the same topic namespace but does not ship the C++ server configs
-- Set transport via: `CYCLONEDDS_URI=file://path/to/cyclonedds-*.xml`
-- **All processes in the same test MUST use the same `CYCLONEDDS_URI`** (divergent config across processes = zero mutual discovery; the host default points at a stale NIC — O-1 lesson, see `specs/905-otimizacao/o1/README.md`)
-- Build target dir (required off SMB/CIFS): `CARGO_TARGET_DIR=$HOME/.cache/tese-rust-target`
-- Static CycloneDDS link (required on SMB/CIFS): `CYCLONEDDS_STATIC=1`
+- **Model Catalog (M1):** [`config/models.openrouter.toml`](./config/models.openrouter.toml) (fail-closed: `live_requests_enabled = false`, `allow_model_fallback = false`, `require_budget = true`).
+- **DDS Transport:** `CYCLONEDDS_URI=file:///path/to/cyclonedds.xml` (all processes in a test must share the same `CYCLONEDDS_URI` and domain ID `≤ 232`).
+- **Secrets:** Never commit `.env` files or API keys. Cloud calls read `OPENROUTER_API_KEY` from the environment and require explicit opt-in flags plus budget/ledger caps.
 
 ## Documentation
 
-- [`docs/history/MIGRATION_PLAN.md`](./docs/history/MIGRATION_PLAN.md) — design rationale and hardware target
-- [`docs/history/PLANO_EXECUCAO.md`](./docs/history/PLANO_EXECUCAO.md) — detailed build/validation log with measured numbers per subsystem
-- [`AGENTS.md`](./AGENTS.md) — conventions for whoever works in this crate
-- [`specs/`](./specs/) — spec-driven-development docs (spec/plan/tasks/report) per subsystem
-- [`specs/904-laya-unified-multiteacher/`](./specs/904-laya-unified-multiteacher/) — T904 Unified campaign (training, sealed evaluation, promotion) + evidence in `artifacts/`
-- [`specs/904-laya-runtime-integration/`](./specs/904-laya-runtime-integration/) — runtime integration with an explicit local checkpoint
-- [`specs/905-laya-ood-recalibration/PLAN.md`](./specs/905-laya-ood-recalibration/PLAN.md) — T905 plan (OOD recalibration of the gates)
-- [`docs/`](docs/) — official documentation (PT-BR): hub + one page per crate + Studio user manual
+- **[`docs/README.md`](./docs/README.md)** — Official PT-BR documentation hub covering all 26 crates.
+- **[`docs/studio-manual.md`](./docs/studio-manual.md)** — End-user manual for `orchestrator-studio` (Linux & Windows).
+- **[`baselines/README.md`](./baselines/README.md)** — Fair comparison harness (MAF × LangGraph × DDS-Rust).
+- **[`specs/README.md`](./specs/README.md)** — Spec-Driven Development index (Phases 000–917).
+- **[`AGENTS.md`](./AGENTS.md)** — Contributor & executor guidelines.

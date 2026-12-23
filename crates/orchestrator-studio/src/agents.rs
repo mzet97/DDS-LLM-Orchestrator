@@ -60,11 +60,15 @@ pub struct AgentsState {
 }
 
 impl AgentsState {
-    /// Padrão do mockup 3.5: orquestrador do lab (editável).
+    /// Padrão honesto: orquestrador local (ou `STUDIO_ORCH_URL`, editável).
     #[must_use]
     pub fn new() -> Self {
+        let url = std::env::var("STUDIO_ORCH_URL")
+            .ok()
+            .filter(|v| !v.trim().is_empty())
+            .unwrap_or_else(|| String::from("http://127.0.0.1:8080"));
         Self {
-            url: String::from("http://192.168.1.61:8080"),
+            url,
             ..Self::default()
         }
     }
@@ -185,9 +189,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn default_state_points_at_lab_orchestrator() {
+    fn default_state_points_at_local_orchestrator() {
         let state = AgentsState::new();
-        assert_eq!(state.url, "http://192.168.1.61:8080");
+        assert_eq!(state.url, "http://127.0.0.1:8080");
         assert!(state.list.is_empty());
         assert!(!state.busy);
     }

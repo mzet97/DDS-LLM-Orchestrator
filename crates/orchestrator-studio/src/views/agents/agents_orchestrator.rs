@@ -54,7 +54,7 @@ pub(super) fn show_orchestrator(
                 ui.add(
                     egui::TextEdit::singleline(&mut agents.url)
                         .desired_width(220.0)
-                        .hint_text("http://192.168.1.61:8080"),
+                        .hint_text("http://127.0.0.1:8080"),
                 );
                 if ui.button("Atualizar Orquestrador").clicked() {
                     agents.refresh();
