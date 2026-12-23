@@ -1,6 +1,6 @@
 # Relatório Consolidado — Campanha Experimental da Dissertação (Fase 915)
 
-- **Gerado em (UTC):** 2026-12-23T01:14:19.380181+00:00
+- **Gerado em (UTC):** 2026-12-23T03:35:16.281535+00:00
 - **Diretório fonte:** `z:\tese\src\rust\specs\915-dissertacao-experimentos\results`
 - **Experimentos presentes:** EXP10, EXP11, EXP12, EXP13, EXP5, EXP6, EXP7, EXP8, EXP9, EXT-C, EXT0, EXT1, EXT2, EXT3, EXT4
 
@@ -22,4 +22,4 @@
 | EXT1 | full | PASS | erro fechamento=0.00% |
 | EXT2 | dry-run | PASS | dry_run_validated_awaiting_paid_approval |
 | EXT3 | full | PASS | H2 vazão c=8: NAO-equivalente |
-| EXT4 | full | PASS | H3 falha lógica: NAO-equivalente; dup=0 |
+| EXT4 | full | PASS | H3 falha lógica: equivalente; dup=0 |

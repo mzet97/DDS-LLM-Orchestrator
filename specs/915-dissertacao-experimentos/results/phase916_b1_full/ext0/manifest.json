@@ -1,0 +1,51 @@
+{
+  "schema_version": "dissertation-manifest.v1",
+  "created_utc": "2026-12-23T03:30:38.074856+00:00",
+  "experiment_id": "EXT0",
+  "block_id": "B1",
+  "mode": "full",
+  "host": "agent",
+  "platform": "Linux-6.8.0-155-generic-x86_64-with-glibc2.39",
+  "python": "3.12.3",
+  "dds_domain": 183,
+  "seed_base": 1000,
+  "runs_planned": 45,
+  "paid_api": false,
+  "git": {
+    "sha": "67e99334b9aa0eb73a08799f64d3ac1f76c316c6",
+    "branch": "feat/dissertation-experiments-915",
+    "dirty": true
+  },
+  "binaries": [
+    {
+      "path": "/home/agent/bin-915/agent",
+      "exists": true,
+      "sha256": "2858da930ed56498258297b8c3736958562ef1254bfbbf462696aea6f4247de1",
+      "needed_ddsc": 0,
+      "ddsc_refs": []
+    },
+    {
+      "path": "/home/agent/bin-915/submit-daemon",
+      "exists": true,
+      "sha256": "1bb94b10db6b9ab5220dd9416efba22b08973dd22fb105963df1a2610637e26d",
+      "needed_ddsc": 0,
+      "ddsc_refs": []
+    },
+    {
+      "path": "/home/agent/bin-915/submit-one",
+      "exists": true,
+      "sha256": "cfe64c87962bdeec157afb4c260490fe4acc7f1a1c74cfadd75b1074fb45ebfe",
+      "needed_ddsc": 0,
+      "ddsc_refs": []
+    }
+  ],
+  "params": {
+    "structures": [
+      "seq_3",
+      "fork_join_4",
+      "dag_6_two_joins"
+    ],
+    "reps": 3,
+    "use_real_dds": true
+  }
+}

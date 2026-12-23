@@ -1,0 +1,43 @@
+{
+  "schema_version": "dissertation-manifest.v1",
+  "created_utc": "2026-12-23T03:30:54.391548+00:00",
+  "experiment_id": "EXT1",
+  "block_id": "B1",
+  "mode": "full",
+  "host": "agent",
+  "platform": "Linux-6.8.0-155-generic-x86_64-with-glibc2.39",
+  "python": "3.12.3",
+  "dds_domain": 184,
+  "seed_base": 1100,
+  "runs_planned": 120,
+  "paid_api": false,
+  "git": {
+    "sha": "67e99334b9aa0eb73a08799f64d3ac1f76c316c6",
+    "branch": "feat/dissertation-experiments-915",
+    "dirty": true
+  },
+  "binaries": [
+    {
+      "path": "/home/agent/bin-915/agent",
+      "exists": true,
+      "sha256": "2858da930ed56498258297b8c3736958562ef1254bfbbf462696aea6f4247de1",
+      "needed_ddsc": 0,
+      "ddsc_refs": []
+    },
+    {
+      "path": "/home/agent/bin-915/submit-one",
+      "exists": true,
+      "sha256": "cfe64c87962bdeec157afb4c260490fe4acc7f1a1c74cfadd75b1074fb45ebfe",
+      "needed_ddsc": 0,
+      "ddsc_refs": []
+    }
+  ],
+  "params": {
+    "delays_ms": [
+      0,
+      50
+    ],
+    "n_runs": 30,
+    "mei_ms": 20.0
+  }
+}

@@ -316,6 +316,7 @@ mod tests {
 pub mod dds_impl {
     use super::{seq_gap_from, ClientConfig, ClientError, TaskResult};
     use async_stream::stream;
+    use dashmap::DashMap;
     use dds_contract::generated::dds_llm_orchestrator::{Task, TaskOutput};
     use dds_dataspace::api::DataSpaceApi;
     use dds_dataspace::DataSpace;
@@ -324,7 +325,7 @@ pub mod dds_impl {
     use std::pin::Pin;
     use std::sync::Arc;
     use std::time::{Duration, Instant};
-    use tokio::sync::broadcast;
+    use tokio::sync::{broadcast, mpsc};
     use tokio::task::JoinHandle;
 
     use std::sync::atomic::{AtomicU64, Ordering};
@@ -332,40 +333,66 @@ pub mod dds_impl {
     const TASKS_TOPIC: &str = "Tasks";
     const TASK_OUTPUT_TOPIC: &str = "TaskOutput";
 
+    enum RoutedEvent<T> {
+        Sample(T),
+        Lagged,
+    }
+
+    type TaskWaiters =
+        Arc<DashMap<String, mpsc::Sender<RoutedEvent<dds_dataspace::cache::ArcTask>>>>;
+    type OutputWaiters =
+        Arc<DashMap<String, mpsc::Sender<RoutedEvent<dds_dataspace::cache::ArcTaskOutput>>>>;
+
     pub struct DdsClientDds {
         config: ClientConfig,
         dataspace: Arc<DataSpace>,
+        #[allow(dead_code)]
         tasks_rx: broadcast::Receiver<dds_dataspace::cache::ArcTask>,
+        #[allow(dead_code)]
         outputs_rx: broadcast::Receiver<dds_dataspace::cache::ArcTaskOutput>,
+        /// T-916: roteamento O(1) por `task_id` — evita O(C²) de broadcast sob
+        /// alta concorrência (cada amostra só vai para o waiter daquela task).
+        task_waiters: TaskWaiters,
+        output_waiters: OutputWaiters,
         pump_handles: [JoinHandle<()>; 2],
         /// Amostras que os pumps publicaram e algum consumidor não alcançou
         /// ler (canal cheio) — `(Tasks, TaskOutput)`; ver [`Self::events_lagged`].
-        tasks_lagged: AtomicU64,
-        outputs_lagged: AtomicU64,
+        tasks_lagged: Arc<AtomicU64>,
+        outputs_lagged: Arc<AtomicU64>,
         /// Amostras drenadas pelos dois pumps internos de `DdsClientDds`
-        /// (`stream_tasks` e `stream_task_outputs`), independentemente de o
-        /// chamador assinar os canais de broadcast (T-914-15).
+        /// (`Tasks`, `TaskOutput`), independentemente de o chamador assinar os
+        /// canais (T-914-15).
         tasks_pumped: Arc<AtomicU64>,
         outputs_pumped: Arc<AtomicU64>,
     }
 
     fn client_unregister_task_enabled() -> bool {
         static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-        *ENABLED.get_or_init(|| {
-            std::env::var("TESE_CLIENT_UNREGISTER_TASK").as_deref() != Ok("0")
-        })
+        *ENABLED.get_or_init(|| std::env::var("TESE_CLIENT_UNREGISTER_TASK").as_deref() != Ok("0"))
     }
 
     struct ClientTaskCleanup<'a> {
         dataspace: &'a DataSpace,
+        task_waiters: &'a TaskWaiters,
+        output_waiters: &'a OutputWaiters,
         task_id: String,
     }
 
     impl Drop for ClientTaskCleanup<'_> {
         fn drop(&mut self) {
+            self.task_waiters.remove(&self.task_id);
+            self.output_waiters.remove(&self.task_id);
             if client_unregister_task_enabled() {
                 let _ = self.dataspace.unregister_task_sync(&self.task_id);
             }
+        }
+    }
+
+    struct ClearOnDrop<T>(Arc<DashMap<String, mpsc::Sender<RoutedEvent<T>>>>);
+
+    impl<T> Drop for ClearOnDrop<T> {
+        fn drop(&mut self) {
+            self.0.clear();
         }
     }
 
@@ -391,6 +418,10 @@ pub mod dds_impl {
             let capacity = config.event_channel_capacity.max(1);
             let (tasks_tx, tasks_rx) = broadcast::channel(capacity);
             let (outputs_tx, outputs_rx) = broadcast::channel(capacity);
+            let task_waiters: TaskWaiters = Arc::new(DashMap::new());
+            let output_waiters: OutputWaiters = Arc::new(DashMap::new());
+            let tasks_lagged = Arc::new(AtomicU64::new(0));
+            let outputs_lagged = Arc::new(AtomicU64::new(0));
 
             let tasks_stream = dataspace.stream_tasks();
             if dataspace.shared_waitset().registration_count() != 1 {
@@ -405,20 +436,49 @@ pub mod dds_impl {
             let outputs_pumped = Arc::new(AtomicU64::new(0));
             let tasks_pumped_bg = Arc::clone(&tasks_pumped);
             let outputs_pumped_bg = Arc::clone(&outputs_pumped);
+            let tw_bg = Arc::clone(&task_waiters);
+            let ow_bg = Arc::clone(&output_waiters);
+            let tl_bg = Arc::clone(&tasks_lagged);
+            let ol_bg = Arc::clone(&outputs_lagged);
 
             let tasks_pump = runtime.spawn(async move {
+                let _guard = ClearOnDrop(Arc::clone(&tw_bg));
                 let mut tasks = Box::pin(tasks_stream);
                 while let Some(task) = tasks.next().await {
                     tasks_pumped_bg.fetch_add(1, Ordering::Relaxed);
-                    let _ = tasks_tx.send(task);
+                    if let Some(entry) = tw_bg.get(&task.task_id) {
+                        if let Err(mpsc::error::TrySendError::Full(_)) = entry
+                            .value()
+                            .try_send(RoutedEvent::Sample(Arc::clone(&task)))
+                        {
+                            tl_bg.fetch_add(1, Ordering::Relaxed);
+                            let _ = entry.value().try_send(RoutedEvent::Lagged);
+                        }
+                    }
+                    // Mantém broadcast compatível para testes/observadores sem custo quando não há assinantes extras.
+                    if tasks_tx.receiver_count() > 1 {
+                        let _ = tasks_tx.send(task);
+                    }
                 }
             });
 
             let outputs_pump = runtime.spawn(async move {
+                let _guard = ClearOnDrop(Arc::clone(&ow_bg));
                 let mut outputs = Box::pin(outputs_stream);
                 while let Some(output) = outputs.next().await {
                     outputs_pumped_bg.fetch_add(1, Ordering::Relaxed);
-                    let _ = outputs_tx.send(output);
+                    if let Some(entry) = ow_bg.get(&output.task_id) {
+                        if let Err(mpsc::error::TrySendError::Full(_)) = entry
+                            .value()
+                            .try_send(RoutedEvent::Sample(Arc::clone(&output)))
+                        {
+                            ol_bg.fetch_add(1, Ordering::Relaxed);
+                            let _ = entry.value().try_send(RoutedEvent::Lagged);
+                        }
+                    }
+                    if outputs_tx.receiver_count() > 1 {
+                        let _ = outputs_tx.send(output);
+                    }
                 }
             });
 
@@ -427,9 +487,11 @@ pub mod dds_impl {
                 dataspace,
                 tasks_rx,
                 outputs_rx,
+                task_waiters,
+                output_waiters,
                 pump_handles: [tasks_pump, outputs_pump],
-                tasks_lagged: AtomicU64::new(0),
-                outputs_lagged: AtomicU64::new(0),
+                tasks_lagged,
+                outputs_lagged,
                 tasks_pumped,
                 outputs_pumped,
             })
@@ -466,16 +528,22 @@ pub mod dds_impl {
         pub async fn submit(&self, task: Task) -> Result<TaskResult, ClientError> {
             let task_id = task.task_id.clone();
             let start = Instant::now();
-            let mut status_rx = self.tasks_rx.resubscribe();
-            let mut outputs_rx = self.outputs_rx.resubscribe();
+            let cap = self.config.event_channel_capacity.max(1);
+            let (st_tx, mut status_rx) = mpsc::channel(cap);
+            let (out_tx, mut outputs_rx) = mpsc::channel(cap);
+            // Registra waiters ANTES de publicar no DDS (evita perder resposta rápida).
+            self.task_waiters.insert(task_id.clone(), st_tx);
+            self.output_waiters.insert(task_id.clone(), out_tx);
+            let _whc_cleanup = ClientTaskCleanup {
+                dataspace: &self.dataspace,
+                task_waiters: &self.task_waiters,
+                output_waiters: &self.output_waiters,
+                task_id: task_id.clone(),
+            };
             self.dataspace
                 .write_task(task)
                 .await
                 .map_err(|e| ClientError::DdsError(e.to_string()))?;
-            let _whc_cleanup = ClientTaskCleanup {
-                dataspace: &self.dataspace,
-                task_id: task_id.clone(),
-            };
 
             let timeout = Duration::from_millis(self.config.timeout_ms);
             let sleep = tokio::time::sleep(timeout);
@@ -483,38 +551,18 @@ pub mod dds_impl {
 
             let mut chunks: Vec<TaskOutput> = Vec::new();
             let mut first_chunk_ms: Option<u64> = None;
-            // `status_stream` (Task DONE) e `outputs_stream` (TaskOutput chunks) são
-            // tópicos DIFERENTES, lidos por readers independentes — não há garantia
-            // de ordem de entrega ENTRE eles, mesmo que o agente escreva o último
-            // chunk antes do DONE. Retornar assim que status==DONE chega é uma
-            // condição de corrida real: o reader de status pode entregar antes do
-            // reader de outputs ter recebido o(s) chunk(s) final(is), produzindo
-            // `content` vazio ou truncado (reproduzido de forma determinística ao
-            // rotear os writers de `Tasks` do agente por um pool — a mudança de
-            // timing relativo entre os dois tópicos bastou para expor a corrida
-            // pré-existente). Fix: só finaliza quando as DUAS condições forem
-            // verdadeiras — status==DONE recebido E um chunk com `is_final` já
-            // coletado — não importa em qual ordem os dois sinais chegam.
-            //
-            // Identidade de tentativa (W1): o agente publica
-            // `seq_base(retry_count) + i`, então uma task reatribuída pelo reaper
-            // **não** começa em 0. A validação usa a base da tentativa TERMINAL (o
-            // `retry_count` do Task DONE) e descarta os chunks das tentativas
-            // anteriores — um `is_final` de tentativa superada não encerra.
             let mut done_retry_count: Option<u32> = None;
             loop {
                 tokio::select! {
                     out = outputs_rx.recv() => {
                         match out {
-                            Ok(o) if o.task_id == task_id => {
+                            Some(RoutedEvent::Sample(o)) => {
                                 if first_chunk_ms.is_none() {
                                     first_chunk_ms = Some(start.elapsed().as_millis() as u64);
                                 }
                                 let is_final = o.is_final;
                                 let seq_num = o.seq_num;
                                 chunks.push((*o).clone());
-                                // Chunk final da tentativa terminal com o DONE já
-                                // recebido: hora de validar e fechar.
                                 if is_final {
                                     if let Some(retry_count) = done_retry_count {
                                         if dds_contract::attempt::belongs_to_attempt(
@@ -534,15 +582,20 @@ pub mod dds_impl {
                                     }
                                 }
                             }
-                            Ok(_) => {}
-                            Err(error) => {
-                                return Err(self.channel_error(TASK_OUTPUT_TOPIC, error));
+                            Some(RoutedEvent::Lagged) => {
+                                return Err(ClientError::EventLagged {
+                                    topic: TASK_OUTPUT_TOPIC,
+                                    skipped: 1,
+                                });
+                            }
+                            None => {
+                                return Err(ClientError::EventChannelClosed(TASK_OUTPUT_TOPIC));
                             }
                         }
                     }
                     st = status_rx.recv() => {
                         match st {
-                            Ok(t) if t.task_id == task_id => {
+                            Some(RoutedEvent::Sample(t)) => {
                                 if t.status == 3 {
                                     done_retry_count = Some(t.retry_count);
                                     if let Some(outcome) = finish_attempt(
@@ -558,9 +611,14 @@ pub mod dds_impl {
                                     return Err(ClientError::TaskFailed(t.finish_reason.clone()));
                                 }
                             }
-                            Ok(_) => {}
-                            Err(error) => {
-                                return Err(self.channel_error(TASKS_TOPIC, error));
+                            Some(RoutedEvent::Lagged) => {
+                                return Err(ClientError::EventLagged {
+                                    topic: TASKS_TOPIC,
+                                    skipped: 1,
+                                });
+                            }
+                            None => {
+                                return Err(ClientError::EventChannelClosed(TASKS_TOPIC));
                             }
                         }
                     }
@@ -572,44 +630,32 @@ pub mod dds_impl {
         }
 
         /// Submete e emite chunks até observar `is_final` e o estado `DONE`.
-        ///
-        /// T-820-11: os chunks são emitidos em streaming (o consumidor decide
-        /// o que fazer com o parcial), mas o término valida a contiguidade de
-        /// `seq_num` — se houver buraco, o erro [`ClientError::IncompleteStream`]
-        /// é o ÚLTIMO item do stream (o conteúdo parcial já foi entregue, mas o
-        /// consumidor não pode tratá-lo como completo).
-        ///
-        /// Identidade de tentativa (W1): só são emitidos os chunks da tentativa
-        /// corrente (`seq_num / ATTEMPT_SEQ_STRIDE`); chunks de uma tentativa
-        /// superada (agente morto, reatribuído pelo reaper) são descartados, e o
-        /// stream só termina quando o chunk `is_final` é da tentativa terminal
-        /// (a do `retry_count` do Task DONE). A contiguidade é validada a partir
-        /// da base dessa tentativa.
         pub fn submit_stream(
             &self,
             task: Task,
         ) -> Pin<Box<dyn Stream<Item = Result<TaskOutput, ClientError>> + Send + '_>> {
             let task_id = task.task_id.clone();
-            let mut outputs = self.outputs_rx.resubscribe();
-            let mut status = self.tasks_rx.resubscribe();
+            let cap = self.config.event_channel_capacity.max(1);
+            let (st_tx, mut status) = mpsc::channel(cap);
+            let (out_tx, mut outputs) = mpsc::channel(cap);
+            self.task_waiters.insert(task_id.clone(), st_tx);
+            self.output_waiters.insert(task_id.clone(), out_tx);
             Box::pin(stream! {
+                let _whc_cleanup = ClientTaskCleanup {
+                    dataspace: &self.dataspace,
+                    task_waiters: &self.task_waiters,
+                    output_waiters: &self.output_waiters,
+                    task_id: task_id.clone(),
+                };
                 if let Err(e) = self.dataspace.write_task(task).await {
                     yield Err(ClientError::DdsError(e.to_string()));
                     return;
                 }
-                let _whc_cleanup = ClientTaskCleanup {
-                    dataspace: &self.dataspace,
-                    task_id: task_id.clone(),
-                };
 
                 let timeout = Duration::from_millis(self.config.timeout_ms);
                 let sleep = tokio::time::sleep(timeout);
                 tokio::pin!(sleep);
                 let mut done_retry_count: Option<u32> = None;
-                // Tentativa corrente, derivada do próprio `seq_num`
-                // (`seq_num / ATTEMPT_SEQ_STRIDE`): não depende da ordem de
-                // chegada do DONE. Chunks de tentativas superadas (agente morto,
-                // reatribuído pelo reaper) não são emitidos.
                 let mut current_attempt: u32 = 0;
                 let mut final_chunk_received = false;
                 let mut seq_nums: Vec<u32> = Vec::new();
@@ -618,7 +664,7 @@ pub mod dds_impl {
                     tokio::select! {
                         out = outputs.recv() => {
                             match out {
-                                Ok(o) if o.task_id == task_id => {
+                                Some(RoutedEvent::Sample(o)) => {
                                     let attempt =
                                         o.seq_num / dds_contract::attempt::ATTEMPT_SEQ_STRIDE;
                                     if attempt > current_attempt {
@@ -635,10 +681,6 @@ pub mod dds_impl {
                                     if is_final {
                                         final_chunk_received = true;
                                     }
-                                    // Só encerra quando o chunk final é da
-                                    // tentativa TERMINAL e o DONE já chegou: a
-                                    // contiguidade é validada a partir da base
-                                    // dessa tentativa.
                                     if final_chunk_received {
                                         if let Some(retry_count) = done_retry_count {
                                             if current_attempt == retry_count {
@@ -658,16 +700,22 @@ pub mod dds_impl {
                                         }
                                     }
                                 }
-                                Ok(_) => continue,
-                                Err(error) => {
-                                    yield Err(self.channel_error(TASK_OUTPUT_TOPIC, error));
+                                Some(RoutedEvent::Lagged) => {
+                                    yield Err(ClientError::EventLagged {
+                                        topic: TASK_OUTPUT_TOPIC,
+                                        skipped: 1,
+                                    });
+                                    return;
+                                }
+                                None => {
+                                    yield Err(ClientError::EventChannelClosed(TASK_OUTPUT_TOPIC));
                                     return;
                                 }
                             }
                         }
                         st = status.recv() => {
                             match st {
-                                Ok(t) if t.task_id == task_id => {
+                                Some(RoutedEvent::Sample(t)) => {
                                     if t.status == 3 {
                                         done_retry_count = Some(t.retry_count);
                                         if final_chunk_received && current_attempt == t.retry_count
@@ -690,9 +738,15 @@ pub mod dds_impl {
                                         return;
                                     }
                                 }
-                                Ok(_) => {}
-                                Err(error) => {
-                                    yield Err(self.channel_error(TASKS_TOPIC, error));
+                                Some(RoutedEvent::Lagged) => {
+                                    yield Err(ClientError::EventLagged {
+                                        topic: TASKS_TOPIC,
+                                        skipped: 1,
+                                    });
+                                    return;
+                                }
+                                None => {
+                                    yield Err(ClientError::EventChannelClosed(TASKS_TOPIC));
                                     return;
                                 }
                             }
@@ -715,6 +769,7 @@ pub mod dds_impl {
         }
     }
 
+    #[cfg(test)]
     impl DdsClientDds {
         /// Erro de canal, contando as amostras perdidas no tópico. Canal
         /// fechado (pump abortado) não é perda de amostras.

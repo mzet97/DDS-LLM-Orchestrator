@@ -84,6 +84,55 @@ fn confirm_delay() -> Duration {
     })
 }
 
+/// Modo de claim (Fase 916): `hrw` (default, HRW descentralizado + fast-confirm)
+/// ou `legacy` (janela fixa de 50 ms para reprodução/ablação da Fase 915).
+fn claim_mode() -> claim::ClaimMode {
+    static V: std::sync::OnceLock<claim::ClaimMode> = std::sync::OnceLock::new();
+    *V.get_or_init(|| match std::env::var("AGENT_CLAIM_MODE").ok().as_deref() {
+        Some("legacy") | Some("LEGACY") => claim::ClaimMode::Legacy,
+        _ => claim::ClaimMode::HrwFast,
+    })
+}
+
+/// Janela curta de confirmação do dono preferencial HRW Rank 0 em topologia
+/// estável sem espera de slot (default 8 ms; 0 = readback imediato). Em mudança
+/// de topologia recente (< 2 s), sob jitter adversário ou quando houve espera
+/// por slot (`slot_wait >= 2 ms`), sobe automaticamente para `confirm_delay()`.
+fn hrw_confirm_delay() -> Duration {
+    static V: std::sync::OnceLock<Duration> = std::sync::OnceLock::new();
+    *V.get_or_init(|| {
+        Duration::from_millis(
+            std::env::var("AGENT_HRW_CONFIRM_MS")
+                .ok()
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(8),
+        )
+    })
+}
+
+/// Passo de recuo dos backups HRW (Rank r >= 1 aguarda min(step * r, 75) ms).
+fn hrw_backup_step_ms() -> u64 {
+    static V: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+    *V.get_or_init(|| {
+        std::env::var("AGENT_HRW_BACKUP_STEP_MS")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(25)
+    })
+}
+
+/// Teto de auto-requeue rápido em falha lógica retentável antes de emitir
+/// `FAILED` terminal (Fase 916 / EXT4; `0` desliga).
+fn fast_requeue_max_retries() -> u32 {
+    static V: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    *V.get_or_init(|| {
+        std::env::var("AGENT_FAST_REQUEUE_MAX_RETRIES")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(1)
+    })
+}
+
 /// Opt-in (T-914-17): emite um evento `claim_phases` por início de execução
 /// confirmado com as 6 fases monotônicas separadas. Sem a variável não loga.
 fn claim_phases_log_enabled() -> bool {
@@ -245,6 +294,11 @@ pub struct AgentDds {
     /// qualquer deduplicação) e claims perdidos na arbitragem.
     exec_starts_total: std::sync::atomic::AtomicU64,
     claims_lost_total: std::sync::atomic::AtomicU64,
+    /// Fase 916 (HRW): pares vivos observados em `AgentRegistry` (`agent_id` ->
+    /// `(last_seen, slots_busy, slots_total)`) e instante da última mudança de
+    /// topologia (guarda conservadora de 2 s em entrada/saída de agentes).
+    live_peers: Arc<DashMap<String, (Instant, u32, u32)>>,
+    last_topology_change: Arc<std::sync::Mutex<Instant>>,
 }
 
 /// Resultado de um desligamento ([`AgentDds::run_until`]).
@@ -512,6 +566,8 @@ impl AgentDds {
 
     fn build(config: AgentConfig, dataspace: DataSpace) -> Result<Self> {
         let writer_pool = dataspace.new_writer_pool(2, 4096)?;
+        let live_peers = Arc::new(DashMap::new());
+        live_peers.insert(config.agent_id.clone(), (Instant::now(), 0, config.slots));
         Ok(Self {
             claim_permits: Arc::new(Semaphore::new(config.slots as usize)),
             agent: Agent::new(config),
@@ -524,7 +580,59 @@ impl AgentDds {
             shutdown_grace: Self::DEFAULT_SHUTDOWN_GRACE,
             exec_starts_total: std::sync::atomic::AtomicU64::new(0),
             claims_lost_total: std::sync::atomic::AtomicU64::new(0),
+            live_peers,
+            last_topology_change: Arc::new(std::sync::Mutex::new(Instant::now())),
         })
+    }
+
+    fn record_topology_change(&self) {
+        let mut guard = self
+            .last_topology_change
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        *guard = Instant::now();
+    }
+
+    fn topology_stable_for(&self, min_age: Duration) -> bool {
+        let guard = self
+            .last_topology_change
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        guard.elapsed() >= min_age
+    }
+
+    /// Snapshot fresco (≤ 12 s) dos agentes vivos observados em `AgentRegistry`
+    /// para ranqueamento HRW descentralizado. Sempre inclui o próprio agente.
+    fn live_peers_snapshot(&self) -> Vec<(String, u32, u32)> {
+        const PEER_TTL: Duration = Duration::from_secs(12);
+        let own_id = &self.agent.config.agent_id;
+        let own_busy = self
+            .agent
+            .status()
+            .slots_busy
+            .load(std::sync::atomic::Ordering::Relaxed);
+        let own_total = self.agent.config.slots;
+        self.live_peers
+            .insert(own_id.clone(), (Instant::now(), own_busy, own_total));
+
+        let mut stale_ids = Vec::new();
+        let mut out = Vec::new();
+        for entry in self.live_peers.iter() {
+            let (seen, busy, total) = *entry.value();
+            if entry.key() != own_id && seen.elapsed() > PEER_TTL {
+                stale_ids.push(entry.key().clone());
+            } else {
+                let free = total.saturating_sub(busy);
+                out.push((entry.key().clone(), free, total.max(1)));
+            }
+        }
+        if !stale_ids.is_empty() {
+            for id in stale_ids {
+                self.live_peers.remove(&id);
+            }
+            self.record_topology_change();
+        }
+        out
     }
 
     /// T-914-17: total bruto de inícios de execução confirmados neste processo
@@ -787,6 +895,26 @@ impl AgentDds {
             });
         }
 
+        // Fase 916 (HRW): observa `AgentRegistry` para conhecer os pares vivos
+        // no domínio sem polling (atualiza `live_peers` e detecta mudanças de
+        // topologia para elevar temporariamente a janela de confirmação).
+        if claim_mode() == claim::ClaimMode::HrwFast {
+            let this = Arc::clone(&self);
+            background.spawn(async move {
+                let mut agents = Box::pin(this.dataspace.stream_agent_states());
+                while let Some(st) = agents.next().await {
+                    let is_new = !this.live_peers.contains_key(&st.agent_id);
+                    this.live_peers.insert(
+                        st.agent_id.clone(),
+                        (Instant::now(), st.slots_busy, st.slots_total),
+                    );
+                    if is_new && st.agent_id != this.agent.config.agent_id {
+                        this.record_topology_change();
+                    }
+                }
+            });
+        }
+
         // T-900 (V06): tx do sweeper ANTES da ingestão (que move o original).
         let sweeper_tx = tx.clone();
 
@@ -974,10 +1102,88 @@ impl AgentDds {
                     let Some(queued) = queued else {
                         break;
                     };
-                    match Arc::clone(&self.claim_permits).try_acquire_owned() {
-                        Ok(permit) => ready = Some((queued, permit)),
-                        Err(tokio::sync::TryAcquireError::NoPermits) => parked = Some(queued),
-                        Err(tokio::sync::TryAcquireError::Closed) => break,
+                    // Fase 916 (HRW sem bloqueio de slot): agentes de backup
+                    // (Rank >= 1) NÃO devem ocupar `claim_permits` nem estacionar
+                    // `rx` enquanto aguardam `backup_delay` — caso contrário, sob
+                    // `k=8..16` agentes, 87–94% das tarefas recebidas ocupariam
+                    // slots dormindo e represariam as próprias tarefas Rank 0.
+                    let mut backup_delay_ms: Option<u64> = None;
+                    if claim_mode() == claim::ClaimMode::HrwFast
+                        && (queued.task.target_agent.is_empty()
+                            || queued.task.target_agent != claim_cfg.agent_id)
+                    {
+                        let peers = self.live_peers_snapshot();
+                        let (rank, eligible_count) = claim::hrw_rank(
+                            &claim_cfg.agent_id,
+                            &queued.task.task_id,
+                            queued.task.retry_count,
+                            &peers,
+                        );
+                        if eligible_count > 1 && rank > 0 {
+                            let step = hrw_backup_step_ms();
+                            let delay = (step.saturating_mul(rank as u64)).min(150)
+                                + claim_jitter_max_ms();
+                            backup_delay_ms = Some(delay);
+                        }
+                    }
+                    if let Some(delay_ms) = backup_delay_ms {
+                        let this = Arc::clone(&self);
+                        let engine = Arc::clone(&engine);
+                        let claim_cfg = claim_cfg.clone();
+                        let stopping_watch = Arc::clone(&stopping);
+                        claims.spawn(async move {
+                            tokio::time::sleep(Duration::from_millis(delay_ms)).await;
+                            // Até 3 checagens leves sem segurar permit: se Rank 0
+                            // assumiu, sai em microssegundos; se continuou PENDING
+                            // e temos vaga livre, assume como failover/work-stealing.
+                            for attempt in 0..3u8 {
+                                if requested(&stopping_watch) {
+                                    return;
+                                }
+                                let fresh = match this.dataspace.read_task_mesh(&queued.task.task_id)
+                                {
+                                    Ok(Some(t)) if t.status == 0 => t,
+                                    _ => return,
+                                };
+                                if !Self::claim_eligible(&this, &fresh, &claim_cfg) {
+                                    return;
+                                }
+                                if fresh.deadline_ns > 0 && fresh.deadline_ns <= now_ns() {
+                                    return;
+                                }
+                                if let Ok(permit) =
+                                    Arc::clone(&this.claim_permits).try_acquire_owned()
+                                {
+                                    let fresh = match this
+                                        .dataspace
+                                        .read_task_mesh(&fresh.task_id)
+                                    {
+                                        Ok(Some(t)) if t.status == 0 => t,
+                                        _ => return,
+                                    };
+                                    this.agent.mark_claimed(fresh.task_id.clone());
+                                    this.attempt_claim_and_process(
+                                        Arc::new(fresh),
+                                        &claim_cfg,
+                                        &*engine,
+                                        permit,
+                                        queued.enqueued_at.elapsed(),
+                                        true,
+                                    )
+                                    .await;
+                                    return;
+                                }
+                                if attempt < 2 {
+                                    tokio::time::sleep(Duration::from_millis(50)).await;
+                                }
+                            }
+                        });
+                    } else {
+                        match Arc::clone(&self.claim_permits).try_acquire_owned() {
+                            Ok(permit) => ready = Some((queued, permit)),
+                            Err(tokio::sync::TryAcquireError::NoPermits) => parked = Some(queued),
+                            Err(tokio::sync::TryAcquireError::Closed) => break,
+                        }
                     }
                 }
             }
@@ -1047,6 +1253,7 @@ impl AgentDds {
                     &*engine,
                     permit,
                     slot_wait,
+                    false,
                 )
                 .await;
             });
@@ -1116,18 +1323,76 @@ impl AgentDds {
         engine: &E,
         permit: tokio::sync::OwnedSemaphorePermit,
         slot_wait: Duration,
+        is_backup_takeover: bool,
     ) {
         let task_id = task.task_id.clone();
 
+        let jitter_max = claim_jitter_max_ms();
         let jitter_ms = claim::controlled_claim_jitter_ms(
             &claim_cfg.agent_id,
             &task_id,
             task.retry_count,
-            claim_jitter_max_ms(),
+            jitter_max,
         );
         if jitter_ms > 0 {
             tokio::time::sleep(Duration::from_millis(jitter_ms)).await;
         }
+
+        // Fase 916 (HRW + Fast-Confirm): decide janela de confirmação adaptativa
+        // preservando 0 duplicações e sem broker central.
+        let effective_confirm_delay = if is_backup_takeover {
+            // Backup HRW que assumiu após recuo sem bloquear slot: sempre usa
+            // janela conservadora (50 ms) para evitar corrida entre backups.
+            confirm_delay()
+        } else {
+            match claim_mode() {
+                claim::ClaimMode::Legacy => confirm_delay(),
+                claim::ClaimMode::HrwFast => {
+                    let targeted_to_me =
+                        !task.target_agent.is_empty() && task.target_agent == claim_cfg.agent_id;
+                    if targeted_to_me {
+                        Duration::ZERO
+                    } else {
+                        let peers = self.live_peers_snapshot();
+                        let (rank, eligible_count) = claim::hrw_rank(
+                            &claim_cfg.agent_id,
+                            &task_id,
+                            task.retry_count,
+                            &peers,
+                        );
+                        let stable = self.topology_stable_for(Duration::from_secs(2));
+                        if eligible_count <= 1 && stable && jitter_max == 0 {
+                            // Agente único estável no domínio: readback imediato (sem sleep cego).
+                            Duration::ZERO
+                        } else if rank == 0 {
+                            // Dono preferencial HRW: janela curta em topologia estável sem fila de
+                            // slot, ou conservadora (50 ms) se houve espera de slot (`>= 2 ms`),
+                            // mudança de topologia recente ou jitter adversário.
+                            if stable && jitter_max == 0 && slot_wait < Duration::from_millis(2) {
+                                hrw_confirm_delay()
+                            } else {
+                                confirm_delay()
+                            }
+                        } else {
+                            // Caso raro: topologia mudou entre o despacho e aqui; checa mesh e usa
+                            // janela conservadora.
+                            match self.dataspace.read_task_mesh(&task_id) {
+                                Ok(Some(cur)) if cur.status != 0 => {
+                                    self.agent.unmark_claimed(&task_id);
+                                    return;
+                                }
+                                Ok(None) => {
+                                    self.agent.unmark_claimed(&task_id);
+                                    return;
+                                }
+                                _ => {}
+                            }
+                            confirm_delay()
+                        }
+                    }
+                }
+            }
+        };
 
         // Claim otimista: escreve ASSIGNED com o meu id
         let assigned_monotonic = Instant::now();
@@ -1148,10 +1413,19 @@ impl AgentDds {
         let mut readback_ns = 0u64;
         let mut readback_polls = 0u32;
         let mine = loop {
-            let sleep_start = Instant::now();
-            tokio::time::sleep(confirm_delay()).await;
-            confirm_delay_ns =
-                confirm_delay_ns.saturating_add(sleep_start.elapsed().as_nanos() as u64);
+            let sleep_dur = if readback_polls == 0 {
+                effective_confirm_delay
+            } else if effective_confirm_delay.is_zero() {
+                Duration::from_millis(1)
+            } else {
+                effective_confirm_delay
+            };
+            if !sleep_dur.is_zero() {
+                let sleep_start = Instant::now();
+                tokio::time::sleep(sleep_dur).await;
+                confirm_delay_ns =
+                    confirm_delay_ns.saturating_add(sleep_start.elapsed().as_nanos() as u64);
+            }
 
             let rb_start = Instant::now();
             let mesh = self.dataspace.read_task_mesh(&task_id);
@@ -1226,13 +1500,21 @@ impl AgentDds {
             confirmed_at,
             exec_seq,
         };
-        if let Err(e) = self.process_and_publish(&claimed_task, engine, seed).await {
-            tracing::error!(task_id, error = %e, "processamento falhou");
+        match self.process_and_publish(&claimed_task, engine, seed).await {
+            Ok(true) => {
+                // Fast-requeue já liberou `claimed` antes de republicar PENDING.
+                return;
+            }
+            Ok(false) => {}
+            Err(e) => {
+                tracing::error!(task_id, error = %e, "processamento falhou");
+            }
         }
         self.agent.unmark_claimed(&task_id);
     }
 
     /// Processa uma task claimed: RUNNING → inferência (chunks via pool) → DONE/FAILED.
+    /// Retorna `Ok(true)` quando a task foi devolvida via fast-requeue (já desmarcada).
     ///
     /// Pré-condição: o chamador ([`AgentDds::attempt_claim_and_process`])
     /// já reservou a capacidade via [`SlotGuard`] (permit + `slots_busy`);
@@ -1248,7 +1530,7 @@ impl AgentDds {
         task: &Task,
         engine: &E,
         phase_seed: ClaimPhaseSeed,
-    ) -> Result<()> {
+    ) -> Result<bool> {
         let task_id = task.task_id.clone();
         // P1-11: a janela de republicação do terminal conta daqui (o claim já
         // foi confirmado pelo chamador) — ver `spawn_terminal_republish`.
@@ -1500,6 +1782,44 @@ impl AgentDds {
                     Ok(())
                 }
             }
+            Some(err_msg)
+                if emitted_seqs.is_empty()
+                    && task.retry_count < fast_requeue_max_retries()
+                    && claim::is_retryable_logical_error(&err_msg) =>
+            {
+                // Fase 916 (EXT4 Fast-Requeue): erro lógico/transitório sem nenhum
+                // chunk publicado -> libera ownership deste writer e devolve a task
+                // imediatamente para PENDING com `retry_count + 1` (rotação HRW),
+                // recuperando em milissegundos sem encerrar o cliente com FAILED.
+                let _ = self.dataspace.unregister_task_sync(&task_id);
+                self.agent.unmark_claimed(&task_id);
+                let mut requeued = task.clone();
+                requeued.status = 0; // PENDING
+                requeued.assigned_agent.clear();
+                requeued.retry_count = task.retry_count.saturating_add(1);
+                requeued.created_at_ns = now_ns();
+                requeued.assigned_at_ns = 0;
+                requeued.started_at_ns = 0;
+                requeued.completed_at_ns = 0;
+                requeued.finish_reason.clear();
+                if let Err(e) = self.dataspace.write_task_without_ownership(requeued).await {
+                    tracing::warn!(task_id, error = %e, "fast-requeue falhou; publicando FAILED");
+                    final_task.status = 4;
+                    final_task.finish_reason = err_msg.clone();
+                    let _ = self.dataspace.write_task(final_task.clone()).await;
+                    self.agent.status().record_failure();
+                    Err(anyhow::anyhow!(err_msg))
+                } else {
+                    tracing::info!(
+                        task_id,
+                        retry_count = task.retry_count + 1,
+                        cause = %err_msg,
+                        "fast-requeue: task devolvida para PENDING com rotacao HRW"
+                    );
+                    self.agent.status().record_failure();
+                    return Ok(true);
+                }
+            }
             Some(err_msg) => {
                 final_task.status = 4; // FAILED
                 final_task.finish_reason = err_msg.clone();
@@ -1582,7 +1902,7 @@ impl AgentDds {
             }
         }
 
-        result
+        result.map(|()| false)
     }
 
     /// Enfileira um chunk da task no pool de writers; nunca bloqueia. O chunk

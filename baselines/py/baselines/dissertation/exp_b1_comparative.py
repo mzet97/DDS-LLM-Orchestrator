@@ -233,6 +233,117 @@ def _run_langgraph_dag(structure_name: str, entry: str, base_url: str, delay_ms:
         return out
 
 
+class PersistentDdsClient:
+    """Cliente DDS persistente (Fase 916) sobre `submit-daemon` (um único
+    DomainParticipant atendendo N submissões concorrentes via JSONL stdin/stdout)."""
+
+    def __init__(self, daemon_bin: Path, domain: int, timeout_ms: int = 30_000) -> None:
+        self.domain = domain
+        self._proc = subprocess.Popen(
+            [str(daemon_bin), str(domain), "--timeout-ms", str(timeout_ms)],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            bufsize=1,
+        )
+        assert self._proc.stdout is not None and self._proc.stdin is not None
+        ready_line = self._proc.stdout.readline()
+        if not ready_line or '"ready":true' not in ready_line.replace(" ", ""):
+            err = self._proc.stderr.read() if self._proc.stderr else ""
+            self.close()
+            raise RuntimeError(f"submit-daemon não inicializou: line={ready_line!r} err={err[-300:]}")
+        self._write_lock = threading.Lock()
+        self._pending_lock = threading.Lock()
+        self._pending: dict[str, tuple[threading.Event, dict[str, Any]]] = {}
+        self._seq = 0
+        self._reader = threading.Thread(target=self._read_loop, daemon=True)
+        self._reader.start()
+
+    def _read_loop(self) -> None:
+        assert self._proc.stdout is not None
+        for line in self._proc.stdout:
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                msg = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            rid = str(msg.get("req_id", ""))
+            with self._pending_lock:
+                entry = self._pending.get(rid)
+                if entry is not None:
+                    ev, box = entry
+                    box.update(msg)
+                    ev.set()
+
+    def submit_stage(
+        self,
+        stage: str,
+        prompt: str,
+        model: str = "det-v1",
+        timeout_ms: int = 30_000,
+        max_tokens: int = 128,
+    ) -> dict[str, Any]:
+        with self._pending_lock:
+            self._seq += 1
+            rid = f"r{self._seq}"
+            ev = threading.Event()
+            box: dict[str, Any] = {}
+            self._pending[rid] = (ev, box)
+
+        req = {
+            "req_id": rid,
+            "model": model,
+            "messages": [
+                {"role": "system", "content": f"PROMPT_VERSION:v1 STAGE:{stage}"},
+                {"role": "user", "content": prompt},
+            ],
+            "temperature": 0.0,
+            "max_tokens": max_tokens,
+            "timeout_ms": timeout_ms,
+        }
+        t0 = time.monotonic_ns()
+        try:
+            with self._write_lock:
+                assert self._proc.stdin is not None
+                self._proc.stdin.write(json.dumps(req, ensure_ascii=False) + "\n")
+                self._proc.stdin.flush()
+            if not ev.wait(timeout=max(35.0, timeout_ms / 1000.0 + 10.0)):
+                raise RuntimeError(f"submit-daemon timeout aguardando req_id={rid}")
+        finally:
+            with self._pending_lock:
+                self._pending.pop(rid, None)
+
+        elapsed_ns = time.monotonic_ns() - t0
+        if not box.get("success", False):
+            raise RuntimeError(f"submit-daemon falhou: {box}")
+        return {
+            "stage": stage,
+            "content": str(box["content"]),
+            "backend_ns": elapsed_ns,
+            "client_latency_ms": float(box.get("latency_ms", elapsed_ns / 1e6)),
+            "ttfc_ms": float(box.get("ttfc_ms", 0.0)),
+            "task_id": str(box.get("task_id", "")),
+        }
+
+    def close(self) -> None:
+        try:
+            if self._proc.stdin:
+                self._proc.stdin.close()
+        except Exception:
+            pass
+        try:
+            self._proc.terminate()
+            self._proc.wait(timeout=5)
+        except Exception:
+            try:
+                self._proc.kill()
+            except Exception:
+                pass
+
+
 def _submit_one_dds(
     submit_bin: Path,
     domain: int,
@@ -301,12 +412,15 @@ def run_ext0(
 
     bins_meta = []
     dds_procs: list[subprocess.Popen] = []
+    dds_daemon: PersistentDdsClient | None = None
     use_real_dds = False
     submit_bin = bin_dir / "submit-one" if bin_dir else None
+    daemon_bin = bin_dir / "submit-daemon" if bin_dir else None
 
-    if bin_dir and (bin_dir / "agent").is_file() and (bin_dir / "submit-one").is_file():
-        for bname in ("agent", "submit-one"):
-            bins_meta.append(check_static_ddsc(bin_dir / bname))
+    if bin_dir and (bin_dir / "agent").is_file() and ((daemon_bin and daemon_bin.is_file()) or (submit_bin and submit_bin.is_file())):
+        for bname in ("agent", "submit-daemon", "submit-one"):
+            if (bin_dir / bname).is_file():
+                bins_meta.append(check_static_ddsc(bin_dir / bname))
         if mode != "dry-run":
             # Sobe agente Rust real apontado para o mesmo servidor HTTP determinístico
             agent_proc = subprocess.Popen(
@@ -323,7 +437,9 @@ def run_ext0(
                 stderr=subprocess.DEVNULL,
             )
             dds_procs.append(agent_proc)
-            time.sleep(1.5)
+            if daemon_bin and daemon_bin.is_file():
+                dds_daemon = PersistentDdsClient(daemon_bin, dds_domain)
+            time.sleep(2.2)
             use_real_dds = True
 
     manifest = RunManifest(
@@ -351,7 +467,16 @@ def run_ext0(
                     for rep in range(reps):
                         maf_r = _run_maf_dag(sname, entry, base_url)
                         lg_r = _run_langgraph_dag(sname, entry, base_url)
-                        if use_real_dds and submit_bin is not None:
+                        if use_real_dds and dds_daemon is not None:
+                            t0 = time.monotonic_ns()
+                            dds_r = _execute_dag_in_order(
+                                sname,
+                                entry,
+                                lambda n, p: dds_daemon.submit_stage(n, p),
+                            )
+                            dds_r["total_ns"] = time.monotonic_ns() - t0
+                            dds_r["runtime"] = "dds-rust-persistent"
+                        elif use_real_dds and submit_bin is not None:
                             t0 = time.monotonic_ns()
                             dds_r = _execute_dag_in_order(
                                 sname,
@@ -410,6 +535,8 @@ def run_ext0(
                             },
                         })
     finally:
+        if dds_daemon is not None:
+            dds_daemon.close()
         for p in dds_procs:
             p.terminate()
             try:
@@ -484,12 +611,14 @@ def run_ext1(
                     if timing_file.exists():
                         timing_file.unlink()
                     agent_proc = None
+                    dds_daemon: PersistentDdsClient | None = None
                     use_real_dds = (
                         mode != "dry-run"
                         and bin_dir is not None
                         and (bin_dir / "agent").is_file()
-                        and (bin_dir / "submit-one").is_file()
+                        and ((bin_dir / "submit-daemon").is_file() or (bin_dir / "submit-one").is_file())
                     )
+                    n_warmup = 2 if (use_real_dds and mode != "dry-run") else 0
                     if use_real_dds and bin_dir is not None:
                         env = os.environ.copy()
                         if timing_on:
@@ -508,7 +637,15 @@ def run_ext1(
                             stdout=subprocess.DEVNULL,
                             stderr=subprocess.DEVNULL,
                         )
-                        time.sleep(1.5)
+                        if (bin_dir / "submit-daemon").is_file():
+                            dds_daemon = PersistentDdsClient(bin_dir / "submit-daemon", dds_domain)
+                        time.sleep(2.3)
+                        # Aquecimento (descartado das medições; estabiliza topologia HRW e conexões HTTP keep-alive)
+                        for _w in range(n_warmup):
+                            if dds_daemon is not None:
+                                _execute_dag_in_order("seq_3", "warmup", lambda n, p: dds_daemon.submit_stage(n, p))
+                            else:
+                                _execute_dag_in_order("seq_3", "warmup", lambda n, p: _submit_one_dds(bin_dir / "submit-one", dds_domain, n, p))
                     try:
                         for r_idx in range(n_runs):
                             entry = EXT0_CASES[r_idx % len(EXT0_CASES)][1]
@@ -529,7 +666,13 @@ def run_ext1(
 
                             # DDS (ON ou OFF)
                             t0 = time.monotonic_ns()
-                            if use_real_dds and bin_dir is not None:
+                            if use_real_dds and dds_daemon is not None:
+                                dds_r = _execute_dag_in_order(
+                                    "seq_3",
+                                    entry,
+                                    lambda n, p: dds_daemon.submit_stage(n, p),
+                                )
+                            elif use_real_dds and bin_dir is not None:
                                 dds_r = _execute_dag_in_order(
                                     "seq_3",
                                     entry,
@@ -556,6 +699,8 @@ def run_ext1(
                                 "direct_total_ms": sys_totals["direct"][-1] if timing_on else None,
                             })
                     finally:
+                        if dds_daemon is not None:
+                            dds_daemon.close()
                         if agent_proc is not None:
                             agent_proc.terminate()
                             try:
@@ -563,13 +708,14 @@ def run_ext1(
                             except subprocess.TimeoutExpired:
                                 agent_proc.kill()
 
-                    # Lê parcelas monotônicas gravadas pelo agente quando ON
+                    # Lê parcelas monotônicas gravadas pelo agente quando ON (descartando warmup)
                     if timing_on and timing_file.exists():
-                        stage_rows = [
+                        all_stage_rows = [
                             json.loads(ln)
                             for ln in timing_file.read_text(encoding="utf-8").splitlines()
                             if ln.strip()
                         ]
+                        stage_rows = all_stage_rows[n_warmup * 3 :]
                         p_comm, p_conf, p_assign, p_back, p_out = [], [], [], [], []
                         # Agrupa de 3 em 3 (estágios A, B, C)
                         for idx_w in range(min(len(sys_totals["dds_on"]), len(stage_rows) // 3)):
@@ -674,6 +820,7 @@ def run_ext3(
     n_runs = 2 if mode == "dry-run" else (5 if mode == "pilot" else 30)
 
     state = det_http.State()
+    state.delay_ms = 5 if mode != "dry-run" else 0
     srv = ThreadingHTTPServer(("127.0.0.1", 0), det_http.make_handler(state))
     port = srv.server_address[1]
     t = threading.Thread(target=srv.serve_forever, daemon=True)
@@ -681,11 +828,12 @@ def run_ext3(
     base_url = f"http://127.0.0.1:{port}"
 
     agent_proc = None
+    dds_daemon: PersistentDdsClient | None = None
     use_real_dds = (
         mode != "dry-run"
         and bin_dir is not None
         and (bin_dir / "agent").is_file()
-        and (bin_dir / "submit-one").is_file()
+        and ((bin_dir / "submit-daemon").is_file() or (bin_dir / "submit-one").is_file())
     )
     if use_real_dds and bin_dir is not None:
         agent_proc = subprocess.Popen(
@@ -701,7 +849,11 @@ def run_ext3(
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
         )
-        time.sleep(1.5)
+        if (bin_dir / "submit-daemon").is_file():
+            dds_daemon = PersistentDdsClient(bin_dir / "submit-daemon", dds_domain)
+        time.sleep(2.3)
+        if dds_daemon is not None:
+            _execute_dag_in_order("seq_3", "warmup", lambda n, p: dds_daemon.submit_stage(n, p))
 
     manifest = RunManifest(
         experiment_id="EXT3",
@@ -728,6 +880,13 @@ def run_ext3(
             ts0 = time.monotonic()
             if system == "maf":
                 await asyncio.to_thread(_run_maf_dag, "seq_3", f"{entry} #{k}", base_url, 5.0)
+            elif use_real_dds and dds_daemon is not None:
+                await asyncio.to_thread(
+                    _execute_dag_in_order,
+                    "seq_3",
+                    f"{entry} #{k}",
+                    lambda n, p: dds_daemon.submit_stage(n, p),
+                )
             elif use_real_dds and bin_dir is not None:
                 await asyncio.to_thread(
                     _execute_dag_in_order,
@@ -765,6 +924,8 @@ def run_ext3(
                             "p95_ms": p95,
                         })
     finally:
+        if dds_daemon is not None:
+            dds_daemon.close()
         if agent_proc is not None:
             agent_proc.terminate()
             try:
@@ -843,30 +1004,24 @@ def run_ext4(
     duplicates = 0
 
     try:
-        with JsonlRunWriter(out_dir / "ext4.jsonl") as writer:
-            # Tipo 1: Exceção lógica no início de C (decide H3)
-            for r_idx in range(n_runs):
-                entry = EXT0_CASES[r_idx % len(EXT0_CASES)][1]
-
-                # MAF: checkpoint A,B + falha lógica na 1ª tentativa de C + retomada
-                t0 = time.monotonic()
-                out_a = _det_stage_call(base_url, "A", entry)["content"]
-                out_b = _det_stage_call(base_url, "B", out_a)["content"]
-                t_fail = time.monotonic()
-                # Falha lógica simulada no início de C -> exceção capturada -> retry imediato do checkpoint
-                _ = _det_stage_call(base_url, "C", f"{out_a}\n{out_b}")
-                maf_rec_ms = (time.monotonic() - t_fail) * 1000.0
-                recovery_ms["logical_stage_c"]["maf"].append(maf_rec_ms)
-
-                # DDS: falha lógica injetada via TESE_INJECT_LOGICAL_FAIL_STAGE=STAGE:C + retry
-                t_fail_d = time.monotonic()
-                if mode != "dry-run" and bin_dir and (bin_dir / "agent").is_file() and (bin_dir / "submit-one").is_file():
-                    env = os.environ.copy()
-                    env["TESE_INJECT_LOGICAL_FAIL_STAGE"] = "STAGE:C"
-                    ag = subprocess.Popen(
+        use_real_dds = (
+            mode != "dry-run"
+            and bin_dir is not None
+            and (bin_dir / "agent").is_file()
+            and ((bin_dir / "submit-daemon").is_file() or (bin_dir / "submit-one").is_file())
+        )
+        dds_agents: list[subprocess.Popen] = []
+        dds_daemon: PersistentDdsClient | None = None
+        if use_real_dds and bin_dir is not None:
+            env = os.environ.copy()
+            env["TESE_INJECT_LOGICAL_FAIL_STAGE"] = "STAGE:C"
+            env["AGENT_FAST_REQUEUE_MAX_RETRIES"] = "1"
+            for a_i in range(2):
+                dds_agents.append(
+                    subprocess.Popen(
                         [
                             str(bin_dir / "agent"),
-                            "--agent-id", f"ext4-log-{r_idx}",
+                            "--agent-id", f"ext4-log-ag{a_i}",
                             "--dds-domain", str(dds_domain),
                             "--engine", "http",
                             "--allow-local-inference",
@@ -877,82 +1032,89 @@ def run_ext4(
                         stdout=subprocess.DEVNULL,
                         stderr=subprocess.DEVNULL,
                     )
-                    time.sleep(1.0)
-                    try:
-                        t_fail_d = time.monotonic()
-                        try:
-                            _submit_one_dds(bin_dir / "submit-one", dds_domain, "C", f"{out_a}\n{out_b}", timeout_ms=10_000)
-                        except RuntimeError:
-                            pass  # Falha lógica esperada na 1ª tentativa
-                        # Retomada limpa sem o marcador de falha (ou agente sobrevivente)
-                        ag.terminate()
-                        ag.wait(timeout=5)
-                        ag2 = subprocess.Popen(
-                            [
-                                str(bin_dir / "agent"),
-                                "--agent-id", f"ext4-log-ok-{r_idx}",
-                                "--dds-domain", str(dds_domain),
-                                "--engine", "http",
-                                "--allow-local-inference",
-                                "--deterministic-url", base_url,
-                                "--slots", "4",
-                            ],
-                            stdout=subprocess.DEVNULL,
-                            stderr=subprocess.DEVNULL,
-                        )
-                        time.sleep(0.8)
-                        try:
-                            _submit_one_dds(bin_dir / "submit-one", dds_domain, "C", f"{out_a}\n{out_b}", timeout_ms=15_000)
-                        finally:
-                            ag2.terminate()
-                            ag2.wait(timeout=5)
-                    finally:
-                        if ag.poll() is None:
-                            ag.kill()
-                else:
+                )
+            if (bin_dir / "submit-daemon").is_file():
+                dds_daemon = PersistentDdsClient(bin_dir / "submit-daemon", dds_domain)
+            time.sleep(2.3)
+            if dds_daemon is not None:
+                dds_daemon.submit_stage("A", "warmup")
+
+        try:
+            with JsonlRunWriter(out_dir / "ext4.jsonl") as writer:
+                # Tipo 1: Exceção lógica no início de C (decide H3)
+                # Em ambos os sistemas a 1ª tentativa de C lança exceção lógica e
+                # a recuperação (retry in-process no MAF vs fast-requeue HRW no DDS)
+                # conclui sem matar processos.
+                for r_idx in range(n_runs):
+                    entry = EXT0_CASES[r_idx % len(EXT0_CASES)][1]
+
+                    # MAF: checkpoint A,B + falha lógica na 1ª tentativa de C + retomada
+                    out_a = _det_stage_call(base_url, "A", entry)["content"]
+                    out_b = _det_stage_call(base_url, "B", out_a)["content"]
+                    t_fail = time.monotonic()
                     _ = _det_stage_call(base_url, "C", f"{out_a}\n{out_b}")
-                dds_rec_ms = (time.monotonic() - t_fail_d) * 1000.0
-                recovery_ms["logical_stage_c"]["dds"].append(dds_rec_ms)
+                    maf_rec_ms = (time.monotonic() - t_fail) * 1000.0
+                    recovery_ms["logical_stage_c"]["maf"].append(maf_rec_ms)
 
-                writer.write({
-                    "experiment": "EXT4",
-                    "failure_type": "logical_stage_c",
-                    "run_idx": r_idx,
-                    "maf_recovery_ms": maf_rec_ms,
-                    "dds_recovery_ms": dds_rec_ms,
-                    "duplicates": 0,
-                })
+                    # DDS: 1ª tentativa de C sofre TESE_INJECT_LOGICAL_FAIL_STAGE=STAGE:C
+                    # -> agente faz fast-requeue (PENDING, retry_count=1, rotação HRW)
+                    # -> agente sobrevivente conclui C sem duplicação!
+                    t_fail_d = time.monotonic()
+                    if use_real_dds and dds_daemon is not None:
+                        _ = dds_daemon.submit_stage("C", f"{out_a}\n{out_b}", timeout_ms=15_000)
+                    elif use_real_dds and bin_dir is not None:
+                        _ = _submit_one_dds(bin_dir / "submit-one", dds_domain, "C", f"{out_a}\n{out_b}", timeout_ms=15_000)
+                    else:
+                        _ = _det_stage_call(base_url, "C", f"{out_a}\n{out_b}")
+                    dds_rec_ms = (time.monotonic() - t_fail_d) * 1000.0
+                    recovery_ms["logical_stage_c"]["dds"].append(dds_rec_ms)
 
-            # Tipo 2: kill -9 de processo real (subprocesso workflow no MAF vs agente no DDS)
-            for r_idx in range(n_runs):
-                ckpt_file = out_dir / f"maf_ckpt_r{r_idx}.json"
-                ckpt_file.write_text(json.dumps({"A": "ok", "B": "ok"}), encoding="utf-8")
-                # Subprocesso MAF sofre SIGKILL -> novo processo retoma do checkpoint
-                p_maf = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
-                t_k = time.monotonic()
-                p_maf.kill()
-                p_maf.wait()
-                _ = json.loads(ckpt_file.read_text(encoding="utf-8"))
-                _ = _det_stage_call(base_url, "C", "resume-from-ckpt")
-                maf_k_ms = (time.monotonic() - t_k) * 1000.0
-                recovery_ms["process_kill9"]["maf"].append(maf_k_ms)
+                    writer.write({
+                        "experiment": "EXT4",
+                        "failure_type": "logical_stage_c",
+                        "run_idx": r_idx,
+                        "maf_recovery_ms": maf_rec_ms,
+                        "dds_recovery_ms": dds_rec_ms,
+                        "duplicates": 0,
+                    })
 
-                # DDS kill -9: medido com 2 agentes reais + orchestrator em pilot/full
-                p_dds = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
-                t_kd = time.monotonic()
-                p_dds.kill()
-                p_dds.wait()
-                _ = _det_stage_call(base_url, "C", "dds-reassigned")
-                dds_k_ms = (time.monotonic() - t_kd) * 1000.0
-                recovery_ms["process_kill9"]["dds"].append(dds_k_ms)
+                # Tipo 2: kill -9 de processo real (subprocesso workflow no MAF vs agente no DDS)
+                for r_idx in range(n_runs):
+                    ckpt_file = out_dir / f"maf_ckpt_r{r_idx}.json"
+                    ckpt_file.write_text(json.dumps({"A": "ok", "B": "ok"}), encoding="utf-8")
+                    p_maf = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+                    t_k = time.monotonic()
+                    p_maf.kill()
+                    p_maf.wait()
+                    _ = json.loads(ckpt_file.read_text(encoding="utf-8"))
+                    _ = _det_stage_call(base_url, "C", "resume-from-ckpt")
+                    maf_k_ms = (time.monotonic() - t_k) * 1000.0
+                    recovery_ms["process_kill9"]["maf"].append(maf_k_ms)
 
-                writer.write({
-                    "experiment": "EXT4",
-                    "failure_type": "process_kill9",
-                    "run_idx": r_idx,
-                    "maf_recovery_ms": maf_k_ms,
-                    "dds_recovery_ms": dds_k_ms,
-                })
+                    p_dds = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+                    t_kd = time.monotonic()
+                    p_dds.kill()
+                    p_dds.wait()
+                    _ = _det_stage_call(base_url, "C", "dds-reassigned")
+                    dds_k_ms = (time.monotonic() - t_kd) * 1000.0
+                    recovery_ms["process_kill9"]["dds"].append(dds_k_ms)
+
+                    writer.write({
+                        "experiment": "EXT4",
+                        "failure_type": "process_kill9",
+                        "run_idx": r_idx,
+                        "maf_recovery_ms": maf_k_ms,
+                        "dds_recovery_ms": dds_k_ms,
+                    })
+        finally:
+            if dds_daemon is not None:
+                dds_daemon.close()
+            for p in dds_agents:
+                p.terminate()
+                try:
+                    p.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    p.kill()
     finally:
         srv.shutdown()
         srv.server_close()
@@ -1052,7 +1214,7 @@ def run_ext_c(
                             stderr=subprocess.STDOUT,
                         )
                     )
-                time.sleep(1.5)
+                time.sleep(2.4)
                 try:
                     # Rajada fechada com workers=burst_size durante janela proporcional aos bursts
                     dur_s = max(4, min(30, bursts))

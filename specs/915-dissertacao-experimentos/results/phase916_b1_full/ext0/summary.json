@@ -1,0 +1,9 @@
+{
+  "experiment": "EXT0",
+  "mode": "full",
+  "comparisons": 45,
+  "byte_identical": 45,
+  "event_identical": 45,
+  "pass": true,
+  "mismatches": []
+}

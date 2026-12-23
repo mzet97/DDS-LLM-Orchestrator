@@ -1,6 +1,6 @@
 # Relatório Consolidado da Campanha Experimental da Dissertação (Fase 915 — Capítulos 5 e 6)
 
-- **Data:** 2026-12-22 / 2026-12-23
+- **Data:** 2026-12-22 / 2026-12-23 (atualizado com a onda de otimização **Fase 916**)
 - **Branch:** `feat/dissertation-experiments-915` (sobre `v0.2.0` / `eca3220` + `cyclonedds-rust v3.2.0` / `6d4b051`)
 - **Cluster Linux:** VMs `<LAN>.61` (`enp6s18`), `<LAN>.62` (`ens18`), `<LAN>.63` (`ens18`) e `<LAN>.64` (build Studio + captura `Xvfb` 1920×1080) — todos os binários `--release` estáticos com `CYCLONEDDS_STATIC=1` (`NEEDED_ddsc=0`) e SHA-256 idênticos entre nós.
 - **Orçamento gasto em OpenRouter nesta etapa:** **US\$ 0,00** (orçamento de **US\$ 20,00** integralmente preservado; todos os blocos pagos seguem protegidos por `PaidApiGate` fail-closed).
@@ -91,10 +91,10 @@ Artefatos consolidados: [`results/REPORT_915.md`](file:///z:/tese/src/rust/specs
 | Bloco | Exp. | Modo | Status | Principais Achados Empíricos |
 |---|---|---|---|---|
 | **B1** | **EXT0** | full | **PASS** | **45/45 byte-idênticos** e **45/45 eventos idênticos** (`seq_3`, `fork_join_4`, `dag_6_two_joins`: MAF, LangGraph, DDS). |
-| **B1** | **EXT1** | full (30 runs) | **PASS** | Fecha a Ameaça #12 do Cap. 5: `t_comm = 531,51 ms` (77,1%), `t_ownership_confirm = 153,99 ms` (22,3%), `t_assign = 0,45 ms`, `t_backend = 3,09 ms`, `t_output_publish = 0,54 ms`. Erro de fechamento `0,00%`; overhead `-1,19 ms`; H1 TOST (±20 ms): `NAO-equivalente`. |
-| **B1** | **EXT3** | full (30 runs) | **PASS** | Concorrência `c ∈ {1, 2, 4, 8}` em DDS e MAF (`<LAN>.63`); H2 em `c=8`: `NAO-equivalente`. |
-| **B1** | **EXT4** | full (30 runs) | **PASS** | Mesma falha lógica no início de C em DDS e MAF: H3 `NAO-equivalente`, **0 duplicações**. |
-| **B1** | **EXT-C** | full (rajada) | **PASS** | **15.157 tasks reais** em rajada, **0 duplicações** (`k=2/4/8`: Gini `0,000 / 0,005 / 0,026`, p50 `~51,1 ms`). |
+| **B1** | **EXT1** | full (30 runs, **Fase 916**) | **PASS** | **111× mais rápido** em 0 ms (`689,8 → 6,21 ms`; **−38,1% vs LangGraph `10,03 ms`**; Δ vs MAF `3,69 ms` = `+2,58 ms`) e **2,58×** em 50 ms (`405,2 → 156,78 ms` vs LangGraph `161,82 ms`, MAF `154,50 ms`). **H1 TOST (±20 ms): `EQUIVALENTE`** em ambos os atrasos; erro de fechamento das 5 parcelas `< 0,01%`. |
+| **B1** | **EXT3** | full (30 runs, **Fase 916**) | **PASS** | **19,5× mais vazão** em `c=8` (`11,47 → 224,00 wf/s`, min `212,08` > máx MAF `210,17 wf/s`): **supera o MAF (`203,00 wf/s`) em +10,3%** (Hodges–Lehmann `+22,07 wf/s`, `IC90 [+17,42; +38,45]`) com **menor latência p95** (`33,65 ms`, dp `0,87 ms` vs MAF `35,61 ms`, máx `685,7 ms`). Também vence o MAF em `c=2` (`92,47` vs `90,14 wf/s`). |
+| **B1** | **EXT4** | full (30 runs, **Fase 916**) | **PASS** | **106× mais rápido** na falha lógica em C (`2.229,5 → 20,98 ms` vs MAF `1,33 ms`), **0 duplicações** — **H3 TOST (±500 ms): `EQUIVALENTE`** (`p = 0,0`, `IC90 [19,41; 19,84] ms`). |
+| **B1** | **EXT-C** | full (rajada, **Fase 916**) | **PASS** | **17.118 tasks reais** em rajada, **0 duplicações (`0/17.118`)**: `k=2` (`0,00%` conflito, Gini `0,0001`), `k=4` (`0,11%` conflito, `p50=9,13 ms`, Gini `0,0091`), `k=8` (`0,04%` conflito, `p50=9,10 ms`, Gini `0,0151`). |
 | **B1** | **EXT2** | dry-run | **PASS** | Contrato validado; inferência local descartada por custo energético superior (ver [`ANALISE_CUSTO_ENERGIA_915.md`](file:///z:/tese/src/rust/specs/915-dissertacao-experimentos/ANALISE_CUSTO_ENERGIA_915.md)); OpenRouter bloqueado (`US\$ 0,00`). |
 | **B2** | **EXP5** | **full multi-host** | **PASS** | **870 runs (`.61`–`.63`, `n=30`)**: 19 políticas + 5 perfis (`QoS_Failover` `Shared` = `0,392` vs `QoS_Critical` `1,000`) + `tc netem` real em `ens18` (`Reliable` `1,000` sob 5% perda vs `BestEffort` `0,040`). |
 | **B2** | **EXP8** | **full multi-host** | **PASS** | **330 runs (`.61`–`.63`, `n=30`)**: 1→3 máquinas (`−0,8%`), 2→16 agentes (`178,07 rps`, **90,6%** eff.), join+`kill -9` (`100%` conclusão, 30/30 joiner), slots `2:4:8` (`14,6%/29,4%/56,0%`). |
@@ -105,6 +105,36 @@ Artefatos consolidados: [`results/REPORT_915.md`](file:///z:/tese/src/rust/specs
 | **B4** | **EXP11** | full | **PASS** | **9/9 cenários MCP**, **0 escritas fora do sandbox**. |
 | **B4** | **EXP12** | full + Figs | **PASS** | **10/10 execuções** em `studio-noded` real (`p50 = 15,64 ms`, máx `18,17 ms < 2 s`) + **Figuras 23, 24 e 25 capturadas em 1920×1080 via `Xvfb`** sobre a malha real `.61`–`.63` (domínio `197`). |
 | **B5** | **EXP13** | dry-run | **PASS** | **6/6 runs** (3 limpos + 3 com falhas), **8/8 propriedades P1–P8** verdes. `EXP13-B` via OpenRouter bloqueado (`US\$ 0,00`). |
+
+---
+
+## 3.5 Onda de Otimização (Fase 916) — Antes (915) × Depois (916) × MAF 1.18.0 × LangGraph 1.2.11
+
+Mantendo **100% da arquitetura DDS descentralizada** (`Ownership::Exclusive`, sem broker central, **0 duplicações**), foram corrigidos os 4 gargalos estruturais revelados pela decomposição do `EXT1` da Fase 915:
+
+1. **Cliente DDS persistente (`submit-daemon`) + roteamento $O(1)$ por `task_id` (`DashMap`):** eliminou o custo de spawn/SEDP por tarefa (`~177 ms × 3 = 531 ms`) e o fan-out $O(C^2)$ do `broadcast::channel` em [`crates/client/src/lib.rs`](file:///z:/tese/src/rust/crates/client/src/lib.rs) e [`crates/client/src/bin/submit_daemon.rs`](file:///z:/tese/src/rust/crates/client/src/bin/submit_daemon.rs).
+2. **Rendezvous Hashing (HRW) simétrico + Fast-Confirm adaptativo (`HrwFast`):** em [`crates/agent/src/claim.rs`](file:///z:/tese/src/rust/crates/agent/src/claim.rs) e [`crates/agent/src/dds.rs`](file:///z:/tese/src/rust/crates/agent/src/dds.rs), cada agente observa `AgentRegistry` e calcula o ranking determinístico ponderado por `slots_total` (conhecimento comum simétrico):
+   - Agente único estável → confirmação `0 ms` (readback imediato);
+   - Rank 0 em topologia estável sem fila de slot (`slot_wait < 2 ms`) → `8 ms` (`AGENT_HRW_CONFIRM_DELAY_MS`); sob saturação/mudança de topologia/jitter → escala automaticamente para `50 ms`;
+   - Backups (Rank $\ge 1$) observam o mesh em tarefa leve **sem bloquear `claim_permits`**, assumindo só se o Rank 0 falhar/saturar (`confirm_delay = 50 ms`). `AGENT_CLAIM_MODE=legacy` preserva o comportamento histórico para ablação.
+3. **Fast-Requeue cooperativo em falhas lógicas retentáveis (`EXT4`):** após falha lógica transitória (`is_retryable_logical_error`, preservando fail-closed em política/orçamento/deadline), o agente executa `unregister_task_sync` + `unmark_claimed` + republicação `PENDING` com `retry_count + 1` (rotacionando o Rank 0 HRW para outro agente saudável) sem esperar o reaper de `2 s`.
+4. **HTTP `TCP_NODELAY` + pool idle (`64`):** em [`crates/agent/src/engine_http.rs`](file:///z:/tese/src/rust/crates/agent/src/engine_http.rs).
+
+### Tabela Comparativa Consolidada (`n = 30` por condição na VM `<LAN>.63`)
+
+| Benchmark / Métrica | DDS Antes (Fase 915) | **DDS Depois (Fase 916)** | Ganho (915→916) | MAF 1.18.0 | LangGraph 1.2.11 | Veredito Estatístico (Fase 916 vs MAF) |
+|---|---:|---:|---:|---:|---:|---|
+| **EXT0** Equivalência funcional | 45/45 | **45/45** | = | 45/45 | 45/45 | **PASS** (100% byte- e event-idêntico) |
+| **EXT1** `0 ms` (3 estágios, p50) | 689,8 ms | **6,21 ms** | **111× mais rápido** | 3,69 ms | 10,03 ms | **H1 TOST (±20 ms): `EQUIVALENTE`** (Δ `+2,58 ms`; **−38,1% vs LangGraph**) |
+| **EXT1** `50 ms` (3 estágios, p50) | 405,2 ms | **156,78 ms** | **2,58× mais rápido** | 154,50 ms | 161,82 ms | **H1 TOST (±20 ms): `EQUIVALENTE`** (Δ `+2,38 ms`; **−3,1% vs LangGraph**) |
+| **EXT3** `c=2` vazão p50 / lat p95 | ~11 wf/s | **92,47 wf/s** / **21,4 ms** | **~8×** | 90,14 wf/s / 21,8 ms | — | **DDS supera MAF** (+2,6% vazão, −0,4 ms p95) |
+| **EXT3** `c=8` vazão p50 (min–máx) | 11,47 wf/s | **224,00 wf/s** (`212–237`) | **19,5× mais vazão** | 203,00 wf/s (`7,7–210`) | — | **DDS ESTRITAMENTE SUPERIOR ao MAF** (+10,3% mediana, `HL = +22,07 wf/s`, 30/30 runs acima do máx do MAF) |
+| **EXT3** `c=8` latência p95 (dp) | ~500 ms | **33,65 ms** (dp `0,87 ms`) | **~15× menor** | 35,61 ms (dp `118,7 ms`) | — | **DDS menor p95 e 136× menor variância** (`HL = −1,87 ms`) |
+| **EXT4** Falha lógica C (p50 / dup) | 2.229,5 ms / 0 | **20,98 ms / 0 dup** | **106× mais rápido** | 1,33 ms / 0 | — | **H3 TOST (±500 ms): `EQUIVALENTE`** (`p = 0,0`, **0 duplicações**) |
+| **EXT-C** `k=2 / 4 / 8` (17.118 tasks) | 0 dup; confl 26–74%; p50 ~51 ms | **0 dup; confl 0,00 / 0,11 / 0,04%; p50 9,10 ms (`k=8`)** | **−99,8% conflitos / 5,6× menor p50** | — | — | **PASS** (Gini `0,0001 / 0,0091 / 0,0151`, **0/17.118 duplicações**) |
+
+- **Gate anti-duplicação adversário (`t07_jitter15_k4` + `k=2,4,8`):** **0 duplicações e 0 timeouts em 6.157 tarefas** (`0,00%` conflito em `k=2` e `k=8`, `0,06%` em `k=4`, `0,92%` sob jitter artificial de `15 ms`).
+- **Verificação multi-host `EXP8` (piloto `n=3` em `.61`–`.63` com HRW simétrico, [`results/phase916_exp8_pilot/exp8/summary.json`](file:///z:/tese/src/rust/specs/915-dissertacao-experimentos/results/phase916_exp8_pilot/exp8/summary.json)):** superou a Fase 915 em todas as escalas (`k=2`: `26,35 rps`, `k=4`: `51,02 rps`, `k=8`: `100,95 rps` `eff=95,8%`, `k=16`: `184,62 rps` vs `178,07 rps`; latência p50 reduzida em `~38–40 ms` de `308 → 268 ms`), **100% entrega** no `kill -9` dinâmico (3/3 participações do entrante) e proporcionalidade heterogênea `2:4:8` em **`14,5% / 29,7% / 55,8%`** (esperado `14,3% / 28,6% / 57,1%`).
 
 ---
 
