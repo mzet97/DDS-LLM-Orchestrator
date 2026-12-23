@@ -80,9 +80,13 @@ pub(super) fn show_counters(
     });
     ui.add_space(theme::SPACE_MD);
 
-    // ── Mesh colunar (design: 4 grupos lado a lado, cards clicáveis) ──
-    mesh_section_header(ui);
-    draw_mesh(ui, dds, discovery);
+    // ── Grafo interativo dos nós (padrão) ou Mesh colunar ──
+    mesh_section_header(ui, dds);
+    if dds.graph_mode {
+        draw_graph(ui, dds, discovery);
+    } else {
+        draw_mesh(ui, dds, discovery);
+    }
     selected_subscriber_card(ui, dds, discovery);
     ui.add_space(theme::SPACE_MD);
 

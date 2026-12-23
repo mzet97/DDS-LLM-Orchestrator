@@ -30,6 +30,43 @@ pub(super) fn selected_subscriber_card(
             }
         });
         let now = now_unix_ns();
+        if key == "bus" {
+            kit::mono_cell(
+                ui,
+                &format!("BARRAMENTO DDS · DOMÍNIO {} (CYCLONEDDS 3.2.0)", dds.domain),
+            );
+            ui.label(format!(
+                "19 tópicos canônicos · {} nós Studio · {} agentes · {} servidores · {} tasks na janela",
+                discovery.nodes.len(),
+                discovery.agents.len(),
+                discovery.servers.len(),
+                dds.snapshot.tasks.len()
+            ));
+            ui.label(
+                egui::RichText::new(
+                    "semântica at-least-once · HRW Fast-Confirm · Ownership::Exclusive · QoS definido pelo chamador",
+                )
+                .small()
+                .weak(),
+            );
+            return;
+        }
+        if let Some(client_id) = key.strip_prefix("client:") {
+            let count = dds
+                .snapshot
+                .tasks
+                .iter()
+                .filter(|t| t.client_id == client_id)
+                .count();
+            kit::mono_cell(ui, &format!("CLIENTE DDS · {client_id}"));
+            ui.label(format!("{count} tarefa(s) publicada(s) na janela atual"));
+            ui.label(
+                egui::RichText::new("publica: Tasks · assina: TaskOutput")
+                    .small()
+                    .weak(),
+            );
+            return;
+        }
         if key == "station" {
             kit::mono_cell(ui, "ESTAÇÃO LOCAL · STUDIO GUI (OBSERVADOR)");
             ui.label(format!(

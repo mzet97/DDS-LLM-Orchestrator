@@ -64,8 +64,8 @@ pub(super) fn task_status_color(status: i32) -> egui::Color32 {
 
 // ── Mesh ─────────────────────────────────────────────────────────────────
 
-/// Cabeçalho da seção do mesh (design: título + pill de modo + legenda).
-pub(super) fn mesh_section_header(ui: &mut egui::Ui) {
+/// Cabeçalho da seção do mesh/grafo (título + seletor Grafo/Colunas + legenda).
+pub(super) fn mesh_section_header(ui: &mut egui::Ui, dds: &mut DdsState) {
     ui.horizontal(|ui| {
         ui.label(
             egui::RichText::new("TOPOLOGIA DE BARRAMENTO DDS EM TEMPO REAL")
@@ -74,6 +74,25 @@ pub(super) fn mesh_section_header(ui: &mut egui::Ui) {
                 .strong()
                 .color(theme::ON_SURFACE),
         );
+        if kit::pill_chip(
+            ui,
+            dds.graph_mode,
+            "Grafo dos Nós",
+            theme::PRIMARY_FIXED_DIM,
+        )
+        .clicked()
+        {
+            dds.graph_mode = true;
+        }
+        if kit::pill_chip(ui, !dds.graph_mode, "Colunas", theme::PRIMARY_FIXED_DIM).clicked() {
+            dds.graph_mode = false;
+        }
+        if dds.graph_mode
+            && !dds.graph_offsets.is_empty()
+            && ui.small_button("Resetar layout").clicked()
+        {
+            dds.graph_offsets.clear();
+        }
         kit::badge(ui, "MODO OBSERVADOR RTPS", theme::OUTLINE);
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             legend_item(ui, "Descoberta SPDP", theme::AUTH);

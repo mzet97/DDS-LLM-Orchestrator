@@ -86,8 +86,15 @@ pub struct DdsState {
     pub tools_selected: Option<String>,
     /// Tarefa selecionada na aba TAREFAS DDS (foca o log de TaskOutput).
     pub task_selected: Option<String>,
-    /// Nó/agente selecionado no mesh (card "ASSINANTE SELECIONADO").
+    /// Nó/agente selecionado no mesh/grafo (card "ASSINANTE SELECIONADO").
     pub mesh_selected: Option<String>,
+    /// Modo de visualização da 3.11: `true` = Grafo interativo dos nós,
+    /// `false` = Mesh colunar clássico.
+    pub graph_mode: bool,
+    /// Deslocamentos manuais (px) dos nós arrastados pelo usuário no grafo.
+    pub graph_offsets: HashMap<String, [f32; 2]>,
+    /// Chave do nó atualmente sendo arrastado no grafo.
+    pub graph_dragging: Option<String>,
     pub(crate) receiver: Option<mpsc::Receiver<ObserveMsg>>,
 }
 
@@ -113,6 +120,9 @@ impl DdsState {
             tools_selected: None,
             task_selected: None,
             mesh_selected: None,
+            graph_mode: true,
+            graph_offsets: HashMap::new(),
+            graph_dragging: None,
             receiver: None,
         }
     }
