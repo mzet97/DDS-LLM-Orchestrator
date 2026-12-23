@@ -1,0 +1,25 @@
+{
+  "ready_for_confirmatory": true,
+  "paired_ids": 100,
+  "incomplete_count": 0,
+  "kappas": {
+    "expected_mode": 1.0,
+    "expected_topology": 1.0,
+    "expected_qos_profile": 0.9782,
+    "requires_tools": 1.0,
+    "should_reject_or_clarify": 1.0
+  },
+  "min_kappa": 0.9782,
+  "disagreement_count": 1,
+  "disagreements": [
+    {
+      "prompt_id": "exp6-082",
+      "diffs": {
+        "expected_qos_profile": {
+          "eval1": "Failover",
+          "eval2": "Critical"
+        }
+      }
+    }
+  ]
+}

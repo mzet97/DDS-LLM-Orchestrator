@@ -3455,7 +3455,21 @@
       "ambiguous_or_reject": 10
     },
     "part_a_valid_refs": 100,
-    "part_b_status": "gated_awaiting_dual_annotation_and_paid_approval"
+    "part_b_status": "completed_live_500_calls",
+    "part_b_live": {
+      "model": "openai/gpt-6-luna",
+      "calls_total": 500,
+      "calls_errors": 0,
+      "kappa_ai_fields": 1.0,
+      "kappa_qos_post_consensus": 0.9782,
+      "schema_valid_rate": 1.0,
+      "dag_acyclic_rate": 0.998,
+      "exact_5of5_prompts": 82,
+      "mean_agreement_ratio": 0.942,
+      "semantic_fidelity_all_5": 0.912,
+      "qos_caller_directive_preservation": 1.0,
+      "cost_micro_usd_total": 70329
+    }
   },
   "EXP7": {
     "experiment": "EXP7",

@@ -1,6 +1,6 @@
 # Relatório Consolidado — Campanha Experimental da Dissertação (Fase 915)
 
-- **Gerado em (UTC):** 2026-12-23T12:23:46.313593+00:00
+- **Gerado em (UTC):** 2026-12-23T14:41:53.049062+00:00
 - **Diretório fonte:** `z:\tese\src\rust\specs\915-dissertacao-experimentos\results`
 - **Experimentos presentes:** EXP10, EXP11, EXP12, EXP13, EXP5, EXP6, EXP7, EXP8, EXP9, EXT-C, EXT0, EXT1, EXT2, EXT3, EXT4
 
@@ -13,7 +13,7 @@
 | EXP12 | full | PASS | 10/10 execs; SLA<2s=True |
 | EXP13 | full_live_openrouter | PASS | P1–P8: 6/6 runs |
 | EXP5 | full | PASS | step1=19 pols; step2=5 perfis |
-| EXP6 | full | PASS | A=100/100; B=gated_awaiting_dual_annotation_and_paid_approval |
+| EXP6 | full | PASS | A=100/100; B=completed_live_500_calls |
 | EXP7 | full | PASS | 9/9 cenários |
 | EXP8 | full | PASS | escalas=['2', '4', '8', '16'] agentes |
 | EXP9 | full | PASS | 12/12 cenários; indevidas=0 |

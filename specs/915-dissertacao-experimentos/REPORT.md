@@ -3,7 +3,7 @@
 - **Data:** 2026-12-22 / 2026-12-23 (atualizado com **Fase 916** + **Fase 917 — Rodada 1 em nuvem via OpenRouter**)
 - **Branch:** `feat/cloud-experiments-917` (sobre `main` `bc50e28`, após merge do PR #17 com Fases 915 + 916 e 9/9 CI verde)
 - **Cluster Linux:** VMs `<LAN>.61` (`enp6s18`), `<LAN>.62` (`ens18`), `<LAN>.63` (`ens18`) e `<LAN>.64` (build Studio + captura `Xvfb` 1920×1080) — todos os binários `--release` estáticos com `CYCLONEDDS_STATIC=1` (`NEEDED_ddsc=0`) e SHA-256 idênticos entre nós.
-- **Orçamento gasto em OpenRouter (Rodada 1 autorizada pelo autor):** **US\$ 0,1026** nas 3 rodadas finais consolidadas (**US\$ 0,1782** de delta total real na conta OpenRouter incluindo calibração de `max_tokens` — **0,89% do teto de US\$ 20,00**; saldo preservado > US\$ 19,82). `EXP6-B` permanece bloqueado aguardando o 2º avaliador humano ($\kappa \ge 0,75$).
+- **Orçamento gasto em OpenRouter (Campanha completa em nuvem — 4 blocos: `EXP10-B`, `EXP13-B`, `EXT2`, `EXP6-B`):** **US\$ 0,1729** nas 4 rodadas finais consolidadas (**US\$ 0,2466 / ~R\$ 1,36** de delta total real na conta OpenRouter incluindo calibração — **1,23% do teto de US\$ 20,00**; saldo preservado > US\$ 19,75). **Todos os 15/15 experimentos dos Blocos 1–5 estão 100% concluídos.**
 - **Análise energética e financeira (Nuvem vs. Servidor Local):** [`ANALISE_CUSTO_ENERGIA_915.md`](file:///z:/tese/src/rust/specs/915-dissertacao-experimentos/ANALISE_CUSTO_ENERGIA_915.md)
 
 ---
@@ -98,7 +98,7 @@ Artefatos consolidados: [`results/REPORT_915.md`](file:///z:/tese/src/rust/specs
 | **B1** | **EXT2** | **full live OpenRouter (`n=30`)** | **PASS** | **672 chamadas reais** (`deepseek/deepseek-v4.1-flash-1017`, custo **US\$ 0,0993**, `672/672` custos conhecidos, `0` reservas abertas): `no_tools` **DDS `T_extra = 4,34 ms` (`0,107%`)** vs MAF `19,81 ms` (`0,457%`) e LangGraph `25,34 ms` (`0,577%`) — **H1 TOST (±20 ms) `EQUIVALENTE` vs MAF (`Δ = −15,20 ms`)** e `T_total` p50 `4.171 ms` vs MAF `4.432 ms` (**H1 ±10% `EQUIVALENTE`**); `with_mcp_fs` **DDS `T_extra = 4,90 ms` (`0,111%`)** vs MAF `17,02 ms` e LangGraph `18,21 ms` (**H1 `EQUIVALENTE`**, `writes_outside_sandbox = 0`). |
 | **B2** | **EXP5** | **full multi-host** | **PASS** | **870 runs (`.61`–`.63`, `n=30`)**: 19 políticas + 5 perfis (`QoS_Failover` `Shared` = `0,392` vs `QoS_Critical` `1,000`) + `tc netem` real em `ens18` (`Reliable` `1,000` sob 5% perda vs `BestEffort` `0,040`). |
 | **B2** | **EXP8** | **full multi-host** | **PASS** | **330 runs (`.61`–`.63`, `n=30`)**: 1→3 máquinas (`−0,8%`), 2→16 agentes (`178,07 rps`, **90,6%** eff.), join+`kill -9` (`100%` conclusão, 30/30 joiner), slots `2:4:8` (`14,6%/29,4%/56,0%`). |
-| **B3** | **EXP6** | full (A) | **PASS** | Parte A: **100/100 prompts** validados. Parte B bloqueada aguardando **2º avaliador humano** ($\kappa \ge 0,75$, sem IA) + aprovação financeira. |
+| **B3** | **EXP6** | **full (A + B live OpenRouter)** | **PASS** | Parte A: **100/100 prompts** validados; dupla anotação humana ($\kappa = 1{,}0000$ nos 4 campos de decisão da IA; $\kappa = 0{,}9782$ pós-consenso Opção B em `qos_profile`, diretiva sempre definida pelo chamador). **Parte B live (`openai/gpt-6-luna`, `100 × 5 = 500` chamadas, `0` erros, US\$ 0,0703):** validade sintática JSON Schema **`100,0%` (`500/500`)**, aciclicidade DAG **`99,8%` (`499/500`)**, consistência intra-prompt `5/5` = **`82/100`** (`94,2%` média), preservação da diretiva de QoS do chamador **`100,0%`**, fidelidade semântica `5/5` campos = **`91,2%` (`456/500`)**. |
 | **B3** | **EXP7** | full | **PASS** | **9/9 cenários** (reidratação SQLite + `plan_hash`, outbox failpoint, cenário residual Cap. 5 + limitação cross-host documentada). |
 | **B4** | **EXP9** | full | **PASS** | **12/12 cenários**, **0 permissões indevidas**; `PolicyUpdate` real (`p50 = 331,73 ms`); PKI OpenSSL DDS Security validada (autenticado OK; intruso bloqueado). |
 | **B4** | **EXP10** | **full (A + B live OpenRouter)** | **PASS** | Parte A: **12/12 cenários** loopback + Ledger (`256/256`, `760,5 rps`). **Parte B live:** **30/30 chamadas reais** via `policy-engine` + `llm-gateway` + `agent --engine dds-gateway` + `submit-daemon` (`p50 = 1.540,8 ms`, `30/30` respostas exatas, `30/30` reservas reconciliadas, custo **US\$ 0,00035**, `403/no_snapshot` e `402/budget_exceeded` fail-closed validados ao vivo). |
@@ -158,6 +158,15 @@ Executada na VM `<LAN>.63` após o merge do PR #17 (`bc50e28`), com todos os ser
 
 > *Nota metodológica:* nos braços Python (Direct/MAF/LangGraph), `T_extra` engloba o overhead de orquestração e a reserva/reconciliação síncrona no `Ledger` SQLite fora da janela da chamada HTTP (`~14–25 ms`); no braço DDS-Rust, a conciliação no `Ledger` roda compilada em Rust (`llm-gateway`, SQLite WAL) em paralelo à inferência, resultando em `T_extra = 4,34–4,90 ms` (`0,11%` do tempo total em nuvem).
 
+- **`EXP6-B` live (`100 prompts × 5 repetições = 500 chamadas` em `openai/gpt-6-luna`)** ([`results/phase917_cloud/exp6_b/summary.json`](file:///z:/tese/src/rust/specs/915-dissertacao-experimentos/results/phase917_cloud/exp6_b/summary.json), [`datasets/exp6_kappa_report.json`](file:///z:/tese/src/rust/specs/915-dissertacao-experimentos/datasets/exp6_kappa_report.json)):
+  - **Regra arquitetural (orientação do orientador):** o perfil de QoS (`qos_profile`) é **sempre definido pelo chamador** (`directives.qos_profile`), nunca inferido pela IA; o `luna-planner` apenas decide os 4 atributos estruturais (`mode`, `topology`, `requires_tools`, `should_reject_or_clarify`) e preserva fielmente a diretiva de QoS recebida.
+  - **Concordância humana inter-anotador (`100/100` pareados):** **$\kappa = 1{,}0000$** nos 4 campos de decisão da IA (`expected_mode`, `expected_topology`, `requires_tools`, `should_reject_or_clarify`); em `expected_qos_profile`, $\kappa_{\text{pré}} = 0{,}7326$ (quando `directives` estava oculto) e **$\kappa_{\text{pós}} = 0{,}9782$** após consenso humano (Opção B, preservando a divergência legítima de `exp6-082`).
+  - **Resultados medidos (`500/500` chamadas, `0` erros, `p50 = 2.391 ms`, `292.130` in / `82.242` out, custo `70.329 µUSD` = US\$ 0,0703, `500/500` custos conhecidos, `0` reservas abertas):**
+    - Validade sintática JSON Schema `plan-proposal.v2` (`strict: true`): **`100,0%` (`500/500`, IC95 `[99,26%; 100,0%]`)**.
+    - Aciclicidade e integridade de DAG: **`99,8%` (`499/500`)** — o único caso rejeitado (`exp6-090`, rep 0) apresentou divergência de 1 acento entre nó (`inferencia_primaria_com_timeout`) e aresta (`inferência_primaria_com_timeout`), demonstrando empiricamente a necessidade da validação determinística do compilador Rust (`04_dag_validation`) mesmo sob JSON Schema estrito.
+    - Consistência intra-prompt (5 repetições): **`82/100`** prompts com assinatura estrutural idêntica em 5/5 repetições (`94,2%` de concordância média).
+    - Fidelidade semântica global vs. gabarito humano: `qos_profile` (preservação da diretiva do chamador) **`100,0%` (`500/500`)**, `requires_tools` **`97,8%`**, `should_reject_or_clarify` **`94,2%`**, `mode` **`94,0%`**, `topology` **`92,6%`**, exatidão simultânea nos 5 campos **`91,2%` (`456/500`)** (destaque: `dag_with_tools = 100,0%` em 100/100 chamadas; `ambiguous_or_reject = 96,0%`; `fork_join_parallel = 90,0%`; `direct_simple = 88,0%`; `sequential_chain = 87,0%`; `policy_constrained = 86,0%`).
+
 ---
 
 ## 4. Figuras do Studio Capturadas em Alta Resolução (1920×1080, `Xvfb`, Malha Real `.61`–`.63`)
@@ -170,7 +179,8 @@ Todas as 3 figuras foram capturadas automaticamente sobre 3 instâncias reais de
 
 ---
 
-## 5. Pendência Única Restante (Dependente de Avaliação Humana)
+## 5. Status Final da Campanha Experimental da Dissertação
 
-1. **Segunda avaliação humana do `EXP6` (obrigatório $\kappa \ge 0,75$, sem IA) + `EXP6-B` (~US\$ 0,28):**
-   - Preencher independentemente [`datasets/exp6_annotation_eval2.jsonl`](file:///z:/tese/src/rust/specs/915-dissertacao-experimentos/datasets/exp6_annotation_eval2.jsonl) e executar [`datasets/exp6_kappa.py`](file:///z:/tese/src/rust/specs/915-dissertacao-experimentos/datasets/exp6_kappa.py) antes de liberar `EXP6-B` (estimado em **US\$ 0,28 / R\$ 1,53**; restam **US\$ 19,82** do teto de US\$ 20,00 após o gasto total real de **US\$ 0,178** na Rodada 1).
+- **15/15 experimentos concluídos (Blocos 0–5, locais/multi-host + 4 blocos completos em nuvem via OpenRouter + Figuras 23–25 do Studio em 1920×1080).**
+- **Gasto total real na conta OpenRouter:** **US\$ 0,2466 (~R\$ 1,36)** — **1,23%** do orçamento máximo de US\$ 20,00 (com saldo restante > US\$ 19,75).
+- **Nenhuma pendência experimental restante.** Apenas revisão final e merge do PR #18 (`feat/cloud-experiments-917` → `main`).
