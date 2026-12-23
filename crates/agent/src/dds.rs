@@ -299,6 +299,7 @@ pub struct AgentDds {
     /// topologia (guarda conservadora de 2 s em entrada/saída de agentes).
     live_peers: Arc<DashMap<String, (Instant, u32, u32)>>,
     last_topology_change: Arc<std::sync::Mutex<Instant>>,
+    registry_echo_seen: std::sync::atomic::AtomicBool,
 }
 
 /// Resultado de um desligamento ([`AgentDds::run_until`]).
@@ -582,6 +583,7 @@ impl AgentDds {
             claims_lost_total: std::sync::atomic::AtomicU64::new(0),
             live_peers,
             last_topology_change: Arc::new(std::sync::Mutex::new(Instant::now())),
+            registry_echo_seen: std::sync::atomic::AtomicBool::new(false),
         })
     }
 
@@ -897,12 +899,18 @@ impl AgentDds {
 
         // Fase 916 (HRW): observa `AgentRegistry` para conhecer os pares vivos
         // no domínio sem polling (atualiza `live_peers` e detecta mudanças de
-        // topologia para elevar temporariamente a janela de confirmação).
+        // topologia para elevar temporariamente a janela de confirmação) e
+        // garante anúncio próprio mesmo quando `run_until` é chamado como
+        // biblioteca sem `spawn_heartbeat`.
         if claim_mode() == claim::ClaimMode::HrwFast {
             let this = Arc::clone(&self);
             background.spawn(async move {
                 let mut agents = Box::pin(this.dataspace.stream_agent_states());
                 while let Some(st) = agents.next().await {
+                    if st.agent_id == this.agent.config.agent_id {
+                        this.registry_echo_seen
+                            .store(true, std::sync::atomic::Ordering::Relaxed);
+                    }
                     let is_new = !this.live_peers.contains_key(&st.agent_id);
                     this.live_peers.insert(
                         st.agent_id.clone(),
@@ -911,6 +919,25 @@ impl AgentDds {
                     if is_new && st.agent_id != this.agent.config.agent_id {
                         this.record_topology_change();
                     }
+                }
+            });
+            let ds_announce = Arc::clone(&self.dataspace);
+            let status_announce = self.agent.status();
+            background.spawn(async move {
+                let _ = ds_announce
+                    .write_agent_state(status_announce.to_dds())
+                    .await;
+                tokio::time::sleep(Duration::from_millis(250)).await;
+                let _ = ds_announce
+                    .write_agent_state(status_announce.to_dds())
+                    .await;
+                let mut interval = tokio::time::interval(Duration::from_secs(4));
+                interval.tick().await;
+                loop {
+                    interval.tick().await;
+                    let _ = ds_announce
+                        .write_agent_state(status_announce.to_dds())
+                        .await;
                 }
             });
         }
@@ -1361,14 +1388,27 @@ impl AgentDds {
                             &peers,
                         );
                         let stable = self.topology_stable_for(Duration::from_secs(2));
-                        if eligible_count <= 1 && stable && jitter_max == 0 {
-                            // Agente único estável no domínio: readback imediato (sem sleep cego).
+                        let echo_ok = self
+                            .registry_echo_seen
+                            .load(std::sync::atomic::Ordering::Relaxed);
+                        if eligible_count <= 1
+                            && stable
+                            && echo_ok
+                            && jitter_max == 0
+                            && self.claims_lost_total() == 0
+                        {
+                            // Agente único estável com eco confirmado no AgentRegistry:
+                            // readback imediato (sem sleep cego).
                             Duration::ZERO
                         } else if rank == 0 {
                             // Dono preferencial HRW: janela curta em topologia estável sem fila de
                             // slot, ou conservadora (50 ms) se houve espera de slot (`>= 2 ms`),
-                            // mudança de topologia recente ou jitter adversário.
-                            if stable && jitter_max == 0 && slot_wait < Duration::from_millis(2) {
+                            // eco ainda pendente, mudança de topologia recente ou jitter adversário.
+                            if stable
+                                && echo_ok
+                                && jitter_max == 0
+                                && slot_wait < Duration::from_millis(2)
+                            {
                                 hrw_confirm_delay()
                             } else {
                                 confirm_delay()
