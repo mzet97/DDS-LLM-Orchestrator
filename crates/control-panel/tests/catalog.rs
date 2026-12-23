@@ -35,6 +35,13 @@ fn catalog_contains_rust_core_services() {
         !catalog.contains_key("llama_server"),
         "llama_server foi descontinuado na arquitetura cloud-native"
     );
+    for (name, svc) in &catalog {
+        assert_eq!(
+            svc.cwd,
+            cfg().rust_workspace_root(),
+            "servico {name} deve usar rust_workspace_root()"
+        );
+    }
     let det = catalog.get("det_responder").expect("det_responder");
     assert!(
         det.command.iter().any(|a| a == "--domain"),

@@ -6,9 +6,9 @@ use std::process::{Command, Stdio};
 pub fn detect_exe() -> Option<String> {
     let mut candidates: Vec<String> = Vec::new();
     let names: &[&str] = if cfg!(windows) {
-        &["llm-gateway.exe", "orchestrator.exe", "llama-server.exe"]
+        &["llama-server.exe"]
     } else {
-        &["llm-gateway", "orchestrator", "llama-server"]
+        &["llama-server"]
     };
     #[cfg(unix)]
     {
