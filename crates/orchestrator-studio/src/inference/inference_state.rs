@@ -48,7 +48,7 @@ impl InferenceState {
         let server_url = std::env::var("STUDIO_INFER_URL")
             .ok()
             .filter(|v| !v.trim().is_empty())
-            .unwrap_or_else(|| String::from("http://127.0.0.1:8080"));
+            .unwrap_or_else(|| String::from("http://127.0.0.1:8081"));
         Self {
             server_url,
             model: String::new(),

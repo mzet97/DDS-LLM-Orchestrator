@@ -104,8 +104,9 @@ Start-Process -FilePath (Join-Path $binDir "control-panel.exe") `
 Start-Sleep -Seconds 2
 
 $env:STUDIO_DDS_DOMAIN = "$Domain"
-$env:STUDIO_INFER_URL = "http://127.0.0.1:8080"
+$env:STUDIO_INFER_URL = "http://127.0.0.1:8081"
 $env:STUDIO_ORCH_URL = "http://127.0.0.1:8080"
+$env:STUDIO_DISPATCH_URL = "http://127.0.0.1:8080"
 $env:STUDIO_CATALOG_PATH = Join-Path $RustRoot "config\models.openrouter.toml"
 Start-Process -FilePath (Join-Path $binDir "studio.exe")
 

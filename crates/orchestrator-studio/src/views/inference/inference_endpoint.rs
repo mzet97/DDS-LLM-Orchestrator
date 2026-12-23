@@ -29,7 +29,7 @@ pub(super) fn show_endpoint(
                         ui.add(
                             egui::TextEdit::singleline(&mut infer.server_url)
                                 .desired_width(ui.available_width() - 170.0)
-                                .hint_text("http://127.0.0.1:8080"),
+                                .hint_text("http://127.0.0.1:8081"),
                         );
                         if ui.button("Verificar /v1/models").clicked() {
                             infer.refresh_models();

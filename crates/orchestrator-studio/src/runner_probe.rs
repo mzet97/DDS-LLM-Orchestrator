@@ -44,11 +44,52 @@ pub(crate) fn is_executable(path: &str) -> bool {
     }
 }
 
-/// Acelerador via DRI (Linux) ou `nvidia-smi` (Windows/Linux):
+/// Acelerador via DRI (Linux) ou `nvidia-smi` (Windows/Linux) em cache não-bloqueante:
 /// `(rótulo, vram_usada_B?, vram_total_B?)`.
-/// `None` = sem GPU detectada (CPU).
+///
+/// Nunca bloqueia a thread da GUI (REQ/T-820-19): devolve o último snapshot
+/// em cache imediatamente e atualiza em background no máximo a cada 5 s com
+/// timeout rígido de 3 s no subprocesso `nvidia-smi`.
 #[must_use]
 pub fn probe_gpu() -> (Option<String>, Option<(u64, u64)>) {
+    use std::sync::{Mutex, OnceLock};
+    use std::time::{Duration, Instant};
+
+    type GpuSample = (Option<String>, Option<(u64, u64)>);
+    struct GpuCache {
+        value: GpuSample,
+        last_done: Option<Instant>,
+        in_flight: bool,
+    }
+
+    static CACHE: OnceLock<Mutex<GpuCache>> = OnceLock::new();
+    let mutex = CACHE.get_or_init(|| {
+        Mutex::new(GpuCache {
+            value: (None, None),
+            last_done: None,
+            in_flight: false,
+        })
+    });
+
+    let mut guard = mutex.lock().unwrap_or_else(|p| p.into_inner());
+    let due = guard
+        .last_done
+        .is_none_or(|at| at.elapsed() >= Duration::from_secs(5));
+    if !guard.in_flight && due {
+        guard.in_flight = true;
+        std::thread::spawn(move || {
+            let sample = probe_gpu_blocking();
+            if let Ok(mut g) = mutex.lock() {
+                g.value = sample;
+                g.last_done = Some(Instant::now());
+                g.in_flight = false;
+            }
+        });
+    }
+    guard.value.clone()
+}
+
+fn probe_gpu_blocking() -> (Option<String>, Option<(u64, u64)>) {
     #[cfg(target_os = "linux")]
     if let Ok(drm) = std::fs::read_dir("/sys/class/drm") {
         let mut label = None;
@@ -89,26 +130,49 @@ pub fn probe_gpu() -> (Option<String>, Option<(u64, u64)>) {
             return (label, vram);
         }
     }
-    // Fallback cross-platform (Windows e Linux NVIDIA): `nvidia-smi`.
-    if let Ok(output) = Command::new("nvidia-smi")
+    // Fallback cross-platform (Windows e Linux NVIDIA): `nvidia-smi` com timeout rígido de 3 s.
+    let mut child = match Command::new("nvidia-smi")
         .args([
             "--query-gpu=name,memory.used,memory.total",
             "--format=csv,noheader,nounits",
         ])
-        .output()
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
     {
-        if output.status.success() {
-            let text = String::from_utf8_lossy(&output.stdout);
-            if let Some(first) = text.lines().next() {
-                let parts: Vec<&str> = first.split(',').map(str::trim).collect();
-                if parts.len() >= 3 {
-                    let name = parts[0].to_string();
-                    let used = parts[1].parse::<u64>().ok().map(|mb| mb * 1_000_000);
-                    let total = parts[2].parse::<u64>().ok().map(|mb| mb * 1_000_000);
-                    let vram = used.zip(total);
-                    return (Some(name), vram);
-                }
+        Ok(child) => child,
+        Err(_) => return (None, None),
+    };
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    let exited_ok = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status.success(),
+            Ok(None) if std::time::Instant::now() < deadline => {
+                std::thread::sleep(std::time::Duration::from_millis(50));
             }
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return (None, None);
+            }
+        }
+    };
+    if !exited_ok {
+        return (None, None);
+    }
+    let mut text = String::new();
+    if let Some(stdout) = child.stdout.take() {
+        let _ = BufReader::new(stdout).read_to_string(&mut text);
+    }
+    if let Some(first) = text.lines().next() {
+        let parts: Vec<&str> = first.split(',').map(str::trim).collect();
+        if parts.len() >= 3 {
+            let name = parts[0].to_string();
+            let used = parts[1].parse::<u64>().ok().map(|mb| mb * 1_000_000);
+            let total = parts[2].parse::<u64>().ok().map(|mb| mb * 1_000_000);
+            let vram = used.zip(total);
+            return (Some(name), vram);
         }
     }
     (None, None)

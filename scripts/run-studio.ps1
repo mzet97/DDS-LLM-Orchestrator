@@ -10,7 +10,7 @@ param(
     [switch]$WithDds,
     [switch]$Release,
     [int]$Domain = 170,
-    [string]$InferUrl = "http://127.0.0.1:8080",
+    [string]$InferUrl = "http://127.0.0.1:8081",
     [string]$OrchUrl = "http://127.0.0.1:8080"
 )
 
