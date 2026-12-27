@@ -2172,7 +2172,12 @@ impl AgentDds {
     /// `Tasks` (10 s — `qos::profiles::tasks`) + margem de 2 s, contada da
     /// CONFIRMAÇÃO DO CLAIM.
     const TERMINAL_REPUBLISH_WINDOW: Duration = Duration::from_secs(12);
-    const TERMINAL_REPUBLISH_INTERVAL: Duration = Duration::from_secs(2);
+    /// Intervalo de verificação da roda de republicação O-4b (Fase 919 A2 M7:
+    /// 3 s + tick-guarda em `republish_deadline - 500 ms`, preservando múltiplas
+    /// retentativas pós-expiração do lease enquanto evita reescritas `DONE`
+    /// redundantes em regime sustentado de alta vazão).
+    const TERMINAL_REPUBLISH_INTERVAL: Duration = Duration::from_secs(3);
+    const TERMINAL_REPUBLISH_GUARD_MARGIN: Duration = Duration::from_millis(500);
 
     /// O-4b (ver `specs/905-otimizacao/o4b/`): numa task herdada de um agente
     /// morto, o terminal pode perder a arbitragem de Exclusive Ownership para
@@ -2250,8 +2255,11 @@ impl AgentDds {
             let republish_deadline = job.claimed_at + Self::TERMINAL_REPUBLISH_WINDOW;
             let dispose_deadline = job.dispose_after.map(|d| now + d);
             let first_event = if job.ensure_terminal {
-                let first_tick = now + Self::TERMINAL_REPUBLISH_INTERVAL;
-                if first_tick < republish_deadline {
+                let guard_tick = republish_deadline
+                    .checked_sub(Self::TERMINAL_REPUBLISH_GUARD_MARGIN)
+                    .unwrap_or(republish_deadline);
+                let first_tick = (now + Self::TERMINAL_REPUBLISH_INTERVAL).min(guard_tick);
+                if first_tick > now && first_tick < republish_deadline {
                     Some((first_tick, WHEEL_EV_REPUBLISH))
                 } else {
                     dispose_deadline.map(|d| (d, WHEEL_EV_DISPOSE))
@@ -2378,8 +2386,12 @@ impl AgentDds {
                                         Republish::Skip => {
                                             metrics.decisions_skip.fetch_add(1, Ordering::Relaxed);
                                             entry.skipped += 1;
-                                            let next_tick = now + Self::TERMINAL_REPUBLISH_INTERVAL;
-                                            if next_tick < entry.republish_deadline {
+                                            let guard_tick = entry
+                                                .republish_deadline
+                                                .checked_sub(Self::TERMINAL_REPUBLISH_GUARD_MARGIN)
+                                                .unwrap_or(entry.republish_deadline);
+                                            let next_tick = (now + Self::TERMINAL_REPUBLISH_INTERVAL).min(guard_tick);
+                                            if next_tick > now + Duration::from_millis(50) && next_tick < entry.republish_deadline {
                                                 schedule.push(Reverse((next_tick, id, WHEEL_EV_REPUBLISH)));
                                             } else {
                                                 finish_republish_phase(id, &mut entries, &mut schedule, &metrics);
@@ -2394,8 +2406,12 @@ impl AgentDds {
                                             if let Err(e) = dataspace.write_task(task_clone).await {
                                                 tracing::warn!(task_id, error = %e, "republish do terminal falhou");
                                             }
-                                            let next_tick = Instant::now() + Self::TERMINAL_REPUBLISH_INTERVAL;
-                                            if next_tick < repub_deadline {
+                                            let now_after = Instant::now();
+                                            let guard_tick = repub_deadline
+                                                .checked_sub(Self::TERMINAL_REPUBLISH_GUARD_MARGIN)
+                                                .unwrap_or(repub_deadline);
+                                            let next_tick = (now_after + Self::TERMINAL_REPUBLISH_INTERVAL).min(guard_tick);
+                                            if next_tick > now_after + Duration::from_millis(50) && next_tick < repub_deadline {
                                                 schedule.push(Reverse((next_tick, id, WHEEL_EV_REPUBLISH)));
                                             } else {
                                                 finish_republish_phase(id, &mut entries, &mut schedule, &metrics);
