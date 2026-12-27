@@ -48,13 +48,21 @@ impl ToolHandler for AppendHandler {
     }
 
     fn handle<'a>(&'a self, arguments_json: &'a str) -> ToolFuture<'a> {
+        let path = self.0.clone();
+        let line = arguments_json.to_owned();
         Box::pin(async move {
-            let mut output = std::fs::OpenOptions::new()
-                .create(true)
-                .append(true)
-                .open(&self.0)?;
-            writeln!(output, "{arguments_json}")?;
-            output.sync_all()?;
+            tokio::task::spawn_blocking(move || -> std::io::Result<()> {
+                let mut output = std::fs::OpenOptions::new()
+                    .create(true)
+                    .append(true)
+                    .open(&path)?;
+                // Uma única syscall write() sob O_APPEND evita intercalação entre threads spawn_blocking.
+                output.write_all(format!("{line}\n").as_bytes())?;
+                output.sync_all()?;
+                Ok(())
+            })
+            .await
+            .map_err(|e| std::io::Error::other(e.to_string()))??;
             Ok("appended".to_owned())
         })
     }
