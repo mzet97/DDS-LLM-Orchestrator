@@ -859,3 +859,90 @@ async fn ordem_invertida_final_antes_do_chunk_do_meio_que_falha() {
     );
     pool.drain_and_shutdown();
 }
+
+/// Fase 919 A2 (Caminho D): `DisposeOutputs` bem-sucedido é contabilizado em
+/// `dispose_submitted`, `dispose_accepted`, `dispose_processed` e `dispose_keys_total`.
+#[tokio::test]
+async fn dispose_outputs_counters_track_success() {
+    let write_fn: dds_dataspace::writer_pool::WriteFn = Arc::new(|_req: &WriteRequest| Ok(()));
+    let pool = WriterPool::new(1, 8, write_fn).expect("spawn do pool");
+
+    pool.submit(WriteRequest::DisposeOutputs("t-1".into(), vec![0, 1, 2]))
+        .expect("dispose 1");
+    pool.submit(WriteRequest::DisposeOutputs("t-2".into(), vec![0]))
+        .expect("dispose 2");
+
+    // Espera processamento antes de drenar
+    let stats_pre = {
+        let mut s = pool.stats();
+        for _ in 0..100 {
+            if s.dispose_processed == 2 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+            s = pool.stats();
+        }
+        s
+    };
+    assert_eq!(stats_pre.dispose_submitted, 2);
+    assert_eq!(stats_pre.dispose_accepted, 2);
+    assert_eq!(stats_pre.dispose_rejected, 0);
+    assert_eq!(stats_pre.dispose_processed, 2);
+    assert_eq!(stats_pre.dispose_keys_total, 4);
+    assert_eq!(stats_pre.dispose_failed, 0);
+    pool.drain_and_shutdown();
+}
+
+/// Fase 919 A2 (Caminho D): erro nativo em `DisposeOutputs` não é engolido —
+/// incrementa `dispose_failed` e `failed`.
+#[tokio::test]
+async fn dispose_outputs_counters_detect_native_error() {
+    let write_fn: dds_dataspace::writer_pool::WriteFn = Arc::new(|req: &WriteRequest| match req {
+        WriteRequest::DisposeOutputs(..) => Err(DataSpaceError::WriteFailed("erro nativo".into())),
+        _ => Ok(()),
+    });
+    let pool = WriterPool::new(1, 8, write_fn).expect("spawn do pool");
+    pool.submit(WriteRequest::DisposeOutputs("t-err".into(), vec![0, 1]))
+        .expect("enfileirado");
+
+    let mut s = pool.stats();
+    for _ in 0..100 {
+        if s.dispose_failed == 1 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+        s = pool.stats();
+    }
+    assert_eq!(s.dispose_submitted, 1);
+    assert_eq!(s.dispose_accepted, 1);
+    assert_eq!(s.dispose_processed, 0);
+    assert_eq!(s.dispose_failed, 1);
+    assert_eq!(s.failed, 1);
+    pool.drain_and_shutdown();
+}
+
+/// Fase 919 A2 (Caminho D): rejeição de `DisposeOutputs` por fila cheia é
+/// contada em `dispose_rejected` e `failed`.
+#[tokio::test]
+async fn dispose_outputs_counters_detect_queue_full_rejection() {
+    let slow: dds_dataspace::writer_pool::WriteFn = Arc::new(|_req: &WriteRequest| {
+        std::thread::sleep(Duration::from_millis(40));
+        Ok(())
+    });
+    let pool = WriterPool::new(1, 2, slow).expect("spawn do pool");
+    let mut rejected = 0u64;
+    for i in 0..12 {
+        if pool
+            .submit(WriteRequest::DisposeOutputs(format!("t-{i}"), vec![0]))
+            .is_err()
+        {
+            rejected += 1;
+        }
+    }
+    assert!(rejected > 0, "fila de capacidade 2 deveria rejeitar");
+    let s = pool.stats();
+    assert_eq!(s.dispose_submitted, 12);
+    assert_eq!(s.dispose_rejected, rejected);
+    assert_eq!(s.dispose_accepted + s.dispose_rejected, 12);
+    pool.drain_and_shutdown();
+}

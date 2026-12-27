@@ -1300,6 +1300,12 @@ impl AgentDds {
                         wheel_stop = rep.decisions_stop,
                         wheel_dispose_ok = rep.dispose_submitted,
                         wheel_dispose_rej = rep.dispose_rejected,
+                        pool_dispose_sub = pool.dispose_submitted,
+                        pool_dispose_acc = pool.dispose_accepted,
+                        pool_dispose_rej = pool.dispose_rejected,
+                        pool_dispose_proc = pool.dispose_processed,
+                        pool_dispose_keys = pool.dispose_keys_total,
+                        pool_dispose_fail = pool.dispose_failed,
                         "agent_stats"
                     );
                 }
