@@ -411,7 +411,7 @@ pub mod dds_impl {
             let runtime = tokio::runtime::Handle::try_current()
                 .map_err(|_| ClientError::RuntimeUnavailable)?;
             let dataspace = Arc::new(
-                DataSpace::new(config.dds_domain, DataSpace::STRENGTH_CLIENT)
+                DataSpace::new_without_mesh_readers(config.dds_domain, DataSpace::STRENGTH_CLIENT)
                     .map_err(|e| ClientError::DdsError(e.to_string()))?,
             );
             // `broadcast::channel(0)` entra em pânico: mínimo efetivo 1.

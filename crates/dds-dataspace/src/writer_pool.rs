@@ -722,10 +722,10 @@ pub fn make_write_fn(
                         seq_num,
                         ..TaskOutput::default()
                     };
-                    let handle = outputs_writer.lookup_instance(&key);
-                    if handle != 0 {
-                        let _ = outputs_writer.dispose_instance_handle(handle);
-                        let _ = outputs_writer.unregister_instance_handle(handle);
+                    if outputs_writer.lookup_instance(&key) != 0 {
+                        // O(1) por chave (`autodispose=true` envia DISPOSE|UNREGISTER
+                        // sem invocar `ddsi_tkmap_find_by_id` O(N)).
+                        let _ = outputs_writer.unregister_instance(&key);
                     }
                 }
                 Ok(())

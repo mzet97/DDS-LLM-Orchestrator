@@ -141,6 +141,22 @@ pub mod profiles {
         b.build()
     }
 
+    /// Reader dedicado de arbitragem de ownership (`read_task_mesh` -> `last_of`):
+    /// mesmas políticas RxO de `tasks(None)`, mas `History::KeepLast(1)` (History
+    /// não é RxO em DDS), evitando reter até 50 amostras CDR por instância no RHC.
+    pub fn tasks_mesh_reader() -> DdsResult<Qos> {
+        let mut b = QosBuilder::new()
+            .reliability(Reliability::Reliable, TEN_S)
+            .durability(Durability::TransientLocal)
+            .history(History::KeepLast(1))
+            .ownership(Ownership::Exclusive)
+            .liveliness(Liveliness::Automatic, TEN_S)
+            .latency_budget(LATENCY_50MS)
+            .transport_priority(8);
+        b = maybe_apply_override(b, "tasks")?;
+        b.build()
+    }
+
     /// `Tasks` com QoS configurável por perfil (para campanha experimental).
     /// Aplica políticas estruturais do perfil + strength do papel.
     ///
@@ -396,6 +412,17 @@ pub mod profiles {
     /// consumer lento depende do histórico retido).
     pub fn tool_call() -> DdsResult<Qos> {
         tool_call_with_strength(None)
+    }
+
+    /// Reader dedicado de leitura pontual (`read_tool_call_mesh` -> `last_of`):
+    /// mesmas políticas RxO de `tool_call()`, com `History::KeepLast(1)`.
+    pub fn tool_call_mesh_reader() -> DdsResult<Qos> {
+        QosBuilder::new()
+            .reliability(Reliability::Reliable, TEN_S)
+            .durability(Durability::TransientLocal)
+            .history(History::KeepLast(1))
+            .ownership(Ownership::Exclusive)
+            .build()
     }
 
     /// `ToolCall.Request` com strength por papel (T-890-06, espelho do

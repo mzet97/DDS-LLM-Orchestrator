@@ -889,10 +889,16 @@ impl AgentDds {
         {
             let ds = Arc::clone(&self.dataspace);
             background.spawn(async move {
-                let mut interval = tokio::time::interval(Duration::from_secs(15));
+                let mut interval = tokio::time::interval(Duration::from_secs(2));
+                interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+                let mut ticks: u64 = 0;
                 loop {
                     interval.tick().await;
-                    ds.caches().evict_terminal_tasks(Duration::from_secs(30));
+                    let _ = ds.purge_not_alive_mesh_instances();
+                    ticks = ticks.wrapping_add(1);
+                    if ticks.is_multiple_of(7) {
+                        ds.caches().evict_terminal_tasks(Duration::from_secs(30));
+                    }
                 }
             });
         }

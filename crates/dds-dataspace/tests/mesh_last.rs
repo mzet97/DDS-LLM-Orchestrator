@@ -138,3 +138,51 @@ async fn mesh_read_returns_the_current_state_as_many_times_as_asked() {
         .expect("a segunda versão, de novo");
     assert_eq!((task.status, task.retry_count), (4, 1));
 }
+
+#[test]
+fn not_alive_mask_matches_cyclonedds_sys_constants() {
+    let expected = cyclonedds_rust_sys::DDS_ANY_SAMPLE_STATE
+        | cyclonedds_rust_sys::DDS_ANY_VIEW_STATE
+        | cyclonedds_rust_sys::DDS_NOT_ALIVE_DISPOSED_INSTANCE_STATE
+        | cyclonedds_rust_sys::DDS_NOT_ALIVE_NO_WRITERS_INSTANCE_STATE;
+    assert_eq!(dds_dataspace::NOT_ALIVE_INSTANCE_MASK, expected);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn purge_not_alive_frees_disposed_but_preserves_alive() {
+    let ds = DataSpace::new(DOMAIN, DataSpace::STRENGTH_ORCHESTRATOR).expect("DataSpace sobe");
+    settle().await;
+    ds.write_task_sync(&make_task("mesh-alive", 1, 0))
+        .expect("write alive");
+    ds.write_task_sync(&make_task("mesh-dead", 3, 0))
+        .expect("write dead");
+
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while ds.read_task_mesh("mesh-dead").unwrap().is_none()
+        || ds.read_task_mesh("mesh-alive").unwrap().is_none()
+    {
+        assert!(Instant::now() < deadline, "amostras nao chegaram ao mesh");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+
+    ds.dispose_task_sync("mesh-dead").expect("dispose dead");
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut purged_total = 0usize;
+    while purged_total == 0 && Instant::now() < deadline {
+        let (t_purged, _) = ds.purge_not_alive_mesh_instances();
+        purged_total += t_purged;
+        if purged_total == 0 {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }
+    assert!(purged_total >= 1, "instancia morta deve ser purgada");
+    assert!(
+        ds.read_task_mesh("mesh-dead").unwrap().is_none(),
+        "instancia morta purgada nao deve permanecer no tasks_reader"
+    );
+    let alive = ds
+        .read_task_mesh("mesh-alive")
+        .unwrap()
+        .expect("instancia ALIVE jamais pode ser removida pelo purge NOT_ALIVE");
+    assert_eq!(alive.status, 1);
+}
