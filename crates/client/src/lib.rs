@@ -354,7 +354,7 @@ pub mod dds_impl {
         /// alta concorrência (cada amostra só vai para o waiter daquela task).
         task_waiters: TaskWaiters,
         output_waiters: OutputWaiters,
-        pump_handles: [JoinHandle<()>; 2],
+        pump_handles: [JoinHandle<()>; 3],
         /// Amostras que os pumps publicaram e algum consumidor não alcançou
         /// ler (canal cheio) — `(Tasks, TaskOutput)`; ver [`Self::events_lagged`].
         tasks_lagged: Arc<AtomicU64>,
@@ -482,6 +482,18 @@ pub mod dds_impl {
                 }
             });
 
+            let ds_sweep = Arc::clone(&dataspace);
+            let sweeper = runtime.spawn(async move {
+                let mut interval = tokio::time::interval(Duration::from_secs(10));
+                interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+                loop {
+                    interval.tick().await;
+                    ds_sweep
+                        .caches()
+                        .evict_terminal_tasks(Duration::from_secs(30));
+                }
+            });
+
             Ok(Self {
                 config,
                 dataspace,
@@ -489,7 +501,7 @@ pub mod dds_impl {
                 outputs_rx,
                 task_waiters,
                 output_waiters,
-                pump_handles: [tasks_pump, outputs_pump],
+                pump_handles: [tasks_pump, outputs_pump, sweeper],
                 tasks_lagged,
                 outputs_lagged,
                 tasks_pumped,
@@ -529,8 +541,10 @@ pub mod dds_impl {
             let task_id = task.task_id.clone();
             let start = Instant::now();
             let cap = self.config.event_channel_capacity.max(1);
-            let (st_tx, mut status_rx) = mpsc::channel(cap);
-            let (out_tx, mut outputs_rx) = mpsc::channel(cap);
+            let st_cap = cap.min(64);
+            let out_cap = if task.stream { cap } else { cap.min(64) };
+            let (st_tx, mut status_rx) = mpsc::channel(st_cap);
+            let (out_tx, mut outputs_rx) = mpsc::channel(out_cap);
             // Registra waiters ANTES de publicar no DDS (evita perder resposta rápida).
             self.task_waiters.insert(task_id.clone(), st_tx);
             self.output_waiters.insert(task_id.clone(), out_tx);

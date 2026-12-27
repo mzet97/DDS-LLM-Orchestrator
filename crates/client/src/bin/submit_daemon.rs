@@ -14,10 +14,10 @@
 use client::dds_impl::DdsClientDds;
 use client::{ClientConfig, DdsClient};
 use serde::Deserialize;
-use std::io::Write;
+use std::io::{BufWriter, Write};
 use std::sync::Arc;
 use tokio::io::{AsyncBufReadExt, BufReader};
-use tokio::sync::Mutex;
+use tokio::sync::mpsc;
 
 #[derive(Debug, Deserialize)]
 struct SubmitReq {
@@ -72,83 +72,118 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     let helper = Arc::new(DdsClient::new(config.clone()));
     let dds_client = Arc::new(DdsClientDds::new(config)?);
-    let stdout = Arc::new(Mutex::new(std::io::stdout()));
 
-    {
-        let mut out = stdout.lock().await;
-        writeln!(
-            out,
-            "{}",
-            serde_json::json!({"ready": true, "domain": domain})
-        )?;
-        out.flush()?;
-    }
+    // Canal dedicado para escrita em stdout numa thread bloqueante própria:
+    // evita `tokio::sync::Mutex<Stdout>` + `flush()` bloqueando worker threads.
+    let (out_tx, mut out_rx) = mpsc::channel::<String>(4096);
+    let writer_thread = std::thread::Builder::new()
+        .name("submit-daemon-stdout".into())
+        .spawn(move || {
+            let stdout = std::io::stdout();
+            let mut writer = BufWriter::with_capacity(64 * 1024, stdout.lock());
+            while let Some(mut line) = out_rx.blocking_recv() {
+                if !line.ends_with('\n') {
+                    line.push('\n');
+                }
+                if writer.write_all(line.as_bytes()).is_err() {
+                    break;
+                }
+                // Drena respostas prontas em rajada antes de um único flush.
+                while let Ok(mut more) = out_rx.try_recv() {
+                    if !more.ends_with('\n') {
+                        more.push('\n');
+                    }
+                    if writer.write_all(more.as_bytes()).is_err() {
+                        return;
+                    }
+                }
+                if writer.flush().is_err() {
+                    break;
+                }
+            }
+            let _ = writer.flush();
+        })?;
+
+    let ready_line = serde_json::json!({"ready": true, "domain": domain}).to_string();
+    let _ = out_tx.send(ready_line).await;
 
     let stdin = BufReader::new(tokio::io::stdin());
     let mut lines = stdin.lines();
     let mut handles = tokio::task::JoinSet::new();
 
-    while let Some(line) = lines.next_line().await? {
-        let trimmed = line.trim();
-        if trimmed.is_empty() {
-            continue;
-        }
-        let req: SubmitReq = match serde_json::from_str(trimmed) {
-            Ok(r) => r,
-            Err(e) => {
-                let mut out = stdout.lock().await;
-                writeln!(
-                    out,
-                    "{}",
-                    serde_json::json!({"req_id": "", "success": false, "error": format!("json invalido: {e}")})
-                )?;
-                out.flush()?;
-                continue;
+    loop {
+        tokio::select! {
+            // Reap contínuo de tasks concluídas: sem isto o `JoinSet` retinha
+            // todas as 50k+ entradas concluídas na RAM até o EOF de stdin.
+            Some(_) = handles.join_next(), if !handles.is_empty() => {
+                while handles.try_join_next().is_some() {}
             }
-        };
+            next = lines.next_line() => {
+                let Some(line) = next? else {
+                    break;
+                };
+                while handles.try_join_next().is_some() {}
+                let trimmed = line.trim();
+                if trimmed.is_empty() {
+                    continue;
+                }
+                let req: SubmitReq = match serde_json::from_str(trimmed) {
+                    Ok(r) => r,
+                    Err(e) => {
+                        let msg = serde_json::json!({
+                            "req_id": "",
+                            "success": false,
+                            "error": format!("json invalido: {e}")
+                        }).to_string();
+                        let _ = out_tx.send(msg).await;
+                        continue;
+                    }
+                };
 
-        let dds = Arc::clone(&dds_client);
-        let hlp = Arc::clone(&helper);
-        let out_lock = Arc::clone(&stdout);
-        handles.spawn(async move {
-            let messages_json = req.messages.to_string();
-            let mut task = hlp.create_task(&req.model, &messages_json, 5, req.stream);
-            task.temperature = req.temperature.unwrap_or(0.0);
-            task.max_tokens = req.max_tokens.unwrap_or(128);
-            if !req.target_agent.is_empty() {
-                task.target_agent = req.target_agent;
+                let dds = Arc::clone(&dds_client);
+                let hlp = Arc::clone(&helper);
+                let tx = out_tx.clone();
+                handles.spawn(async move {
+                    let messages_json = req.messages.to_string();
+                    let mut task = hlp.create_task(&req.model, &messages_json, 5, req.stream);
+                    task.temperature = req.temperature.unwrap_or(0.0);
+                    task.max_tokens = req.max_tokens.unwrap_or(128);
+                    if !req.target_agent.is_empty() {
+                        task.target_agent = req.target_agent;
+                    }
+                    if let Some(t_ms) = req.timeout_ms {
+                        let now_ns = std::time::SystemTime::now()
+                            .duration_since(std::time::UNIX_EPOCH)
+                            .unwrap_or_default()
+                            .as_nanos() as u64;
+                        task.deadline_ns = now_ns.saturating_add(t_ms.saturating_mul(1_000_000));
+                    }
+                    let payload = match dds.submit(task).await {
+                        Ok(r) => serde_json::json!({
+                            "req_id": req.req_id,
+                            "task_id": r.task_id,
+                            "content": r.content,
+                            "success": r.success,
+                            "latency_ms": r.latency_ms,
+                            "ttfc_ms": r.ttfc_ms,
+                            "tokens_prompt": r.tokens_prompt,
+                            "tokens_completion": r.tokens_completion,
+                            "output_bytes_peak": dds.output_bytes_peak(),
+                        }),
+                        Err(e) => serde_json::json!({
+                            "req_id": req.req_id,
+                            "success": false,
+                            "error": e.to_string(),
+                        }),
+                    };
+                    let _ = tx.send(payload.to_string()).await;
+                });
             }
-            if let Some(t_ms) = req.timeout_ms {
-                let now_ns = std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .unwrap_or_default()
-                    .as_nanos() as u64;
-                task.deadline_ns = now_ns.saturating_add(t_ms.saturating_mul(1_000_000));
-            }
-            let payload = match dds.submit(task).await {
-                Ok(r) => serde_json::json!({
-                    "req_id": req.req_id,
-                    "task_id": r.task_id,
-                    "content": r.content,
-                    "success": r.success,
-                    "latency_ms": r.latency_ms,
-                    "ttfc_ms": r.ttfc_ms,
-                    "tokens_prompt": r.tokens_prompt,
-                    "tokens_completion": r.tokens_completion,
-                    "output_bytes_peak": dds.output_bytes_peak(),
-                }),
-                Err(e) => serde_json::json!({
-                    "req_id": req.req_id,
-                    "success": false,
-                    "error": e.to_string(),
-                }),
-            };
-            let mut out = out_lock.lock().await;
-            let _ = writeln!(out, "{payload}");
-            let _ = out.flush();
-        });
+        }
     }
 
     while handles.join_next().await.is_some() {}
+    drop(out_tx);
+    let _ = writer_thread.join();
     Ok(())
 }
