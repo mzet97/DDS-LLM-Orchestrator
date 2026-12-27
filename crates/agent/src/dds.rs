@@ -1077,6 +1077,7 @@ impl AgentDds {
                     ticks = ticks.wrapping_add(1);
                     if ticks.is_multiple_of(7) {
                         ds.caches().evict_terminal_tasks(Duration::from_secs(30));
+                        dds_dataspace::trim_allocator_memory();
                     }
                 }
             });

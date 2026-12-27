@@ -72,6 +72,21 @@ const SECURITY_SNAPSHOT_FUTURE_SKEW_NS: u64 = 5_000_000_000;
 #[cfg(feature = "dds")]
 pub const NOT_ALIVE_INSTANCE_MASK: u32 = (1 | 2) | (4 | 8) | 32 | 64;
 
+/// Devolve páginas livres fragmentadas das arenas glibc ao SO (`malloc_trim(0)`)
+/// em Linux GNU; no-op em outras plataformas. Chamado apenas em sweepers de
+/// fundo periódicos (fora do hot path).
+pub fn trim_allocator_memory() {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    {
+        extern "C" {
+            fn malloc_trim(pad: usize) -> i32;
+        }
+        // SAFETY: `malloc_trim(0)` é thread-safe na glibc e apenas libera
+        // páginas livres já devolvidas via `free()`.
+        let _ = unsafe { malloc_trim(0) };
+    }
+}
+
 #[cfg(feature = "dds")]
 pub struct DataSpace {
     // Ordem de drop: filhos (writers/readers) antes dos pais (topics/pub/sub/participant).
@@ -234,7 +249,7 @@ fn build_tasks_writer_pool(
         } else {
             ownership_strength
         };
-        let q_slot = qos::profiles::tasks(Some(strength)).map_err(err)?;
+        let q_slot = qos::profiles::tasks_writer(Some(strength)).map_err(err)?;
         let w = DataWriter::with_qos(publisher, tasks_topic, Some(&q_slot)).map_err(err)?;
         writers.push(w);
     }
@@ -561,13 +576,16 @@ impl DataSpace {
         let tasks_writer_client = DataWriter::with_qos(
             &publisher,
             &tasks_topic,
-            Some(&qos::profiles::tasks(Some(DataSpace::STRENGTH_CLIENT)).map_err(err)?),
+            Some(&qos::profiles::tasks_writer(Some(DataSpace::STRENGTH_CLIENT)).map_err(err)?),
         )
         .map_err(err)?;
         let agents_writer =
             DataWriter::with_qos(&publisher, &agents_topic, Some(&q_agents)).map_err(err)?;
+        let q_outputs_writer =
+            qos::profiles::task_output_writer(Some(ownership_strength)).map_err(err)?;
         let outputs_writer =
-            DataWriter::with_qos(&publisher, &outputs_topic, Some(&q_outputs)).map_err(err)?;
+            DataWriter::with_qos(&publisher, &outputs_topic, Some(&q_outputs_writer))
+                .map_err(err)?;
         let system_metrics_writer =
             DataWriter::with_qos(&publisher, &system_metrics_topic, Some(&q_system_metrics))
                 .map_err(err)?;

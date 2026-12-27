@@ -491,6 +491,7 @@ pub mod dds_impl {
                     ds_sweep
                         .caches()
                         .evict_terminal_tasks(Duration::from_secs(30));
+                    dds_dataspace::trim_allocator_memory();
                 }
             });
 

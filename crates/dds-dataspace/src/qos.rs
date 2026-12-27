@@ -157,6 +157,36 @@ pub mod profiles {
         b.build()
     }
 
+    /// `Tasks` para DataWriters (`tasks_writers` e `tasks_writer_client` — Fase 919 A2 M8):
+    /// mesmas políticas RxO de `tasks(strength)`, mas `History::KeepAll` com
+    /// `DurabilityService(KeepLast(1))`.
+    ///
+    /// Motivo (provado via dump ao vivo + fonte CycloneDDS `ddsi_endpoint.c:941` e
+    /// `ddsi_hbcontrol.c:231`): em writers `KEEP_LAST`, o CycloneDDS fixa
+    /// `whc_low = whc_high = INT32_MAX` (2 GiB), suprimindo pedidos de `ACKNACK`
+    /// (`HEARTBEAT FINAL=0`) sempre que o intervalo entre escritas fica abaixo de
+    /// 80 ms (>12,5 msg/s). Isso retém 100% dos buffers CDR (4 KiB) e nós WHC sem
+    /// ack (~280 MiB/min) até o tráfego pausar >=100 ms. Com `KeepAll` +
+    /// `DurabilityService(KeepLast(1))`, o CycloneDDS ativa `whc_low=100 KiB` /
+    /// `whc_high=500 KiB` (drenando a WHC a cada ~70 ms) mantendo `tldepth=1` e
+    /// 100% de compatibilidade RxO com readers `KeepLast` existentes.
+    pub fn tasks_writer(strength: Option<i32>) -> DdsResult<Qos> {
+        let mut b = QosBuilder::new()
+            .reliability(Reliability::Reliable, TEN_S)
+            .durability(Durability::TransientLocal)
+            .history(History::KeepAll)
+            .durability_service(History::KeepLast(1), -1, -1, -1)
+            .ownership(Ownership::Exclusive)
+            .liveliness(Liveliness::Automatic, TEN_S)
+            .latency_budget(LATENCY_50MS)
+            .transport_priority(8);
+        b = maybe_apply_override(b, "tasks")?;
+        if let Some(s) = strength {
+            b = b.ownership_strength(s);
+        }
+        b.build()
+    }
+
     /// `Tasks` com QoS configurável por perfil (para campanha experimental).
     /// Aplica políticas estruturais do perfil + strength do papel.
     ///
@@ -190,6 +220,27 @@ pub mod profiles {
             .reliability(Reliability::Reliable, TEN_S)
             .durability(Durability::TransientLocal)
             .history(History::KeepLast(64))
+            .ownership(Ownership::Exclusive)
+            .deadline(TEN_S)
+            .latency_budget(LATENCY_50MS)
+            .transport_priority(8);
+        b = maybe_apply_override(b, "task_output")?;
+        if let Some(s) = strength {
+            b = b.ownership_strength(s);
+        }
+        b.build()
+    }
+
+    /// `TaskOutput` para DataWriter (`outputs_writer` — Fase 919 A2 M8):
+    /// mesmas políticas RxO de `task_output(strength)`, mas `History::KeepAll` +
+    /// `DurabilityService(KeepLast(1))` para ativar `whc_low/whc_high` finitos e
+    /// drenagem contínua de `ACKNACK` na WHC sob alta vazão sustentada.
+    pub fn task_output_writer(strength: Option<i32>) -> DdsResult<Qos> {
+        let mut b = QosBuilder::new()
+            .reliability(Reliability::Reliable, TEN_S)
+            .durability(Durability::TransientLocal)
+            .history(History::KeepAll)
+            .durability_service(History::KeepLast(1), -1, -1, -1)
             .ownership(Ownership::Exclusive)
             .deadline(TEN_S)
             .latency_budget(LATENCY_50MS)
