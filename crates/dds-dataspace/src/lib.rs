@@ -1046,6 +1046,29 @@ fn last_of<T: cyclonedds::DdsType>(
         .map_err(err)
 }
 
+/// Drena um lote do RHC via `take_loan()` devolvendo `(raw_taken, valid_items)`.
+///
+/// Fase 919 A2 (M9): `reader.take_async()` filtra `info.valid_data`, retornando
+/// `Vec::new()` quando um lote contém apenas tombstones `NOT_ALIVE` (`DISPOSE` /
+/// `UNREGISTER`), o que encerrava o laço de dreno antes de esvaziar o RHC. Usar
+/// `raw_taken > 0` como condição de continuação drena 100% das instâncias mortas
+/// e libera `rhc_instance` + `ddsi_tkmap` imediatamente.
+#[cfg(feature = "dds")]
+fn take_batch_all_states<T: cyclonedds::DdsType>(
+    reader: &DataReader<T>,
+) -> cyclonedds::DdsResult<(usize, Vec<T>)> {
+    let loan = reader.take_loan()?;
+    let raw_count = loan.len();
+    if raw_count == 0 {
+        return Ok((0, Vec::new()));
+    }
+    let mut valid = Vec::with_capacity(raw_count);
+    for sample in loan.iter().flatten() {
+        valid.push(sample.data);
+    }
+    Ok((raw_count, valid))
+}
+
 // ── Streams por evento (T-304, REQ-302/303) ────────────────────────────────
 
 #[cfg(feature = "dds")]
@@ -1169,8 +1192,8 @@ impl DataSpace {
                 tokio::pin!(n);
                 n.as_mut().enable();
                 loop {
-                    match reader.take_async().await {
-                        Ok(tasks) if !tasks.is_empty() => {
+                    match take_batch_all_states(&reader) {
+                        Ok((raw_count, tasks)) if raw_count > 0 => {
                             backoff = STREAM_TAKE_BACKOFF_INITIAL;
                             for t in tasks {
                                 // RUST-CACHE-006: só entrega ao consumidor o que
@@ -1291,8 +1314,8 @@ impl DataSpace {
                 tokio::pin!(n);
                 n.as_mut().enable();
                 loop {
-                    match reader.take_async().await {
-                        Ok(outs) if !outs.is_empty() => {
+                    match take_batch_all_states(&reader) {
+                        Ok((raw_count, outs)) if raw_count > 0 => {
                             backoff = STREAM_TAKE_BACKOFF_INITIAL;
                             for o in outs {
                                 let (output, accepted) = caches.push_output(o);
@@ -2417,7 +2440,7 @@ impl DataSpace {
     ) -> Result<writer_pool::WriterPool, api::DataSpaceError> {
         let s = self.ownership_strength;
         let q_agents = qos::profiles::agent_registry().map_err(err)?;
-        let q_outputs = qos::profiles::task_output(Some(s)).map_err(err)?;
+        let q_outputs = qos::profiles::task_output_writer(Some(s)).map_err(err)?;
 
         // Mesmo pool com força variada por slot que `DataSpace::new()` usa —
         // ver `build_tasks_writer_pool`. Sem isso, `WriteRequest::Task`
