@@ -355,10 +355,12 @@ pub mod profiles {
         let mut b = QosBuilder::new()
             .reliability(Reliability::Reliable, TEN_S)
             .durability(Durability::TransientLocal)
-            .history(History::KeepLast(50))
+            .history(History::KeepAll)
+            .durability_service(History::KeepLast(1), -1, -1, -1)
             .ownership(Ownership::Exclusive)
             .liveliness(Liveliness::Automatic, TEN_S)
             .transport_priority(knobs.transport_priority);
+        b = maybe_apply_override(b, "tasks")?;
         if let Some(sv) = effective {
             b = b.ownership_strength(sv);
         }
