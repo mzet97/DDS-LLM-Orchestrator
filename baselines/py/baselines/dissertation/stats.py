@@ -105,8 +105,9 @@ def tost_paired(
         lo, hi = mean - tcrit * se, mean + tcrit * se
         t_lo = (mean + mei) / se
         t_hi = (mean - mei) / se
-        p_lo = 1.0 - _t_cdf(t_lo, df)
-        p_hi = _t_cdf(t_hi, df)
+        from scipy.stats import t as _scipy_t  # fail-closed: sem fallback silencioso para normal
+        p_lo = float(_scipy_t.sf(t_lo, df))
+        p_hi = float(_scipy_t.cdf(t_hi, df))
         p = max(p_lo, p_hi)
         eq = (lo >= -mei) and (hi <= mei)
     else:

@@ -22,14 +22,23 @@ def backend():
 def _args(out: Path, url: str, tmp: Path):
     import argparse
 
-    from baselines.driver import PROMPTS_DIR
+    from baselines.driver import CATALOG_DEFAULT, DEFAULT_BASE_URL, FIXTURES, PROMPTS_DIR
 
     return argparse.Namespace(
         systems="langgraph,maf", scenario="seq", runs=2, warmup=1,
-        case="caso-04", llama_url=url, model="deterministico", temperature=0.0,
+        case="caso-04", cases=str(FIXTURES), prompts_dir=PROMPTS_DIR,
+        llama_url=url, model="deterministico", temperature=0.0,
         max_tokens=64, timeout_s=30.0, seed_base=1000, concurrency=2,
-        dds_bin=str(tmp / "nao-existe"), dds_domain=79, out=str(out),
-        _prompts_dir=PROMPTS_DIR)
+        provider="llama", openrouter_base_url=DEFAULT_BASE_URL,
+        catalog=str(CATALOG_DEFAULT), tier=None, allow_paid_api=False,
+        budget_microusd=0, max_retries=2, send_seed=False,
+        dds_bin=str(tmp / "nao-existe"), dds_domain=79, dds_mode="legacy",
+        luna_run_bin="luna-run", dds_planner="mock", dds_qos_profile="balanced",
+        dds_timeout_s=180.0, dds_max_parallelism=1, dds_agent_telemetry=None,
+        dds_env=[], dds_tools_file=None, dds_agents_file=None,
+        mcp_server_python=None, mcp_root=None, tool_max_turns=6,
+        ledger=None, campaign_id="default", ledger_profile="development",
+        out=str(out))
 
 
 def test_driver_interleave_manifest_jsonl(backend, tmp_path):

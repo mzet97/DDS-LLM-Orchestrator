@@ -7,6 +7,7 @@
 //! - `submit(task) -> Future<Result>` + stream de chunks
 //! - ≥ 50 clientes concorrentes sem deadlock
 
+pub mod dag_runner;
 pub mod wf_assembly;
 
 /// Capacidade padrão de cada canal de eventos do cliente (`Tasks` e

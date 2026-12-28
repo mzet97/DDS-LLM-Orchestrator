@@ -49,7 +49,7 @@ pub fn settings_view(cfg: &PanelConfig) -> Value {
         "architecture": {
             "workspace_crates": 26,
             "dds_topics": 19,
-            "cyclonedds_version": "3.2.0",
+            "cyclonedds_version": "3.2.2",
             "qos_owner": "caller",
             "openrouter_key_present": key_present,
         },
