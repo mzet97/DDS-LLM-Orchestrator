@@ -31,7 +31,7 @@ function toggleTheme(){const cur=document.documentElement.dataset.theme==='light
 </head>
 <body>
 <header>
-  <div><h1>DDS-LLM Orchestrator</h1><small>Painel de Controle · Rust Native (v0.3.0)</small></div>
+  <div><h1>DDS-LLM Orchestrator</h1><small>Painel de Controle · Rust Native (v0.4.0)</small></div>
   <nav>
     <a href="/" data-nav="/">Dashboard</a><a href="/services" data-nav="/services">Serviços</a><a href="/tests" data-nav="/tests">Testes</a><a href="/chat" data-nav="/chat">Chat</a><a href="/vms" data-nav="/vms">Cluster</a><a href="/settings" data-nav="/settings">Config</a>
   </nav>
@@ -57,7 +57,7 @@ async function load(){
   const arch=s.architecture||{};
   document.getElementById('view').innerHTML=
     '<strong>Painel/supervisor:</strong> '+esc(s.supervisor.host)+':'+s.supervisor.port+' · <strong>OS:</strong> '+esc(s.platform||'–')+' · <strong>DDS domínio:</strong> '+s.dds.domain+
-    '<br><strong>Arquitetura:</strong> '+(arch.workspace_crates||26)+' crates · '+(arch.dds_topics||19)+' tópicos · cyclonedds '+esc(arch.cyclonedds_version||'3.2.0')+' · QoS definido pelo chamador'+
+    '<br><strong>Arquitetura:</strong> '+(arch.workspace_crates||26)+' crates · '+(arch.dds_topics||19)+' tópicos · cyclonedds '+esc(arch.cyclonedds_version||'3.2.2')+' · QoS definido pelo chamador'+
     '<br><strong>Workspace Rust:</strong> '+esc(s.paths.rust_workspace_root||s.paths.project_root)+
     '<br><strong>Catálogo Cloud M1:</strong> '+esc(ci.catalog_path||'–')+' · <strong>Engine padrão:</strong> '+esc(ci.default_agent_engine||'dds-gateway')+' · <strong>OPENROUTER_API_KEY:</strong> <span class="'+(ci.openrouter_key_present?'run':'stop')+'">'+(ci.openrouter_key_present?'configurada':'ausente')+'</span>'+
     '<br><strong>Logs:</strong> '+esc(s.paths.log_dir)+' · <strong>Inventário Ansible:</strong> '+esc(s.paths.ansible_inventory);
@@ -74,7 +74,7 @@ load();
 </script>
 
 </main>
-<footer>v0.3.0 — DDS-LLM Orchestrator Control Panel (Rust)</footer>
+<footer>v0.4.0 — DDS-LLM Orchestrator Control Panel (Rust)</footer>
 <div id="toasts" role="status" aria-live="polite"></div>
 </body>
 </html>

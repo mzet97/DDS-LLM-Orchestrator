@@ -326,6 +326,18 @@ pub struct WriterPoolStats {
     /// Vezes que os chunks não finais não drenaram no prazo (T-914-10; ver
     /// [`WriterPool::note_drain_timeout`]).
     pub output_drain_timeouts: u64,
+    /// Pedidos `DisposeOutputs` submetidos ao pool (Fase 919 A2, Caminho D).
+    pub dispose_submitted: u64,
+    /// Pedidos `DisposeOutputs` aceitos na fila do pool.
+    pub dispose_accepted: u64,
+    /// Pedidos `DisposeOutputs` rejeitados por backpressure ou pool encerrado.
+    pub dispose_rejected: u64,
+    /// Pedidos `DisposeOutputs` concluídos sem erro nativo pelos workers.
+    pub dispose_processed: u64,
+    /// Total de chaves `(task_id, seq_num)` incluídas nos `DisposeOutputs` aceitos.
+    pub dispose_keys_total: u64,
+    /// Pedidos `DisposeOutputs` cujo `unregister_instance` retornou erro nativo.
+    pub dispose_failed: u64,
 }
 
 #[derive(Debug, Default)]
@@ -339,6 +351,12 @@ struct Counters {
     output_ack_timeouts: AtomicU64,
     output_final_unresolved: AtomicU64,
     output_drain_timeouts: AtomicU64,
+    dispose_submitted: AtomicU64,
+    dispose_accepted: AtomicU64,
+    dispose_rejected: AtomicU64,
+    dispose_processed: AtomicU64,
+    dispose_keys_total: AtomicU64,
+    dispose_failed: AtomicU64,
 }
 
 impl Counters {
@@ -354,6 +372,12 @@ impl Counters {
             output_ack_timeouts: load(&self.output_ack_timeouts),
             output_final_unresolved: load(&self.output_final_unresolved),
             output_drain_timeouts: load(&self.output_drain_timeouts),
+            dispose_submitted: load(&self.dispose_submitted),
+            dispose_accepted: load(&self.dispose_accepted),
+            dispose_rejected: load(&self.dispose_rejected),
+            dispose_processed: load(&self.dispose_processed),
+            dispose_keys_total: load(&self.dispose_keys_total),
+            dispose_failed: load(&self.dispose_failed),
         }
     }
 }
@@ -405,6 +429,7 @@ impl WriterPool {
                     .name(format!("dds-writer-{i}"))
                     .spawn(move || {
                         while let Ok(req) = rx.recv() {
+                            let is_dispose = matches!(req, WriteRequest::DisposeOutputs(..));
                             let result = execute(&write_fn, &req, &counters);
                             // T-820-06: `completed` só conta `dds_write`
                             // bem-sucedido; falha de write conta em `failed`
@@ -413,15 +438,22 @@ impl WriterPool {
                             match &result {
                                 Ok(WriteOutcome::Written) => {
                                     counters.completed.fetch_add(1, Ordering::Relaxed);
+                                    if is_dispose {
+                                        counters.dispose_processed.fetch_add(1, Ordering::Relaxed);
+                                    }
                                 }
                                 Ok(WriteOutcome::Skipped) => {}
                                 Err(e) => {
                                     tracing::error!(
                                         error = %e,
                                         final_chunk = req.is_final(),
+                                        is_dispose,
                                         "writer_pool: write falhou (dds_write)"
                                     );
                                     counters.failed.fetch_add(1, Ordering::Relaxed);
+                                    if is_dispose {
+                                        counters.dispose_failed.fetch_add(1, Ordering::Relaxed);
+                                    }
                                 }
                             }
                             if let Some(state) = req.output_state() {
@@ -449,6 +481,15 @@ impl WriterPool {
     /// Enfileira uma escrita. Falha rápido se a fila estiver cheia (backpressure).
     pub fn submit(&self, req: WriteRequest) -> Result<(), DataSpaceError> {
         self.counters.submitted.fetch_add(1, Ordering::Relaxed);
+        let dispose_keys = match &req {
+            WriteRequest::DisposeOutputs(_, seqs) => {
+                self.counters
+                    .dispose_submitted
+                    .fetch_add(1, Ordering::Relaxed);
+                Some(seqs.len() as u64)
+            }
+            _ => None,
+        };
         // A contagem de pendentes sobe ANTES do enqueue: o worker pode pegar
         // o pedido na hora e o `finished_one` dele não pode achar zero.
         if let Some(state) = req.output_state() {
@@ -460,13 +501,28 @@ impl WriterPool {
             .expect("tx do pool vive até drain_and_shutdown")
             .try_send(req)
         {
-            Ok(()) => Ok(()),
+            Ok(()) => {
+                if let Some(keys) = dispose_keys {
+                    self.counters
+                        .dispose_accepted
+                        .fetch_add(1, Ordering::Relaxed);
+                    self.counters
+                        .dispose_keys_total
+                        .fetch_add(keys, Ordering::Relaxed);
+                }
+                Ok(())
+            }
             Err(TrySendError::Full(req)) => self.reject(req, "backpressure: fila de escrita cheia"),
             Err(TrySendError::Disconnected(req)) => self.reject(req, "writer pool encerrado"),
         }
     }
 
     fn reject(&self, req: WriteRequest, msg: &str) -> Result<(), DataSpaceError> {
+        if matches!(req, WriteRequest::DisposeOutputs(..)) {
+            self.counters
+                .dispose_rejected
+                .fetch_add(1, Ordering::Relaxed);
+        }
         if let Some(state) = req.output_state() {
             state.record_error(&DataSpaceError::WriteFailed(msg.into()));
             state.finished_one();
@@ -716,19 +772,36 @@ pub fn make_write_fn(
                 map_dds_error(e)
             }),
             WriteRequest::DisposeOutputs(task_id, seqs) => {
+                let mut first_err: Option<DdsError> = None;
                 for &seq_num in seqs {
                     let key = TaskOutput {
                         task_id: task_id.clone(),
                         seq_num,
                         ..TaskOutput::default()
                     };
-                    let handle = outputs_writer.lookup_instance(&key);
-                    if handle != 0 {
-                        let _ = outputs_writer.dispose_instance_handle(handle);
-                        let _ = outputs_writer.unregister_instance_handle(handle);
+                    if outputs_writer.lookup_instance(&key) != 0 {
+                        // O(1) por chave (`autodispose=true` envia DISPOSE|UNREGISTER
+                        // sem invocar `ddsi_tkmap_find_by_id` O(N)).
+                        match outputs_writer.unregister_instance(&key) {
+                            Ok(()) | Err(DdsError::PreconditionNotMet(_)) => {}
+                            Err(e) => {
+                                tracing::warn!(
+                                    task_id = %task_id,
+                                    seq_num,
+                                    error = %e,
+                                    "writer_pool: falha ao desregistrar instância TaskOutput"
+                                );
+                                if first_err.is_none() {
+                                    first_err = Some(e);
+                                }
+                            }
+                        }
                     }
                 }
-                Ok(())
+                match first_err {
+                    None => Ok(()),
+                    Some(e) => Err(map_dds_error(e)),
+                }
             }
         }
     }))

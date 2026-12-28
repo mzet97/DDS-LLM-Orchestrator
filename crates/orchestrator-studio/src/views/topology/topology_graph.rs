@@ -247,7 +247,7 @@ fn build_graph_model(
         key: String::from("bus"),
         title: format!("DDS BUS · DOM {}", dds.domain),
         subtitle: format!("19 tópicos · {total_msgs} msgs"),
-        badge: Some(String::from("3.2.0")),
+        badge: Some(String::from("3.2.2")),
         accent: theme::PRIMARY_CONTAINER,
         alive: true,
         radius: 44.0,

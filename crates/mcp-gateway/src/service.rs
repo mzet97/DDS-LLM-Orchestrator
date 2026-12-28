@@ -207,7 +207,19 @@ impl<D: DataSpaceApi + 'static> ToolCallService<D> {
             "MCP policy decision"
         );
 
-        match self.claims.try_claim(&call.call_id, &self.owner)? {
+        // Fase 919 A2 (Caminho G): `FileClaimStore::try_claim` executa I/O
+        // síncrono + `fsync`; despachar via `spawn_blocking` evita bloquear o
+        // worker Tokio (regra AGENTS.md §4 — destrava `worker_threads = 1`).
+        let claims = Arc::clone(&self.claims);
+        let claim_call_id = call.call_id.clone();
+        let claim_owner = self.owner.clone();
+        let decision =
+            tokio::task::spawn_blocking(move || claims.try_claim(&claim_call_id, &claim_owner))
+                .await
+                .map_err(|e| {
+                    ServiceError::Claim(ClaimError::Io(std::io::Error::other(e.to_string())))
+                })??;
+        match decision {
             ClaimDecision::Won => {}
             ClaimDecision::AlreadyClaimed => return Err(ServiceError::AlreadyClaimed),
         }

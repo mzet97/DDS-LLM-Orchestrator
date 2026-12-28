@@ -65,6 +65,28 @@ use dds_contract::topics;
 #[cfg(feature = "dds")]
 const SECURITY_SNAPSHOT_FUTURE_SKEW_NS: u64 = 5_000_000_000;
 
+/// Máscara DDS para drenar exclusivamente instâncias `NOT_ALIVE` (`DISPOSED` ou
+/// `NO_WRITERS`) no `tasks_reader`/`tool_call_reader` sem jamais tocar instâncias
+/// `ALIVE` (valores canônicos de `dds_public_impl.h`: `ANY_SAMPLE=3 | ANY_VIEW=12
+/// | NOT_ALIVE_DISPOSED=32 | NOT_ALIVE_NO_WRITERS=64`).
+#[cfg(feature = "dds")]
+pub const NOT_ALIVE_INSTANCE_MASK: u32 = (1 | 2) | (4 | 8) | 32 | 64;
+
+/// Devolve páginas livres fragmentadas das arenas glibc ao SO (`malloc_trim(0)`)
+/// em Linux GNU; no-op em outras plataformas. Chamado apenas em sweepers de
+/// fundo periódicos (fora do hot path).
+pub fn trim_allocator_memory() {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    {
+        extern "C" {
+            fn malloc_trim(pad: usize) -> i32;
+        }
+        // SAFETY: `malloc_trim(0)` é thread-safe na glibc e apenas libera
+        // páginas livres já devolvidas via `free()`.
+        let _ = unsafe { malloc_trim(0) };
+    }
+}
+
 #[cfg(feature = "dds")]
 pub struct DataSpace {
     // Ordem de drop: filhos (writers/readers) antes dos pais (topics/pub/sub/participant).
@@ -82,8 +104,9 @@ pub struct DataSpace {
     outputs_writer: DataWriter<TaskOutput>,
     // `tasks_reader` é usado por `read_task_mesh`/confirmação de ownership
     // (leitura pontual do RHC arbitrado) — distinto dos readers 'static
-    // dedicados que cada `stream_*` cria por chamada (ver nota abaixo).
-    tasks_reader: DataReader<Task>,
+    // dedicados que cada `stream_*` cria por chamada. `None` no modo cliente
+    // leve (`new_without_mesh_readers`), que nunca chama `read_task_mesh`.
+    tasks_reader: Option<DataReader<Task>>,
     tasks_topic: Arc<Topic<Task>>,
     agents_topic: Arc<Topic<AgentState>>,
     outputs_topic: Arc<Topic<TaskOutput>>,
@@ -115,7 +138,7 @@ pub struct DataSpace {
     /// agente (espelho do `tasks_writer_client`).
     tool_call_writer_client: DataWriter<ToolCallRequest>,
     tool_call_topic: Arc<Topic<ToolCallRequest>>,
-    tool_call_reader: DataReader<ToolCallRequest>,
+    tool_call_reader: Option<DataReader<ToolCallRequest>>,
 
     // Tópicos ExecutionTrace (1)
     execution_trace_writer: DataWriter<ExecutionTraceEvent>,
@@ -152,6 +175,11 @@ pub struct DataSpace {
     participant: DomainParticipant,
     ownership_strength: i32,
     caches: Arc<TopicCaches>,
+    /// Marca se `tasks_writer_client` já publicou alguma instância (evita lookup
+    /// e unregister espúrios em todo `dispose_task_sync` / `unregister_task_sync`).
+    used_client_task_writer: std::sync::atomic::AtomicBool,
+    /// Total de amostras `NOT_ALIVE` purgadas dos readers de arbitragem.
+    mesh_not_alive_purged: std::sync::atomic::AtomicU64,
     /// WaitSet único compartilhado por todos os `stream_*()` (Fase 5/T-617) —
     /// ver `dispatch.rs`. `Arc` porque cada stream clona uma referência para
     /// se registrar e ficar viva independente do lifetime de `&self`.
@@ -221,7 +249,7 @@ fn build_tasks_writer_pool(
         } else {
             ownership_strength
         };
-        let q_slot = qos::profiles::tasks(Some(strength)).map_err(err)?;
+        let q_slot = qos::profiles::tasks_writer(Some(strength)).map_err(err)?;
         let w = DataWriter::with_qos(publisher, tasks_topic, Some(&q_slot)).map_err(err)?;
         writers.push(w);
     }
@@ -336,6 +364,20 @@ impl DataSpace {
         Self::new_with_profile(domain_id, ownership_strength, None)
     }
 
+    /// Variante leve para clientes (ex.: `DdsClientDds`/`submit-daemon`) que
+    /// nunca consultam `read_task_mesh` nem `read_tool_call_mesh`: evita criar
+    /// os DataReaders ociosos que reteriam instâncias no RHC e no `ddsi_tkmap`.
+    pub fn new_without_mesh_readers(
+        domain_id: u32,
+        ownership_strength: i32,
+    ) -> Result<Self, api::DataSpaceError> {
+        #[cfg(feature = "security")]
+        let participant = create_participant(domain_id, None)?;
+        #[cfg(not(feature = "security"))]
+        let participant = create_participant(domain_id)?;
+        Self::build_data_space(domain_id, participant, ownership_strength, None, false)
+    }
+
     /// Sobe o DataSpace com QoS configurável por perfil (para campanha experimental).
     /// `profile_name`: Some("QoS_Balanced") para perfil específico, None para default.
     pub fn new_with_profile(
@@ -353,7 +395,13 @@ impl DataSpace {
         #[cfg(not(feature = "security"))]
         {
             let participant = create_participant(domain_id)?;
-            Self::build_data_space(domain_id, participant, ownership_strength, profile_name)
+            Self::build_data_space(
+                domain_id,
+                participant,
+                ownership_strength,
+                profile_name,
+                true,
+            )
         }
     }
 
@@ -366,7 +414,13 @@ impl DataSpace {
         security: Option<SecurityConfig>,
     ) -> Result<Self, api::DataSpaceError> {
         let participant = create_participant(domain_id, security)?;
-        Self::build_data_space(domain_id, participant, ownership_strength, profile_name)
+        Self::build_data_space(
+            domain_id,
+            participant,
+            ownership_strength,
+            profile_name,
+            true,
+        )
     }
 
     fn build_data_space(
@@ -374,6 +428,7 @@ impl DataSpace {
         participant: DomainParticipant,
         ownership_strength: i32,
         profile_name: Option<&str>,
+        enable_mesh_readers: bool,
     ) -> Result<Self, api::DataSpaceError> {
         let publisher = Publisher::new(&participant).map_err(err)?;
         let subscriber = Subscriber::new(&participant).map_err(err)?;
@@ -521,13 +576,16 @@ impl DataSpace {
         let tasks_writer_client = DataWriter::with_qos(
             &publisher,
             &tasks_topic,
-            Some(&qos::profiles::tasks(Some(DataSpace::STRENGTH_CLIENT)).map_err(err)?),
+            Some(&qos::profiles::tasks_writer(Some(DataSpace::STRENGTH_CLIENT)).map_err(err)?),
         )
         .map_err(err)?;
         let agents_writer =
             DataWriter::with_qos(&publisher, &agents_topic, Some(&q_agents)).map_err(err)?;
+        let q_outputs_writer =
+            qos::profiles::task_output_writer(Some(ownership_strength)).map_err(err)?;
         let outputs_writer =
-            DataWriter::with_qos(&publisher, &outputs_topic, Some(&q_outputs)).map_err(err)?;
+            DataWriter::with_qos(&publisher, &outputs_topic, Some(&q_outputs_writer))
+                .map_err(err)?;
         let system_metrics_writer =
             DataWriter::with_qos(&publisher, &system_metrics_topic, Some(&q_system_metrics))
                 .map_err(err)?;
@@ -587,10 +645,26 @@ impl DataSpace {
         // lidos exclusivamente via `stream_*`, que cria um reader 'static
         // dedicado por chamada (ver doc de `stream_tasks`) — manter aqui
         // seria um reader órfão, gastando entidade DDS + WaitSet à toa.
-        let tasks_reader =
-            DataReader::with_qos(&subscriber, &tasks_topic, Some(&q_tasks)).map_err(err)?;
-        let tool_call_reader =
-            DataReader::with_qos(&subscriber, &tool_call_topic, Some(&q_tool)).map_err(err)?;
+        let tasks_reader = if enable_mesh_readers {
+            let q_tasks_mesh = if profile_name.is_some() {
+                None
+            } else {
+                Some(qos::profiles::tasks_mesh_reader().map_err(err)?)
+            };
+            let q_ref = q_tasks_mesh.as_ref().unwrap_or(&q_tasks);
+            Some(DataReader::with_qos(&subscriber, &tasks_topic, Some(q_ref)).map_err(err)?)
+        } else {
+            None
+        };
+        let tool_call_reader = if enable_mesh_readers {
+            let q_tool_mesh = qos::profiles::tool_call_mesh_reader().map_err(err)?;
+            Some(
+                DataReader::with_qos(&subscriber, &tool_call_topic, Some(&q_tool_mesh))
+                    .map_err(err)?,
+            )
+        } else {
+            None
+        };
 
         let shared_waitset = dispatch::SharedWaitSet::new(&participant).map_err(err)?;
 
@@ -659,6 +733,8 @@ impl DataSpace {
             participant,
             ownership_strength,
             caches,
+            used_client_task_writer: std::sync::atomic::AtomicBool::new(false),
+            mesh_not_alive_purged: std::sync::atomic::AtomicU64::new(0),
             shared_waitset,
         })
     }
@@ -689,20 +765,20 @@ impl DataSpace {
     /// aplicação NÃO serve para isso: por chegada, o próprio echo do 2º a clamar
     /// sempre venceria (execução dupla).
     pub fn read_task_mesh(&self, task_id: &str) -> Result<Option<Task>, api::DataSpaceError> {
+        let Some(reader) = self.tasks_reader.as_ref() else {
+            return Ok(None);
+        };
         let key = Task {
             task_id: task_id.to_owned(),
             ..Task::default()
         };
-        let handle = self.tasks_reader.lookup_instance(&key);
+        let handle = reader.lookup_instance(&key);
         if handle == 0 {
             return Ok(None);
         }
 
         // P1-7 (review de 2026-12-18): converte só a última amostra do loan.
-        // `read_instance` devolve o histórico inteiro da instância (KeepLast 50)
-        // a cada chamada, e `to_vec()` convertia tudo -- cada amostra com as
-        // suas strings -- para devolver uma.
-        let loan = self.tasks_reader.read_instance(handle).map_err(err)?;
+        let loan = reader.read_instance(handle).map_err(err)?;
         last_of(loan)
     }
 
@@ -710,17 +786,67 @@ impl DataSpace {
         &self,
         call_id: &str,
     ) -> Result<Option<ToolCallRequest>, api::DataSpaceError> {
+        let Some(reader) = self.tool_call_reader.as_ref() else {
+            return Ok(None);
+        };
         let key = ToolCallRequest {
             call_id: call_id.to_owned(),
             ..ToolCallRequest::default()
         };
-        let handle = self.tool_call_reader.lookup_instance(&key);
+        let handle = reader.lookup_instance(&key);
         if handle == 0 {
             return Ok(None);
         }
         // P1-7: o mesmo de `read_task_mesh` -- só a última amostra é convertida.
-        let loan = self.tool_call_reader.read_instance(handle).map_err(err)?;
+        let loan = reader.read_instance(handle).map_err(err)?;
         last_of(loan)
+    }
+
+    /// Purga exclusivamente instâncias `NOT_ALIVE` (`DISPOSED` ou `NO_WRITERS`)
+    /// dos readers dedicados de arbitragem (`tasks_reader` e `tool_call_reader`).
+    ///
+    /// No CycloneDDS (`dds_rhc_default.c`), `ReaderDataLifecycle` autopurge não
+    /// executa limpeza no RHC: uma instância e sua entrada no `ddsi_tkmap` só são
+    /// liberadas quando `inst_is_empty && wrcount == 0`. Como `read_task_mesh`
+    /// usa `read_instance` (nunca `take`), drenar periodicamente a máscara
+    /// `NOT_ALIVE` libera 100% das instâncias mortas em zero-copy (`Loan::drop`)
+    /// sem jamais tocar instâncias `ALIVE` em arbitragem.
+    pub fn purge_not_alive_mesh_instances(&self) -> (usize, usize) {
+        const MAX_BATCHES: usize = 64;
+        let mut tasks_purged = 0usize;
+        if let Some(reader) = self.tasks_reader.as_ref() {
+            for _ in 0..MAX_BATCHES {
+                match reader.take_mask(NOT_ALIVE_INSTANCE_MASK) {
+                    Ok(loan) if !loan.is_empty() => {
+                        tasks_purged += loan.len();
+                    }
+                    _ => break,
+                }
+            }
+        }
+        let mut tools_purged = 0usize;
+        if let Some(reader) = self.tool_call_reader.as_ref() {
+            for _ in 0..MAX_BATCHES {
+                match reader.take_mask(NOT_ALIVE_INSTANCE_MASK) {
+                    Ok(loan) if !loan.is_empty() => {
+                        tools_purged += loan.len();
+                    }
+                    _ => break,
+                }
+            }
+        }
+        let total = (tasks_purged + tools_purged) as u64;
+        if total > 0 {
+            self.mesh_not_alive_purged
+                .fetch_add(total, std::sync::atomic::Ordering::Relaxed);
+        }
+        (tasks_purged, tools_purged)
+    }
+
+    /// Total acumulado de amostras `NOT_ALIVE` purgadas dos readers de arbitragem.
+    pub fn mesh_not_alive_purged_total(&self) -> u64 {
+        self.mesh_not_alive_purged
+            .load(std::sync::atomic::Ordering::Relaxed)
     }
 
     /// Aplica os knobs online do decisor de QoS no writer de `Tasks` (REQ-405).
@@ -832,51 +958,57 @@ impl DataSpace {
         self.task_writer_for(&task.task_id).write(task).map_err(err)
     }
 
-    /// Remove a instância de `Task` do WHC local deste writer sem marcar
-    /// `DISPOSED` (usado pelo produtor/cliente após terminalidade para evitar
-    /// crescimento linear de RSS e replay de `PENDING` zumbi — Fase 914/Bloco 0).
+    /// Remove a instância de `Task` do WHC local deste writer em O(1) por chave
+    /// (evita `unregister_instance_handle`, que no CycloneDDS invoca
+    /// `ddsi_tkmap_find_by_id` em varredura linear O(N)).
     pub fn unregister_task_sync(&self, task_id: &str) -> Result<(), api::DataSpaceError> {
         let key = Task {
             task_id: task_id.to_owned(),
             ..Task::default()
         };
         let writer = self.task_writer_for(task_id);
-        let h1 = writer.lookup_instance(&key);
-        if h1 != 0 {
-            writer.unregister_instance_handle(h1).map_err(err)?;
+        if writer.lookup_instance(&key) != 0 {
+            writer.unregister_instance(&key).map_err(err)?;
         }
-        let h2 = self.tasks_writer_client.lookup_instance(&key);
-        if h2 != 0 {
-            self.tasks_writer_client
-                .unregister_instance_handle(h2)
-                .map_err(err)?;
+        if self
+            .used_client_task_writer
+            .load(std::sync::atomic::Ordering::Relaxed)
+            && self.tasks_writer_client.lookup_instance(&key) != 0
+        {
+            let _ = self.tasks_writer_client.unregister_instance(&key);
         }
         Ok(())
     }
 
     /// Descarta (`dispose`) e desregistra (`unregister_instance`) a instância
-    /// terminal no WHC do writer dono (`Tasks`) para liberar memória no
-    /// CycloneDDS em execuções sustentadas (Fase 914/Bloco 0).
+    /// terminal no WHC do writer dono (`Tasks`) em O(1) por chave — no CycloneDDS
+    /// com `autodispose=true` (default), `unregister_instance(&key)` envia
+    /// `DISPOSE|UNREGISTER` e remove do `ddsi_tkmap` em uma única busca O(1) sem
+    /// chamar `ddsi_tkmap_find_by_id`.
     pub fn dispose_task_sync(&self, task_id: &str) -> Result<(), api::DataSpaceError> {
         let key = Task {
             task_id: task_id.to_owned(),
             ..Task::default()
         };
         let writer = self.task_writer_for(task_id);
-        let h1 = writer.lookup_instance(&key);
-        if h1 != 0 {
-            let _ = writer.dispose_instance_handle(h1);
-            writer.unregister_instance_handle(h1).map_err(err)?;
+        if writer.lookup_instance(&key) != 0 {
+            writer.unregister_instance(&key).map_err(err)?;
         }
-        let h2 = self.tasks_writer_client.lookup_instance(&key);
-        if h2 != 0 {
-            let _ = self.tasks_writer_client.unregister_instance_handle(h2);
+        if self
+            .used_client_task_writer
+            .load(std::sync::atomic::Ordering::Relaxed)
+            && self.tasks_writer_client.lookup_instance(&key) != 0
+        {
+            let _ = self.tasks_writer_client.unregister_instance(&key);
         }
         Ok(())
     }
 
     pub fn take_tasks_sync(&self) -> Result<Vec<Task>, api::DataSpaceError> {
-        self.tasks_reader.take().map_err(err)
+        match self.tasks_reader.as_ref() {
+            Some(reader) => reader.take().map_err(err),
+            None => Ok(Vec::new()),
+        }
     }
 
     /// Publica um heartbeat de `Studio.NodePresence` (T-890). Escrita
@@ -912,6 +1044,29 @@ fn last_of<T: cyclonedds::DdsType>(
         .map(|sample| sample.map(|sample| sample.data))
         .transpose()
         .map_err(err)
+}
+
+/// Drena um lote do RHC via `take_loan()` devolvendo `(raw_taken, valid_items)`.
+///
+/// Fase 919 A2 (M9): `reader.take_async()` filtra `info.valid_data`, retornando
+/// `Vec::new()` quando um lote contém apenas tombstones `NOT_ALIVE` (`DISPOSE` /
+/// `UNREGISTER`), o que encerrava o laço de dreno antes de esvaziar o RHC. Usar
+/// `raw_taken > 0` como condição de continuação drena 100% das instâncias mortas
+/// e libera `rhc_instance` + `ddsi_tkmap` imediatamente.
+#[cfg(feature = "dds")]
+fn take_batch_all_states<T: cyclonedds::DdsType>(
+    reader: &DataReader<T>,
+) -> cyclonedds::DdsResult<(usize, Vec<T>)> {
+    let loan = reader.take_loan()?;
+    let raw_count = loan.len();
+    if raw_count == 0 {
+        return Ok((0, Vec::new()));
+    }
+    let mut valid = Vec::with_capacity(raw_count);
+    for sample in loan.iter().flatten() {
+        valid.push(sample.data);
+    }
+    Ok((raw_count, valid))
 }
 
 // ── Streams por evento (T-304, REQ-302/303) ────────────────────────────────
@@ -1037,8 +1192,8 @@ impl DataSpace {
                 tokio::pin!(n);
                 n.as_mut().enable();
                 loop {
-                    match reader.take_async().await {
-                        Ok(tasks) if !tasks.is_empty() => {
+                    match take_batch_all_states(&reader) {
+                        Ok((raw_count, tasks)) if raw_count > 0 => {
                             backoff = STREAM_TAKE_BACKOFF_INITIAL;
                             for t in tasks {
                                 // RUST-CACHE-006: só entrega ao consumidor o que
@@ -1159,8 +1314,8 @@ impl DataSpace {
                 tokio::pin!(n);
                 n.as_mut().enable();
                 loop {
-                    match reader.take_async().await {
-                        Ok(outs) if !outs.is_empty() => {
+                    match take_batch_all_states(&reader) {
+                        Ok((raw_count, outs)) if raw_count > 0 => {
                             backoff = STREAM_TAKE_BACKOFF_INITIAL;
                             for o in outs {
                                 let (output, accepted) = caches.push_output(o);
@@ -2285,7 +2440,7 @@ impl DataSpace {
     ) -> Result<writer_pool::WriterPool, api::DataSpaceError> {
         let s = self.ownership_strength;
         let q_agents = qos::profiles::agent_registry().map_err(err)?;
-        let q_outputs = qos::profiles::task_output(Some(s)).map_err(err)?;
+        let q_outputs = qos::profiles::task_output_writer(Some(s)).map_err(err)?;
 
         // Mesmo pool com força variada por slot que `DataSpace::new()` usa —
         // ver `build_tasks_writer_pool`. Sem isso, `WriteRequest::Task`
@@ -2367,6 +2522,8 @@ impl api::DataSpaceApi for DataSpace {
     async fn write_task_without_ownership(&self, task: Task) -> Result<(), api::DataSpaceError> {
         // Sem write-through (mesma razão de write_task): o cache é alimentado
         // APENAS pelas streams (visão do mesh).
+        self.used_client_task_writer
+            .store(true, std::sync::atomic::Ordering::Relaxed);
         self.tasks_writer_client.write(&task).map_err(err)
     }
 

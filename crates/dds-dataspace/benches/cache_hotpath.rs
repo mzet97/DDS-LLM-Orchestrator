@@ -101,10 +101,38 @@ fn bench_distinct_tasks_2048(c: &mut Criterion) {
     });
 }
 
+/// Benchmark de pressão contínua (Fase 919 A2): 10.000 tarefas distintas + outputs
+/// sobre o teto padrão (2.048), exercitando `make_room` e `make_room_outputs`
+/// ~7.952 vezes por iteração.
+fn bench_pressure_10k_distinct_tasks_and_outputs(c: &mut Criterion) {
+    let ids: Vec<String> = (0..10_000u32)
+        .map(|i| format!("press-task-{i:05}"))
+        .collect();
+    c.bench_function("topic_caches_pressure_10k_evictions", |b| {
+        b.iter(|| {
+            let caches = TopicCaches::new();
+            for (i, id) in ids.iter().enumerate() {
+                let res = caches.upsert_task(Task {
+                    task_id: id.clone(),
+                    status: 3,
+                    completed_at_ns: (i as u64 + 1) * 1_000,
+                    ..Task::default()
+                });
+                debug_assert!(res.is_accepted());
+                let (_, acc) = caches.push_output(make_chunk(id, 0, true));
+                debug_assert!(acc);
+            }
+            let stats = caches.eviction_perf_stats();
+            black_box((stats.make_room_index_hits, stats.make_room_fallback_scans));
+        });
+    });
+}
+
 criterion_group!(
     benches,
     bench_push_output_stream,
     bench_upsert_and_read_task,
-    bench_distinct_tasks_2048
+    bench_distinct_tasks_2048,
+    bench_pressure_10k_distinct_tasks_and_outputs
 );
 criterion_main!(benches);

@@ -33,7 +33,7 @@ pub(super) fn selected_subscriber_card(
         if key == "bus" {
             kit::mono_cell(
                 ui,
-                &format!("BARRAMENTO DDS · DOMÍNIO {} (CYCLONEDDS 3.2.0)", dds.domain),
+                &format!("BARRAMENTO DDS · DOMÍNIO {} (CYCLONEDDS 3.2.2)", dds.domain),
             );
             ui.label(format!(
                 "19 tópicos canônicos · {} nós Studio · {} agentes · {} servidores · {} tasks na janela",

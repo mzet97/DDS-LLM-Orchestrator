@@ -124,7 +124,7 @@ pub(super) fn show_band(
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             kit::badge(
                 ui,
-                "26 CRATES · 19 TÓPICOS · CYCLONEDDS 3.2.0",
+                "26 CRATES · 19 TÓPICOS · CYCLONEDDS 3.2.2",
                 theme::PRIMARY_FIXED_DIM,
             );
             kit::badge(ui, "HRW + CLOUD M1 · QOS DO CHAMADOR", theme::OUTLINE);

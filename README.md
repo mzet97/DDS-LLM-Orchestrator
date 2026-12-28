@@ -1,12 +1,12 @@
 # DDS-LLM-Orchestrator (Rust)
 
-A data-centric, low-latency orchestration framework for LLM agents built in **Rust** over **OMG DDS (CycloneDDS `=3.2.0`)** instead of point-to-point HTTP hops.
+A data-centric, low-latency orchestration framework for LLM agents built in **Rust** over **OMG DDS (CycloneDDS `=3.2.2`)** instead of point-to-point HTTP hops.
 
-> **Version:** `0.3.0` · **Workspace:** 26 Rust crates (Edition 2021, Rust ≥ 1.89) · **DDS Contract:** 19 canonical topics (`OrchestratorV4.idl` + `OrchestratorDDS.idl`) + opt-in Workflow Planning topics (`v1`/`v2`/`v3`) · **Semantics:** *at-least-once* with Rendezvous HRW Fast-Confirm & `Ownership::Exclusive`.
+> **Version:** `0.4.0` · **Workspace:** 26 Rust crates (Edition 2021, Rust ≥ 1.89) · **DDS Contract:** 19 canonical topics (`OrchestratorV4.idl` + `OrchestratorDDS.idl`) + opt-in Workflow Planning topics (`v1`/`v2`/`v3`) · **Semantics:** *at-least-once* with Rendezvous HRW Fast-Confirm & `Ownership::Exclusive`.
 
 ## Architectural Highlights
 
-- **DDS Data Plane (zero central broker):** Tasks, outputs, agent heartbeats, policies, tool calls, and traces flow over **19 canonical DDS topics** using CycloneDDS (`=3.2.0`) with `SharedWaitSet`, sharded `DashMap` caches, `WriterPool` zero-copy loans (`write_output_loan`), and explicit WHC garbage collection (`dispose`/`unregister_instance`).
+- **DDS Data Plane (zero central broker):** Tasks, outputs, agent heartbeats, policies, tool calls, and traces flow over **19 canonical DDS topics** using CycloneDDS (`=3.2.2`) with `SharedWaitSet`, sharded `DashMap` caches, `WriterPool` zero-copy loans (`write_output_loan`), and explicit WHC garbage collection (`dispose`/`unregister_instance`).
 - **HRW Fast-Confirm Claiming:** Agents claim `PENDING` tasks directly off `Tasks` using deterministic Rendezvous Hashing (HRW) over live `AgentRegistry` peers (`AGENT_CONFIRM_DELAY_MS=0` for the primary owner, bounded backoff for backups) plus `Ownership::Exclusive` arbitration.
 - **Caller-Defined QoS (ADR-01):** QoS profiles (`LowCost`, `Balanced`, `Critical`, `Failover`, `StreamLike`) are **always chosen explicitly by the caller/user** — never inferred by an AI model.
 - **Cloud Inference Plane M1 (`openrouter` + `llm-gateway` + `policy-engine`):** Versioned model catalog (`config/models.openrouter.toml`, planner `openai/gpt-6-luna` + 4 tiers: `low` `deepseek/deepseek-v4.1-flash-1017`, `medium` `z-ai/glm-5.3`, `advanced` `moonshotai/kimi-k3.1-pro`, `ultra` `google/gemini-4-carbon`), deny-by-default `Security.PolicySnapshot` governance, and an authoritative SQLite financial `Ledger` (fail-closed pre-call reservation + reconciliation).
@@ -19,7 +19,7 @@ A data-centric, low-latency orchestration framework for LLM agents built in **Ru
 Client / Studio / Control Panel
    │ (DDS Tasks / submit-daemon / HTTP API)
    ▼
-DDS Data Space (19 canonical topics · CycloneDDS 3.2.0 · SharedWaitSet)
+DDS Data Space (19 canonical topics · CycloneDDS 3.2.2 · SharedWaitSet)
    ├── orchestrator        (passive monitor / reaper / TTL / HTTP gateway)
    ├── agent (×N, HRW)     (claims PENDING → executes via dds-gateway / cloud / mock / http)
    ├── llm-gateway         (DDS ↔ OpenRouter M1 egress, SQLite Ledger, fail-closed policy)
@@ -46,6 +46,17 @@ Full reproducible evidence for Phases 915–917 lives in [`specs/915-dissertacao
 | **EXP8** | Multi-host sustained throughput (`k=16`) | **184.6 rps** across 3 cluster hosts |
 | **EXP10-B** | Cloud governance + SQLite Ledger (live OpenRouter) | **30/30** reconciled, live `403/no_snapshot` & `402/budget_exceeded` proven fail-closed |
 | **EXP13-B** | Frontier DAG + `kill -9` + gateway restart (live) | **6/6** runs, **48/48** properties P1–P8 PASS |
+
+
+## Campaign 919 (Phases A1–A5 · `v0.4.0` Optimizations & Native Rust DAG Executor)
+
+Full reproducible audit artifacts live in [`specs/919-validade-escala-estabilidade/`](./specs/919-validade-escala-estabilidade/).
+
+- **Native Rust Persistent DAG Executor (`wf-daemon`):** Isolated binary in `crates/client/src/bin/wf_daemon.rs` + `crates/client/src/dag_runner.rs` (NDJSON protocol over stdin/stdout, persistent DDS participant + `submit-daemon` mesh, zero per-workflow process spawn, 8/8 unit tests, 15/15 byte-identical E2E parity across all 4 arms).
+- **Controlled 4-Arm Throughput (`c=8`, 3×80 workflows, isolated loopback):** `wf-daemon` achieves **302.37 wf/s** median (**9.33×** MAF `32.43 wf/s`, **3.74×** LangGraph `80.87 wf/s`, **+16.6%** over hybrid Python+`submit-daemon` `259.35 wf/s`).
+- **Long-Run Stability (M1–M10b, 10,000 sequential workflows):** Eliminated CycloneDDS RHC phantom-writer memory retention under finite `Deadline` (`dds_rhc_default.c:546`) via `KeepAll + DurabilityService(KeepLast(1))`, tombstone drainage, `TerminalMaintenanceWheel`, O(log N) min-heap terminal eviction, and omitting periodic 10s deadline on immutable `TaskOutput` chunks (**0.00% RSS growth** on `agent`/`client`/`orchestrator`).
+- **Rolling-Upgrade RxO Contract:** Because `Deadline` is an immutable RxO QoS policy in OMG DDS, clusters upgrading from `v0.3.0` to `v0.4.0` must **upgrade readers before writers** (or restart together).
+- **Statistical Rigor:** Fixed `baselines/py/baselines/dissertation/stats.py` to support independent (unpaired) Welch TOST with Welch–Satterthwaite degrees of freedom when arm sample sizes differ or are unpaired.
 
 ## Prerequisites
 

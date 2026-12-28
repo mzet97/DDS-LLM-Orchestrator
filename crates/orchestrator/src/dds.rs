@@ -1301,8 +1301,9 @@ impl OrchestratorDds {
                 this.check_task_deadlines().await;
                 this.publish_qos_metrics().await;
 
-                // Evict terminal tasks every cycle (30s max age) to bound memory.
-                // Under sustained load (10K+ requests), caches grow fast.
+                // Evict terminal tasks every cycle (30s max age) to bound memory
+                // and purge NOT_ALIVE instances from the arbitration mesh reader.
+                let _ = this.dataspace.purge_not_alive_mesh_instances();
                 this.dataspace
                     .caches()
                     .evict_terminal_tasks(std::time::Duration::from_secs(30));

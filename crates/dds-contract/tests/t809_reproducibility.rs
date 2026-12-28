@@ -1,4 +1,4 @@
-const CYCLONEDDS_VERSION: &str = "=3.2.0";
+const CYCLONEDDS_VERSION: &str = "=3.2.2";
 const SYS_VERSION: &str = "=1.2.3";
 const WORKSPACE_MANIFEST: &str = include_str!("../../../Cargo.toml");
 const CONTRACT_MANIFEST: &str = include_str!("../Cargo.toml");

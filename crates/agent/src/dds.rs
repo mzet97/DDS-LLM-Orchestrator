@@ -21,6 +21,9 @@ use dds_dataspace::api::DataSpaceApi;
 use dds_dataspace::writer_pool::{WriteRequest, WriterPool};
 use dds_dataspace::DataSpace;
 use futures_util::StreamExt;
+use std::cmp::Reverse;
+use std::collections::{BinaryHeap, HashMap};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tokio::sync::Semaphore;
@@ -174,6 +177,135 @@ fn inject_logical_fail_stage() -> Option<&'static str> {
     .as_deref()
 }
 
+/// Cache de `AGENT_ENSURE_TERMINAL` (evita lock/alocação de `std::env::var` por task).
+fn ensure_terminal_enabled() -> bool {
+    static V: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *V.get_or_init(|| std::env::var("AGENT_ENSURE_TERMINAL").as_deref() != Ok("0"))
+}
+
+/// Sequências emitidas por uma task, em representação compacta (Fase 919 A2):
+/// zero alocação de heap no caso comum (chunks contíguos `start..start+count`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum EmittedSeqs {
+    Empty,
+    Contiguous { start: u32, count: u32 },
+    Sparse(Vec<u32>),
+}
+
+impl EmittedSeqs {
+    fn is_empty(&self) -> bool {
+        matches!(self, Self::Empty)
+    }
+
+    fn push(&mut self, seq: u32) {
+        match self {
+            Self::Empty => {
+                *self = Self::Contiguous {
+                    start: seq,
+                    count: 1,
+                };
+            }
+            Self::Contiguous { start, count } => {
+                if let Some(expected) = start.checked_add(*count) {
+                    if seq == expected {
+                        *count += 1;
+                        return;
+                    }
+                }
+                let mut v = Vec::with_capacity((*count as usize).saturating_add(1));
+                for i in 0..*count {
+                    v.push(*start + i);
+                }
+                v.push(seq);
+                *self = Self::Sparse(v);
+            }
+            Self::Sparse(v) => v.push(seq),
+        }
+    }
+
+    fn into_vec(self) -> Vec<u32> {
+        match self {
+            Self::Empty => Vec::new(),
+            Self::Contiguous { start, count } => (start..start.saturating_add(count)).collect(),
+            Self::Sparse(v) => v,
+        }
+    }
+}
+
+/// Métricas atômicas da roda única de manutenção pós-terminal (Fase 919 A2).
+#[derive(Debug, Default)]
+struct RepublishMetrics {
+    active_entries: AtomicU64,
+    enqueued_total: AtomicU64,
+    decisions_stop: AtomicU64,
+    decisions_skip: AtomicU64,
+    decisions_rewrite: AtomicU64,
+    dispose_submitted: AtomicU64,
+    dispose_rejected: AtomicU64,
+}
+
+/// Snapshot imutável das métricas da roda de manutenção pós-terminal.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct RepublishMetricsSnapshot {
+    pub active_entries: u64,
+    pub enqueued_total: u64,
+    pub decisions_stop: u64,
+    pub decisions_skip: u64,
+    pub decisions_rewrite: u64,
+    pub dispose_submitted: u64,
+    pub dispose_rejected: u64,
+}
+
+impl RepublishMetrics {
+    fn snapshot(&self) -> RepublishMetricsSnapshot {
+        RepublishMetricsSnapshot {
+            active_entries: self.active_entries.load(Ordering::Relaxed),
+            enqueued_total: self.enqueued_total.load(Ordering::Relaxed),
+            decisions_stop: self.decisions_stop.load(Ordering::Relaxed),
+            decisions_skip: self.decisions_skip.load(Ordering::Relaxed),
+            decisions_rewrite: self.decisions_rewrite.load(Ordering::Relaxed),
+            dispose_submitted: self.dispose_submitted.load(Ordering::Relaxed),
+            dispose_rejected: self.dispose_rejected.load(Ordering::Relaxed),
+        }
+    }
+}
+
+struct TerminalJob {
+    task: Task,
+    emitted_seqs: EmittedSeqs,
+    claimed_at: Instant,
+    ensure_terminal: bool,
+    dispose_after: Option<Duration>,
+}
+
+struct TerminalEntry {
+    task: Task,
+    emitted_seqs: EmittedSeqs,
+    republish_deadline: Instant,
+    dispose_deadline: Option<Instant>,
+    attempts: u32,
+    skipped: u32,
+}
+
+const WHEEL_EV_REPUBLISH: u8 = 0;
+const WHEEL_EV_DISPOSE: u8 = 1;
+/// Coalescência de 10 ms nos disparos da roda: limita acordadas a <= 100/s.
+const WHEEL_COALESCE: Duration = Duration::from_millis(10);
+
+struct WheelTxGuard<'a> {
+    slot: &'a std::sync::Mutex<Option<tokio::sync::mpsc::UnboundedSender<TerminalJob>>>,
+}
+
+impl Drop for WheelTxGuard<'_> {
+    fn drop(&mut self) {
+        let mut g = self
+            .slot
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        *g = None;
+    }
+}
+
 /// Atraso de limpeza WHC `TransientLocal` após terminalidade (Fase 914 / Bloco 0).
 /// `0` desliga o dispose/unregister no agente; default 12 000 ms (após a janela
 /// de republicação terminal).
@@ -300,6 +432,10 @@ pub struct AgentDds {
     live_peers: Arc<DashMap<String, (Instant, u32, u32)>>,
     last_topology_change: Arc<std::sync::Mutex<Instant>>,
     registry_echo_seen: std::sync::atomic::AtomicBool,
+    /// Fase 919 A2 (Caminho C): canal para a roda única de manutenção terminal
+    /// (substitui `tokio::spawn` por task em `spawn_terminal_republish_and_cleanup`).
+    terminal_wheel_tx: std::sync::Mutex<Option<tokio::sync::mpsc::UnboundedSender<TerminalJob>>>,
+    republish_metrics: Arc<RepublishMetrics>,
 }
 
 /// Resultado de um desligamento ([`AgentDds::run_until`]).
@@ -584,6 +720,8 @@ impl AgentDds {
             live_peers,
             last_topology_change: Arc::new(std::sync::Mutex::new(Instant::now())),
             registry_echo_seen: std::sync::atomic::AtomicBool::new(false),
+            terminal_wheel_tx: std::sync::Mutex::new(None),
+            republish_metrics: Arc::new(RepublishMetrics::default()),
         })
     }
 
@@ -603,6 +741,22 @@ impl AgentDds {
         guard.elapsed() >= min_age
     }
 
+    /// Fast-path sem alocações nem escrita em DashMap quando só este agente
+    /// está vivo; em topologia multi-agente delega para `live_peers_snapshot`
+    /// + `claim::hrw_rank`.
+    fn hrw_rank_self(&self, task_id: &str, retry_count: u32) -> (usize, usize) {
+        if self.live_peers.len() <= 1 {
+            return (0, 1);
+        }
+        let peers = self.live_peers_snapshot();
+        claim::hrw_rank(&self.agent.config.agent_id, task_id, retry_count, &peers)
+    }
+
+    /// Snapshot das métricas da roda única de manutenção pós-terminal.
+    pub fn republish_metrics(&self) -> RepublishMetricsSnapshot {
+        self.republish_metrics.snapshot()
+    }
+
     /// Snapshot fresco (≤ 12 s) dos agentes vivos observados em `AgentRegistry`
     /// para ranqueamento HRW descentralizado. Sempre inclui o próprio agente.
     fn live_peers_snapshot(&self) -> Vec<(String, u32, u32)> {
@@ -614,11 +768,15 @@ impl AgentDds {
             .slots_busy
             .load(std::sync::atomic::Ordering::Relaxed);
         let own_total = self.agent.config.slots;
-        self.live_peers
-            .insert(own_id.clone(), (Instant::now(), own_busy, own_total));
+        if let Some(mut entry) = self.live_peers.get_mut(own_id) {
+            *entry.value_mut() = (Instant::now(), own_busy, own_total);
+        } else {
+            self.live_peers
+                .insert(own_id.clone(), (Instant::now(), own_busy, own_total));
+        }
 
         let mut stale_ids = Vec::new();
-        let mut out = Vec::new();
+        let mut out = Vec::with_capacity(self.live_peers.len());
         for entry in self.live_peers.iter() {
             let (seen, busy, total) = *entry.value();
             if entry.key() != own_id && seen.elapsed() > PEER_TTL {
@@ -879,9 +1037,30 @@ impl AgentDds {
             tokio::time::interval_at(tokio::time::Instant::now() + stats_period, stats_period);
 
         // Tarefas de fundo num `JoinSet`: o fim do `run_until`, em qualquer
-        // caminho, aborta as três. Antes o handle do sweeper de diferidas era
-        // descartado e o resto só era alcançado por código morto.
+        // caminho, aborta todas (incl. roda de manutenção pós-terminal).
         let mut background = tokio::task::JoinSet::new();
+
+        // Fase 919 A2 (Caminho C): roda única agrupada para republicação O-4b e
+        // limpeza WHC pós-terminal (1 task Tokio em vez de 1 task por Task concluída).
+        let (wheel_tx, wheel_rx) = tokio::sync::mpsc::unbounded_channel::<TerminalJob>();
+        {
+            let mut g = self
+                .terminal_wheel_tx
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            *g = Some(wheel_tx);
+        }
+        let _wheel_guard = WheelTxGuard {
+            slot: &self.terminal_wheel_tx,
+        };
+        {
+            let ds = Arc::clone(&self.dataspace);
+            let wp = Arc::clone(&self.writer_pool);
+            let metrics = Arc::clone(&self.republish_metrics);
+            background.spawn(Self::run_terminal_maintenance_wheel(
+                ds, wp, metrics, wheel_rx,
+            ));
+        }
 
         // RUST-CACHE-006: sweeper de eviction também no agente (antes só o
         // orquestrador tinha) — o cache local não cresce sem limite em
@@ -889,10 +1068,17 @@ impl AgentDds {
         {
             let ds = Arc::clone(&self.dataspace);
             background.spawn(async move {
-                let mut interval = tokio::time::interval(Duration::from_secs(15));
+                let mut interval = tokio::time::interval(Duration::from_secs(2));
+                interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+                let mut ticks: u64 = 0;
                 loop {
                     interval.tick().await;
-                    ds.caches().evict_terminal_tasks(Duration::from_secs(30));
+                    let _ = ds.purge_not_alive_mesh_instances();
+                    ticks = ticks.wrapping_add(1);
+                    if ticks.is_multiple_of(7) {
+                        ds.caches().evict_terminal_tasks(Duration::from_secs(30));
+                        dds_dataspace::trim_allocator_memory();
+                    }
                 }
             });
         }
@@ -1086,6 +1272,7 @@ impl AgentDds {
                 _ = stats_tick.tick() => {
                     let pool = self.writer_pool_stats();
                     let status = self.agent.status();
+                    let rep = self.republish_metrics();
                     tracing::info!(
                         target: "agent_stats",
                         claim_queue_len = rx.len(),
@@ -1108,6 +1295,18 @@ impl AgentDds {
                         output_drain_timeouts = pool.output_drain_timeouts,
                         exec_starts_total = self.exec_starts_total(),
                         claims_lost_total = self.claims_lost_total(),
+                        wheel_active = rep.active_entries,
+                        wheel_rewrite = rep.decisions_rewrite,
+                        wheel_skip = rep.decisions_skip,
+                        wheel_stop = rep.decisions_stop,
+                        wheel_dispose_ok = rep.dispose_submitted,
+                        wheel_dispose_rej = rep.dispose_rejected,
+                        pool_dispose_sub = pool.dispose_submitted,
+                        pool_dispose_acc = pool.dispose_accepted,
+                        pool_dispose_rej = pool.dispose_rejected,
+                        pool_dispose_proc = pool.dispose_processed,
+                        pool_dispose_keys = pool.dispose_keys_total,
+                        pool_dispose_fail = pool.dispose_failed,
                         "agent_stats"
                     );
                 }
@@ -1139,13 +1338,8 @@ impl AgentDds {
                         && (queued.task.target_agent.is_empty()
                             || queued.task.target_agent != claim_cfg.agent_id)
                     {
-                        let peers = self.live_peers_snapshot();
-                        let (rank, eligible_count) = claim::hrw_rank(
-                            &claim_cfg.agent_id,
-                            &queued.task.task_id,
-                            queued.task.retry_count,
-                            &peers,
-                        );
+                        let (rank, eligible_count) =
+                            self.hrw_rank_self(&queued.task.task_id, queued.task.retry_count);
                         if eligible_count > 1 && rank > 0 {
                             let step = hrw_backup_step_ms();
                             let delay = (step.saturating_mul(rank as u64)).min(150)
@@ -1380,13 +1574,7 @@ impl AgentDds {
                     if targeted_to_me {
                         Duration::ZERO
                     } else {
-                        let peers = self.live_peers_snapshot();
-                        let (rank, eligible_count) = claim::hrw_rank(
-                            &claim_cfg.agent_id,
-                            &task_id,
-                            task.retry_count,
-                            &peers,
-                        );
+                        let (rank, eligible_count) = self.hrw_rank_self(&task_id, task.retry_count);
                         let stable = self.topology_stable_for(Duration::from_secs(2));
                         let echo_ok = self
                             .registry_echo_seen
@@ -1623,7 +1811,7 @@ impl AgentDds {
         let start = Instant::now();
         let mut failed: Option<String> = None;
         let mut final_ack = None;
-        let mut emitted_seqs: Vec<u32> = Vec::new();
+        let mut emitted_seqs = EmittedSeqs::Empty;
         // P1-10: estado de escrita dos chunks DESTA tentativa — um por task.
         let write_state = dds_dataspace::writer_pool::OutputWriteState::new();
         // P1-8: lido do config uma vez por task. O clone que segue é o do
@@ -1809,14 +1997,8 @@ impl AgentDds {
                     Err(anyhow::anyhow!("falha ao publicar DONE: {e}"))
                 } else {
                     // O-4b: verificação de chegada + republish idempotente +
-                    // limpeza WHC pós-janela (Fase 914 / Bloco 0).
-                    Self::spawn_terminal_republish_and_cleanup(
-                        Arc::clone(&self.dataspace),
-                        Arc::clone(&self.writer_pool),
-                        &final_task,
-                        emitted_seqs,
-                        claimed_at,
-                    );
+                    // limpeza WHC pós-janela via roda única (Fase 919 A2).
+                    self.enqueue_terminal_maintenance(final_task.clone(), emitted_seqs, claimed_at);
                     self.agent.status().record_completion(latency_ms);
                     tracing::info!(task_id, latency_ms, "task concluída");
                     Ok(())
@@ -1873,14 +2055,8 @@ impl AgentDds {
                     );
                 }
                 // O-4b: mesma garantia para o FAILED (herança de writer morto)
-                // + limpeza WHC pós-janela.
-                Self::spawn_terminal_republish_and_cleanup(
-                    Arc::clone(&self.dataspace),
-                    Arc::clone(&self.writer_pool),
-                    &final_task,
-                    emitted_seqs,
-                    claimed_at,
-                );
+                // + limpeza WHC pós-janela via roda única (Fase 919 A2).
+                self.enqueue_terminal_maintenance(final_task.clone(), emitted_seqs, claimed_at);
                 self.agent.status().record_failure();
                 Err(anyhow::anyhow!(err_msg))
             }
@@ -1997,7 +2173,12 @@ impl AgentDds {
     /// `Tasks` (10 s — `qos::profiles::tasks`) + margem de 2 s, contada da
     /// CONFIRMAÇÃO DO CLAIM.
     const TERMINAL_REPUBLISH_WINDOW: Duration = Duration::from_secs(12);
-    const TERMINAL_REPUBLISH_INTERVAL: Duration = Duration::from_secs(2);
+    /// Intervalo de verificação da roda de republicação O-4b (Fase 919 A2 M7:
+    /// 3 s + tick-guarda em `republish_deadline - 500 ms`, preservando múltiplas
+    /// retentativas pós-expiração do lease enquanto evita reescritas `DONE`
+    /// redundantes em regime sustentado de alta vazão).
+    const TERMINAL_REPUBLISH_INTERVAL: Duration = Duration::from_secs(3);
+    const TERMINAL_REPUBLISH_GUARD_MARGIN: Duration = Duration::from_millis(500);
 
     /// O-4b (ver `specs/905-otimizacao/o4b/`): numa task herdada de um agente
     /// morto, o terminal pode perder a arbitragem de Exclusive Ownership para
@@ -2020,82 +2201,260 @@ impl AgentDds {
     /// nem a lib nem os bindings expõem hoje; fica como follow-up da lib.
     /// Para antes se OUTRO dono publicar terminal.
     /// `AGENT_ENSURE_TERMINAL=0` desliga.
-    fn spawn_terminal_republish_and_cleanup(
-        dataspace: Arc<DataSpace>,
-        writer_pool: Arc<WriterPool>,
-        task: &Task,
-        emitted_seqs: Vec<u32>,
+    fn enqueue_terminal_maintenance(
+        &self,
+        task: Task,
+        emitted_seqs: EmittedSeqs,
         claimed_at: Instant,
     ) {
-        let ensure_terminal = std::env::var("AGENT_ENSURE_TERMINAL").as_deref() != Ok("0");
+        let ensure_terminal = ensure_terminal_enabled();
         let dispose_after = task_dispose_after();
         if !ensure_terminal && dispose_after.is_none() {
             return;
         }
-        let republish_deadline = claimed_at + Self::TERMINAL_REPUBLISH_WINDOW;
-        let dispose_deadline = dispose_after.map(|d| Instant::now() + d);
-        let task = task.clone();
-        // Em BACKGROUND: não segura o slot do agente.
-        tokio::spawn(async move {
-            let task_id = task.task_id.clone();
-            let mut attempts = 0u32;
-            let mut skipped = 0u32;
-            if ensure_terminal {
-                while Instant::now() < republish_deadline {
-                    // Espera antes da primeira reescrita: o terminal acabou de ser
-                    // escrito e cada reescrita é uma amostra nova na malha.
-                    tokio::time::sleep(Self::TERMINAL_REPUBLISH_INTERVAL).await;
-                    if Instant::now() >= republish_deadline {
+        let job = TerminalJob {
+            task,
+            emitted_seqs,
+            claimed_at,
+            ensure_terminal,
+            dispose_after,
+        };
+        let guard = self
+            .terminal_wheel_tx
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(tx) = guard.as_ref() {
+            if tx.send(job).is_ok() {
+                return;
+            }
+        }
+        // Se `run_until` já encerrou (ou teste unitário sem roda), não há tasks
+        // órfãs a criar.
+        tracing::debug!("roda de manutenção pós-terminal inativa; job descartado no shutdown");
+    }
+
+    /// Roda única agrupada de manutenção pós-terminal (Fase 919 A2, Caminho C):
+    /// substitui ~10.000 `tokio::spawn` concorrentes sob alta taxa por UMA única
+    /// task orientada a heap temporal, com coalescência de 10 ms e desligamento
+    /// limpo junto ao `background: JoinSet` de `run_until`.
+    async fn run_terminal_maintenance_wheel(
+        dataspace: Arc<DataSpace>,
+        writer_pool: Arc<WriterPool>,
+        metrics: Arc<RepublishMetrics>,
+        mut rx: tokio::sync::mpsc::UnboundedReceiver<TerminalJob>,
+    ) {
+        let mut next_id: u64 = 1;
+        let mut entries: HashMap<u64, TerminalEntry> = HashMap::new();
+        let mut schedule: BinaryHeap<Reverse<(Instant, u64, u8)>> = BinaryHeap::new();
+
+        let register_job = |job: TerminalJob,
+                            next_id: &mut u64,
+                            entries: &mut HashMap<u64, TerminalEntry>,
+                            schedule: &mut BinaryHeap<Reverse<(Instant, u64, u8)>>,
+                            metrics: &RepublishMetrics| {
+            let now = Instant::now();
+            let republish_deadline = job.claimed_at + Self::TERMINAL_REPUBLISH_WINDOW;
+            let dispose_deadline = job.dispose_after.map(|d| now + d);
+            let first_event = if job.ensure_terminal {
+                let guard_tick = republish_deadline
+                    .checked_sub(Self::TERMINAL_REPUBLISH_GUARD_MARGIN)
+                    .unwrap_or(republish_deadline);
+                let first_tick = (now + Self::TERMINAL_REPUBLISH_INTERVAL).min(guard_tick);
+                if first_tick > now && first_tick < republish_deadline {
+                    Some((first_tick, WHEEL_EV_REPUBLISH))
+                } else {
+                    dispose_deadline.map(|d| (d, WHEEL_EV_DISPOSE))
+                }
+            } else {
+                dispose_deadline.map(|d| (d, WHEEL_EV_DISPOSE))
+            };
+            let Some((due, kind)) = first_event else {
+                return;
+            };
+            let id = *next_id;
+            *next_id = next_id.wrapping_add(1);
+            entries.insert(
+                id,
+                TerminalEntry {
+                    task: job.task,
+                    emitted_seqs: job.emitted_seqs,
+                    republish_deadline,
+                    dispose_deadline,
+                    attempts: 0,
+                    skipped: 0,
+                },
+            );
+            schedule.push(Reverse((due, id, kind)));
+            metrics.enqueued_total.fetch_add(1, Ordering::Relaxed);
+            metrics
+                .active_entries
+                .store(entries.len() as u64, Ordering::Relaxed);
+        };
+
+        let finish_republish_phase =
+            |id: u64,
+             entries: &mut HashMap<u64, TerminalEntry>,
+             schedule: &mut BinaryHeap<Reverse<(Instant, u64, u8)>>,
+             metrics: &RepublishMetrics| {
+                if let Some(entry) = entries.get(&id) {
+                    if entry.attempts > 0 || entry.skipped > 0 {
+                        tracing::info!(
+                            task_id = %entry.task.task_id,
+                            attempts = entry.attempts,
+                            skipped = entry.skipped,
+                            "terminal republicado dentro da janela do lease"
+                        );
+                    }
+                    if let Some(target) = entry.dispose_deadline {
+                        schedule.push(Reverse((target, id, WHEEL_EV_DISPOSE)));
+                        return;
+                    }
+                }
+                entries.remove(&id);
+                metrics
+                    .active_entries
+                    .store(entries.len() as u64, Ordering::Relaxed);
+            };
+
+        loop {
+            let next_due = schedule.peek().map(|Reverse((due, _, _))| *due);
+            match next_due {
+                None => {
+                    let Some(job) = rx.recv().await else {
                         break;
-                    }
-                    let mesh = dataspace.read_task_mesh(&task_id).ok().flatten();
-                    let cached = dataspace.caches().read_task(&task_id).is_some();
-                    match republish_decision(mesh.as_ref(), &task.assigned_agent, cached) {
-                        Republish::Stop => {
-                            tracing::info!(
-                                task_id,
-                                status = mesh.as_ref().map(|t| t.status),
-                                "terminal publicado por outro dono; republish encerrado"
-                            );
-                            break;
+                    };
+                    register_job(job, &mut next_id, &mut entries, &mut schedule, &metrics);
+                    for _ in 0..64 {
+                        match rx.try_recv() {
+                            Ok(j) => {
+                                register_job(j, &mut next_id, &mut entries, &mut schedule, &metrics)
+                            }
+                            Err(_) => break,
                         }
-                        Republish::Skip => {
-                            skipped += 1;
-                            continue;
-                        }
-                        Republish::Rewrite => {}
-                    }
-                    attempts += 1;
-                    if let Err(e) = dataspace.write_task(task.clone()).await {
-                        tracing::warn!(task_id, error = %e, "republish do terminal falhou");
                     }
                 }
-                if attempts > 0 || skipped > 0 {
-                    tracing::info!(
-                        task_id,
-                        attempts,
-                        skipped,
-                        "terminal republicado dentro da janela do lease"
-                    );
+                Some(due) => {
+                    let sleep_fut = tokio::time::sleep_until(tokio::time::Instant::from_std(due));
+                    tokio::pin!(sleep_fut);
+                    tokio::select! {
+                        maybe_job = rx.recv() => {
+                            let Some(job) = maybe_job else {
+                                break;
+                            };
+                            register_job(job, &mut next_id, &mut entries, &mut schedule, &metrics);
+                            for _ in 0..64 {
+                                match rx.try_recv() {
+                                    Ok(j) => register_job(j, &mut next_id, &mut entries, &mut schedule, &metrics),
+                                    Err(_) => break,
+                                }
+                            }
+                        }
+                        () = &mut sleep_fut => {
+                            let cutoff = Instant::now() + WHEEL_COALESCE;
+                            let mut processed = 0usize;
+                            while processed < 256 {
+                                let Some(&Reverse((ev_due, _, _))) = schedule.peek() else {
+                                    break;
+                                };
+                                if ev_due > cutoff {
+                                    break;
+                                }
+                                let Some(Reverse((_, id, kind))) = schedule.pop() else {
+                                    break;
+                                };
+                                processed += 1;
+                                if kind == WHEEL_EV_REPUBLISH {
+                                    let now = Instant::now();
+                                    let Some(entry) = entries.get_mut(&id) else {
+                                        continue;
+                                    };
+                                    if now >= entry.republish_deadline {
+                                        finish_republish_phase(id, &mut entries, &mut schedule, &metrics);
+                                        continue;
+                                    }
+                                    let mesh = dataspace.read_task_mesh(&entry.task.task_id).ok().flatten();
+                                    let cached = dataspace.caches().read_task(&entry.task.task_id).is_some();
+                                    match republish_decision(mesh.as_ref(), &entry.task.assigned_agent, cached) {
+                                        Republish::Stop => {
+                                            metrics.decisions_stop.fetch_add(1, Ordering::Relaxed);
+                                            tracing::info!(
+                                                task_id = %entry.task.task_id,
+                                                status = mesh.as_ref().map(|t| t.status),
+                                                "terminal publicado por outro dono; republish encerrado"
+                                            );
+                                            finish_republish_phase(id, &mut entries, &mut schedule, &metrics);
+                                        }
+                                        Republish::Skip => {
+                                            metrics.decisions_skip.fetch_add(1, Ordering::Relaxed);
+                                            entry.skipped += 1;
+                                            let guard_tick = entry
+                                                .republish_deadline
+                                                .checked_sub(Self::TERMINAL_REPUBLISH_GUARD_MARGIN)
+                                                .unwrap_or(entry.republish_deadline);
+                                            let next_tick = (now + Self::TERMINAL_REPUBLISH_INTERVAL).min(guard_tick);
+                                            if next_tick > now + Duration::from_millis(50) && next_tick < entry.republish_deadline {
+                                                schedule.push(Reverse((next_tick, id, WHEEL_EV_REPUBLISH)));
+                                            } else {
+                                                finish_republish_phase(id, &mut entries, &mut schedule, &metrics);
+                                            }
+                                        }
+                                        Republish::Rewrite => {
+                                            metrics.decisions_rewrite.fetch_add(1, Ordering::Relaxed);
+                                            entry.attempts += 1;
+                                            let task_clone = entry.task.clone();
+                                            let task_id = entry.task.task_id.clone();
+                                            let repub_deadline = entry.republish_deadline;
+                                            if let Err(e) = dataspace.write_task(task_clone).await {
+                                                tracing::warn!(task_id, error = %e, "republish do terminal falhou");
+                                            }
+                                            let now_after = Instant::now();
+                                            let guard_tick = repub_deadline
+                                                .checked_sub(Self::TERMINAL_REPUBLISH_GUARD_MARGIN)
+                                                .unwrap_or(repub_deadline);
+                                            let next_tick = (now_after + Self::TERMINAL_REPUBLISH_INTERVAL).min(guard_tick);
+                                            if next_tick > now_after + Duration::from_millis(50) && next_tick < repub_deadline {
+                                                schedule.push(Reverse((next_tick, id, WHEEL_EV_REPUBLISH)));
+                                            } else {
+                                                finish_republish_phase(id, &mut entries, &mut schedule, &metrics);
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    // WHEEL_EV_DISPOSE
+                                    let Some(entry) = entries.remove(&id) else {
+                                        continue;
+                                    };
+                                    metrics.active_entries.store(entries.len() as u64, Ordering::Relaxed);
+                                    let task_id = entry.task.task_id;
+                                    if let Err(e) = dataspace.dispose_task_sync(&task_id) {
+                                        tracing::debug!(task_id, error = %e, "dispose_task_sync pós-terminal falhou");
+                                    }
+                                    if !entry.emitted_seqs.is_empty() {
+                                        match writer_pool.submit(WriteRequest::DisposeOutputs(
+                                            task_id.clone(),
+                                            entry.emitted_seqs.into_vec(),
+                                        )) {
+                                            Ok(()) => {
+                                                metrics.dispose_submitted.fetch_add(1, Ordering::Relaxed);
+                                            }
+                                            Err(e) => {
+                                                metrics.dispose_rejected.fetch_add(1, Ordering::Relaxed);
+                                                tracing::warn!(
+                                                    task_id,
+                                                    error = %e,
+                                                    "DisposeOutputs rejeitado pelo writer_pool"
+                                                );
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
-            // Fase 914 / Bloco 0 (Fix A): após a janela de republicação/dreno,
-            // descarta e desregistra a instância no WHC TransientLocal (Task +
-            // TaskOutput) para impedir crescimento linear de RSS em execuções
-            // sustentadas.
-            if let Some(target) = dispose_deadline {
-                let now = Instant::now();
-                if target > now {
-                    tokio::time::sleep(target - now).await;
-                }
-                if let Err(e) = dataspace.dispose_task_sync(&task_id) {
-                    tracing::debug!(task_id, error = %e, "dispose_task_sync pós-terminal falhou");
-                }
-                if !emitted_seqs.is_empty() {
-                    let _ = writer_pool.submit(WriteRequest::DisposeOutputs(task_id, emitted_seqs));
-                }
-            }
-        });
+        }
+        metrics.active_entries.store(0, Ordering::Relaxed);
     }
 
     /// T-820-09: publica FAILED best-effort em caminhos de erro pós-claim.
@@ -2177,5 +2536,27 @@ mod tests {
             republish_decision(Some(&pending), "agente", false),
             Republish::Rewrite
         );
+    }
+
+    #[test]
+    fn emitted_seqs_stays_contiguous_without_heap_and_falls_back_on_gaps() {
+        let mut s = EmittedSeqs::Empty;
+        assert!(s.is_empty());
+        s.push(10);
+        s.push(11);
+        s.push(12);
+        assert_eq!(
+            s,
+            EmittedSeqs::Contiguous {
+                start: 10,
+                count: 3
+            }
+        );
+        assert_eq!(s.clone().into_vec(), vec![10, 11, 12]);
+
+        // Lacuna promove para Sparse sem perder itens anteriores
+        s.push(15);
+        assert_eq!(s, EmittedSeqs::Sparse(vec![10, 11, 12, 15]));
+        assert_eq!(s.into_vec(), vec![10, 11, 12, 15]);
     }
 }

@@ -27,7 +27,8 @@ use dds_contract::generated::dds_llm_orchestrator::{
 use dds_contract::generated::orchestrator::{
     LLMInferenceError, LLMInferenceRequest, LLMInferenceResult, ServerStatus,
 };
-use std::collections::{BTreeMap, VecDeque};
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, BinaryHeap, VecDeque};
 use std::ops::Deref;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
@@ -616,11 +617,22 @@ pub struct TopicCaches {
     /// fixam o tempo para exercitar a retenção sem esperar.
     now_ns: Option<fn() -> u64>,
 
-    /// Serializa quem abre vaga sob pressão (fase 914). Sem ele, cada thread
-    /// que insere chave nova varre o cache, escolhe a MESMA terminal (a mais
-    /// antiga) e disputa a remoção; quem perde a corrida gastava as tentativas
-    /// e recusava a chave com terminal sobrando — visto no teste de estresse.
-    evict_lock: std::sync::Mutex<()>,
+    /// Serializa quem abre vaga sob pressão (fase 914) e mantém o índice
+    /// ordenado de terminais O(log N) + fila de chaves de outputs (Fase 919 A2),
+    /// evitando duas varreduras O(N) em `tasks` e o clone de todas as chaves em
+    /// `outputs` a cada inserção sob teto.
+    ///
+    /// Ordem de travas (invariante): nenhum guard de shard de `tasks`/`outputs`
+    /// é mantido ao adquirir `evict_state` (sempre `evict_state` -> shard).
+    evict_state: parking_lot::Mutex<EvictIndex>,
+
+    // Contadores diagnósticos de evicção (Fase 919 A2).
+    make_room_calls: AtomicU64,
+    make_room_index_hits: AtomicU64,
+    make_room_fallback_scans: AtomicU64,
+    make_room_outputs_calls: AtomicU64,
+    make_room_outputs_fast_hits: AtomicU64,
+    make_room_outputs_fallback_scans: AtomicU64,
 
     // Contadores de pressão do cache de tasks (RUST-CACHE-006).
     tasks_rejected: AtomicU64,
@@ -665,6 +677,36 @@ fn log_rejection(rejected_total: u64) -> bool {
     // chamador passando 0 (0 é múltiplo de tudo).
     rejected_total == 1
         || (rejected_total > 0 && rejected_total.is_multiple_of(REJECTION_LOG_EVERY))
+}
+
+/// Índice auxiliar protegido por `evict_state` para evicção O(log N) de
+/// terminais e O(1) amortizado de outputs órfãos/terminais (Fase 919 A2).
+#[derive(Default)]
+struct EvictIndex {
+    /// Min-heap ordenado por `(completed_at_ns, retry_count, task_id)`.
+    /// Pode conter entradas obsoletas; cada pop é revalidado atomicamente
+    /// via `remove_terminal_if_unchanged` sob o guard do shard.
+    terminals: BinaryHeap<Reverse<(u64, u32, String)>>,
+    /// Fila FIFO de chaves recém-inseridas em `outputs`.
+    output_keys: VecDeque<String>,
+}
+
+impl EvictIndex {
+    fn clear(&mut self) {
+        self.terminals.clear();
+        self.output_keys.clear();
+    }
+}
+
+/// Métricas diagnósticas do caminho de evicção sob pressão (Fase 919 A2).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct EvictionPerfStats {
+    pub make_room_calls: u64,
+    pub make_room_index_hits: u64,
+    pub make_room_fallback_scans: u64,
+    pub make_room_outputs_calls: u64,
+    pub make_room_outputs_fast_hits: u64,
+    pub make_room_outputs_fallback_scans: u64,
 }
 
 /// Terminal candidata a sair do cache de tasks: é o que a remoção reconfere
@@ -828,15 +870,135 @@ impl TopicCaches {
         }
     }
 
+    /// Registra uma task terminal no índice ordenado (chamado APÓS soltar o
+    /// guard de shard de `self.tasks` para manter a ordem de travas estrita).
+    fn index_terminal(&self, t: &Task) {
+        let mut idx = self.evict_state.lock();
+        let max_entries = self.limits.max_tasks.saturating_mul(4).max(256);
+        if idx.terminals.len() >= max_entries {
+            // Compacta entradas obsoletas mantendo só terminais atuais do mapa.
+            let old = std::mem::take(&mut idx.terminals);
+            for item in old {
+                let (ts, retry, ref id) = item.0;
+                if let Some(cur) = self.tasks.get(id) {
+                    if orch_common::TaskStatus::is_terminal_i32(cur.status)
+                        && cur.completed_at_ns == ts
+                        && cur.retry_count == retry
+                    {
+                        idx.terminals.push(item);
+                    }
+                }
+            }
+        }
+        idx.terminals.push(Reverse((
+            t.completed_at_ns,
+            t.retry_count,
+            t.task_id.clone(),
+        )));
+    }
+
+    /// Registra uma chave recém-criada em `outputs` (chamado APÓS soltar o
+    /// guard de shard de `self.outputs`).
+    fn index_output_key(&self, task_id: &str) {
+        let mut idx = self.evict_state.lock();
+        let max_entries = self.limits.max_tasks.saturating_mul(4).max(256);
+        while idx.output_keys.len() >= max_entries {
+            idx.output_keys.pop_front();
+        }
+        idx.output_keys.push_back(task_id.to_owned());
+    }
+
+    /// Snapshot das métricas de desempenho de evicção (Fase 919 A2).
+    pub fn eviction_perf_stats(&self) -> EvictionPerfStats {
+        EvictionPerfStats {
+            make_room_calls: self.make_room_calls.load(Ordering::Relaxed),
+            make_room_index_hits: self.make_room_index_hits.load(Ordering::Relaxed),
+            make_room_fallback_scans: self.make_room_fallback_scans.load(Ordering::Relaxed),
+            make_room_outputs_calls: self.make_room_outputs_calls.load(Ordering::Relaxed),
+            make_room_outputs_fast_hits: self.make_room_outputs_fast_hits.load(Ordering::Relaxed),
+            make_room_outputs_fallback_scans: self
+                .make_room_outputs_fallback_scans
+                .load(Ordering::Relaxed),
+        }
+    }
+
     /// Abre uma vaga no cache de outputs para uma chave nova, com ele no teto
     /// de chaves (T-914-08b). `false` só quando não há chave tirável: todas as do
     /// cache são de tarefa ativa. Os evictores ficam na mesma fila dos de tasks
     /// e reaproveitam a vaga que outro abriu.
     fn make_room_outputs(&self) -> bool {
-        let _evictors = self.lock_evictors();
+        self.make_room_outputs_calls.fetch_add(1, Ordering::Relaxed);
+        let mut idx = self.evict_state.lock();
         if self.outputs.len() < self.limits.max_tasks {
             return true;
         }
+        // Caminho rápido O(1) amortizado: procura chave `Absent` na frente da
+        // fila FIFO sem clonar as 2.048 chaves do mapa.
+        let probe_limit = idx.output_keys.len().min(64);
+        for _ in 0..probe_limit {
+            let Some(id) = idx.output_keys.pop_front() else {
+                break;
+            };
+            if !self.outputs.contains_key(&id) {
+                continue; // já removida junto com a task
+            }
+            if !self.tasks.contains_key(&id) {
+                let victim = OutputVictim::Absent(id);
+                if remove_output_victim_in(&self.outputs, &self.tasks, &victim) {
+                    if let OutputVictim::Absent(ref removed_id) = victim {
+                        self.output_budget.remove_key(removed_id);
+                    }
+                    self.output_keys_evicted[OutputKeyTaskState::Absent as usize]
+                        .fetch_add(1, Ordering::Relaxed);
+                    self.make_room_outputs_fast_hits
+                        .fetch_add(1, Ordering::Relaxed);
+                    return true;
+                }
+            } else {
+                // Ainda presente em `tasks` (ativa ou terminal): recoloca no fim.
+                idx.output_keys.push_back(id);
+            }
+        }
+        // Sem chave `Absent` na frente: tenta terminal mais antiga já indexada
+        // que tenha saída em `outputs`, preservando ordem sem clonar o mapa.
+        let mut requeue = Vec::new();
+        let mut evicted_fast = false;
+        for _ in 0..64 {
+            let Some(item) = idx.terminals.pop() else {
+                break;
+            };
+            let (completed_at_ns, retry_count, task_id) = item.0;
+            if !self.outputs.contains_key(&task_id) {
+                // Mantém no índice de terminais para `make_room` de tasks.
+                requeue.push(Reverse((completed_at_ns, retry_count, task_id)));
+                continue;
+            }
+            let key = TerminalKey {
+                task_id: task_id.clone(),
+                completed_at_ns,
+                retry_count,
+            };
+            let victim = OutputVictim::Terminal(key);
+            if remove_output_victim_in(&self.outputs, &self.tasks, &victim) {
+                self.output_budget.remove_key(&task_id);
+                self.output_keys_evicted[OutputKeyTaskState::Terminal as usize]
+                    .fetch_add(1, Ordering::Relaxed);
+                self.make_room_outputs_fast_hits
+                    .fetch_add(1, Ordering::Relaxed);
+                requeue.push(Reverse((completed_at_ns, retry_count, task_id)));
+                evicted_fast = true;
+                break;
+            }
+        }
+        for item in requeue {
+            idx.terminals.push(item);
+        }
+        if evicted_fast {
+            return true;
+        }
+        // Fallback exato preservando 100% da política em casos de borda.
+        self.make_room_outputs_fallback_scans
+            .fetch_add(1, Ordering::Relaxed);
         self.evict_one_output_key_locked()
     }
 
@@ -894,10 +1056,27 @@ impl TopicCaches {
     /// medido em release.
     pub fn upsert_task(&self, task: Task) -> TaskUpsert {
         if let Some(mut e) = self.tasks.get_mut(&task.task_id) {
-            if supersedes(&task, e.value()) {
-                *e.value_mut() = Arc::new(task);
+            let mut updated_terminal: Option<ArcTask> = None;
+            let arc = if supersedes(&task, e.value()) {
+                let is_term = orch_common::TaskStatus::is_terminal_i32(task.status);
+                let changed = !is_term
+                    || !orch_common::TaskStatus::is_terminal_i32(e.value().status)
+                    || e.value().completed_at_ns != task.completed_at_ns
+                    || e.value().retry_count != task.retry_count;
+                let arc = Arc::new(task);
+                *e.value_mut() = Arc::clone(&arc);
+                if is_term && changed {
+                    updated_terminal = Some(Arc::clone(&arc));
+                }
+                arc
+            } else {
+                Arc::clone(e.value())
+            };
+            drop(e);
+            if let Some(term) = updated_terminal {
+                self.index_terminal(&term);
             }
-            return TaskUpsert::Accepted(Arc::clone(e.value()));
+            return TaskUpsert::Accepted(arc);
         }
         self.upsert_task_new(task)
     }
@@ -932,15 +1111,35 @@ impl TopicCaches {
                 reason: RejectReason::CacheFullActive,
             };
         }
-        match self.tasks.entry(task.task_id.clone()) {
+        let mut terminal_to_index: Option<ArcTask> = None;
+        let accepted = match self.tasks.entry(task.task_id.clone()) {
             Entry::Occupied(mut e) => {
                 if supersedes(&task, e.get()) {
-                    *e.get_mut() = Arc::new(task);
+                    let is_term = orch_common::TaskStatus::is_terminal_i32(task.status);
+                    let arc = Arc::new(task);
+                    *e.get_mut() = Arc::clone(&arc);
+                    if is_term {
+                        terminal_to_index = Some(Arc::clone(&arc));
+                    }
+                    arc
+                } else {
+                    Arc::clone(e.get())
                 }
-                TaskUpsert::Accepted(Arc::clone(e.get()))
             }
-            Entry::Vacant(e) => TaskUpsert::Accepted(Arc::clone(&e.insert(Arc::new(task)))),
+            Entry::Vacant(e) => {
+                let is_term = orch_common::TaskStatus::is_terminal_i32(task.status);
+                let arc = Arc::new(task);
+                e.insert(Arc::clone(&arc));
+                if is_term {
+                    terminal_to_index = Some(Arc::clone(&arc));
+                }
+                arc
+            }
+        };
+        if let Some(term) = terminal_to_index {
+            self.index_terminal(&term);
         }
+        TaskUpsert::Accepted(accepted)
     }
 
     /// Upsert de agente: vence o maior `last_update_ns` (heartbeat mais recente).
@@ -1009,9 +1208,11 @@ impl TopicCaches {
         // o orçamento decidem ANTES de a chave nascer; o `or_default()` antigo
         // inseria a chave VAZIA e um primeiro chunk rejeitado ficava ocupando
         // vaga no cap.
+        let mut new_output_key = false;
         let accepted = if let Some(mut entry) = self.outputs.get_mut(&arc.task_id) {
             push_chunk(&mut entry, &arc, chunk_bytes, &self.output_budget)
         } else {
+            new_output_key = true;
             // No teto de chaves, abre vaga antes de recusar (T-914-08b). O cap
             // continua "soft" como o de tasks: checado antes do `entry()`.
             if !self.accepts_key(&self.outputs, &arc.task_id) && !self.make_room_outputs() {
@@ -1046,6 +1247,9 @@ impl TopicCaches {
                 output: self.reject_output_bytes(arc, chunk_bytes),
                 reason: OutputRejectReason::BytesBudget,
             };
+        }
+        if new_output_key {
+            self.index_output_key(&arc.task_id);
         }
         OutputPush::Accepted(arc)
     }
@@ -1572,27 +1776,59 @@ impl TopicCaches {
         true
     }
 
-    fn lock_evictors(&self) -> std::sync::MutexGuard<'_, ()> {
-        // Envenenamento só significa que outra thread panicking dentro do
-        // lock: o estado guardado é `()`, não há o que corromper.
-        self.evict_lock
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-    }
-
     /// Abre uma vaga para uma chave nova, com o cache no teto. Duas passadas:
     /// terminais além da retirada de [`TERMINAL_TTL_UNDER_PRESSURE`] e, se
-    /// ainda cheio, a terminal mais antiga. `false` só quando não sobrou
-    /// terminal (o cache está todo ativo).
-    ///
-    /// Os evictores ficam em fila (um por vez): quem esperou no lock
-    /// reaproveita a vaga que o outro abriu em vez de varrer de novo.
+    /// ainda cheio, a terminal mais antiga — agora em O(log N) via min-heap
+    /// indexado (`evict_state.terminals`) com fallback exato para varredura.
+    /// `false` só quando não sobrou terminal (o cache está todo ativo).
     fn make_room(&self) -> bool {
-        let _evictors = self.lock_evictors();
+        self.make_room_calls.fetch_add(1, Ordering::Relaxed);
+        let mut idx = self.evict_state.lock();
         let cap = self.limits.max_tasks;
         if self.tasks.len() < cap {
             return true;
         }
+        let now_ns = self.now_ns();
+        let ttl_ns = TERMINAL_TTL_UNDER_PRESSURE.as_nanos() as u64;
+
+        // 1) Drena do topo do min-heap apenas terminais expiradas (> TTL) em O(k log N).
+        //    Se o topo não expirou, pula a varredura linear inteira em O(1).
+        while let Some(Reverse((ts, _retry, _))) = idx.terminals.peek() {
+            if *ts == 0 || now_ns.saturating_sub(*ts) <= ttl_ns {
+                break;
+            }
+            let Some(Reverse((completed_at_ns, retry_count, task_id))) = idx.terminals.pop() else {
+                break;
+            };
+            let key = TerminalKey {
+                task_id,
+                completed_at_ns,
+                retry_count,
+            };
+            let _ = self.remove_terminal_if_unchanged(&key);
+        }
+        if self.tasks.len() < cap {
+            self.make_room_index_hits.fetch_add(1, Ordering::Relaxed);
+            return true;
+        }
+
+        // 2) Ainda cheio: retira UMA terminal mais antiga do min-heap em O(log N),
+        //    revalidando atomicamente sob o guard do shard.
+        while let Some(Reverse((completed_at_ns, retry_count, task_id))) = idx.terminals.pop() {
+            let key = TerminalKey {
+                task_id,
+                completed_at_ns,
+                retry_count,
+            };
+            if self.remove_terminal_if_unchanged(&key) {
+                self.make_room_index_hits.fetch_add(1, Ordering::Relaxed);
+                return true;
+            }
+        }
+
+        // 3) Fallback exato se o índice esvaziou enquanto o mapa ainda está no teto.
+        self.make_room_fallback_scans
+            .fetch_add(1, Ordering::Relaxed);
         self.evict_terminal_tasks(TERMINAL_TTL_UNDER_PRESSURE);
         self.tasks.len() < cap || self.evict_one_oldest_terminal_locked()
     }
@@ -1602,7 +1838,7 @@ impl TopicCaches {
     /// remoção em todas as tentativas).
     #[cfg(test)]
     pub(crate) fn evict_one_oldest_terminal(&self) -> bool {
-        let _evictors = self.lock_evictors();
+        let _evictors = self.evict_state.lock();
         self.evict_one_oldest_terminal_locked()
     }
 
@@ -1686,6 +1922,7 @@ impl TopicCaches {
         self.qos_violations.clear();
         self.discovery_events.clear();
         self.studio_node_presences.clear();
+        self.evict_state.lock().clear();
     }
 }
 
@@ -1783,6 +2020,10 @@ pub(crate) fn spawn_stats_logger(caches: std::sync::Weak<TopicCaches>) {
                     outputs_len = outputs.outputs_len,
                     output_key_rejections = %por_estado(outputs.keys_rejected),
                     output_keys_evicted = %por_estado(outputs.keys_evicted),
+                    evict_index_hits = caches.eviction_perf_stats().make_room_index_hits,
+                    evict_fallbacks = caches.eviction_perf_stats().make_room_fallback_scans,
+                    evict_out_fast = caches.eviction_perf_stats().make_room_outputs_fast_hits,
+                    evict_out_fallbacks = caches.eviction_perf_stats().make_room_outputs_fallback_scans,
                     rss_kb = resident_set_kb(),
                     "cache_stats"
                 );
