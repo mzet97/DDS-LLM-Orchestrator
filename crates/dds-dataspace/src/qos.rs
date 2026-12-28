@@ -214,14 +214,22 @@ pub mod profiles {
     }
 
     /// `TaskOutput`: Reliable(10s), TransientLocal, KeepLast(64), Exclusive,
-    /// deadline 10 s, liveliness automático lease ∞, latency 50 ms, tprio 8.
+    /// deadline ∞ (chunks `(task_id, seq_num)` são imutáveis/write-once),
+    /// liveliness automático lease ∞, latency 50 ms, tprio 8.
+    ///
+    /// Fase 919 A2 (M10): omitir `deadline(10s)` neste tópico imutável evita um
+    /// bug no CycloneDDS (`dds_rhc_default.c:546` em `dds_rhc_default_deadline_missed_cb`),
+    /// que zera `inst->wr_iid_islive = 0` ao vencer o deadline sem migrar `wr_iid`
+    /// para `rhc->registrations`. Quando o mesmo writer faz `unregister_instance`
+    /// após 10 s (janela de dreno de 12 s ou stream > 10 s), `dds_rhc_register`
+    /// incrementa `wrcount` de `1 -> 2` e o unregister subsequente só reduz `2 -> 1`,
+    /// retendo `rhc_instance` + `ddsi_tkmap` permanentemente no assinante.
     pub fn task_output(strength: Option<i32>) -> DdsResult<Qos> {
         let mut b = QosBuilder::new()
             .reliability(Reliability::Reliable, TEN_S)
             .durability(Durability::TransientLocal)
             .history(History::KeepLast(64))
             .ownership(Ownership::Exclusive)
-            .deadline(TEN_S)
             .latency_budget(LATENCY_50MS)
             .transport_priority(8);
         b = maybe_apply_override(b, "task_output")?;
@@ -231,10 +239,10 @@ pub mod profiles {
         b.build()
     }
 
-    /// `TaskOutput` para DataWriter (`outputs_writer` — Fase 919 A2 M8):
-    /// mesmas políticas RxO de `task_output(strength)`, mas `History::KeepAll` +
-    /// `DurabilityService(KeepLast(1))` para ativar `whc_low/whc_high` finitos e
-    /// drenagem contínua de `ACKNACK` na WHC sob alta vazão sustentada.
+    /// `TaskOutput` para DataWriter (`outputs_writer` — Fase 919 A2 M8/M10):
+    /// mesmas políticas RxO de `task_output(strength)` (sem deadline periódico),
+    /// com `History::KeepAll` + `DurabilityService(KeepLast(1))` para ativar
+    /// `whc_low/whc_high` finitos e drenagem contínua de `ACKNACK` na WHC.
     pub fn task_output_writer(strength: Option<i32>) -> DdsResult<Qos> {
         let mut b = QosBuilder::new()
             .reliability(Reliability::Reliable, TEN_S)
@@ -242,7 +250,6 @@ pub mod profiles {
             .history(History::KeepAll)
             .durability_service(History::KeepLast(1), -1, -1, -1)
             .ownership(Ownership::Exclusive)
-            .deadline(TEN_S)
             .latency_budget(LATENCY_50MS)
             .transport_priority(8);
         b = maybe_apply_override(b, "task_output")?;
@@ -800,5 +807,26 @@ mod tests {
         assert_eq!(built.history().unwrap().unwrap(), History::KeepLast(32));
         assert_eq!(built.deadline().unwrap().unwrap(), 2_000_000_000);
         assert_eq!(built.transport_priority().unwrap().unwrap(), 2);
+    }
+
+    #[test]
+    fn task_output_profiles_omit_periodic_deadline_for_immutable_chunks() {
+        let r = profiles::task_output(None).expect("task_output QoS");
+        let w = profiles::task_output_writer(Some(100)).expect("task_output_writer QoS");
+        // Sem deadline periódico finito (evita bug dds_rhc_default.c:546 no CycloneDDS).
+        assert!(
+            matches!(
+                r.deadline().expect("reader deadline"),
+                None | Some(i64::MAX)
+            ),
+            "task_output reader não deve impor deadline periódico finito"
+        );
+        assert!(
+            matches!(
+                w.deadline().expect("writer deadline"),
+                None | Some(i64::MAX)
+            ),
+            "task_output writer não deve impor deadline periódico finito"
+        );
     }
 }
